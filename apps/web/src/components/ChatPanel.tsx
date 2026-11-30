@@ -1,12 +1,11 @@
 import { isConversationLimitError } from "../state/conversation-limits";
 import { Popover, Slider } from "radix-ui";
-import { SettingsSelect } from "./SettingsSelect";
 import { PopoverPanel } from "./PopoverPanel";
 import {
   type CSSProperties,
+  type ReactNode,
   Fragment,
   useEffect,
-  useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -22,18 +21,14 @@ import {
   Link,
   Sparkles,
   Square,
-  Brain,
   X,
 } from "lucide-react";
 import type {
   Conversation,
   Robot,
   ReadingReference,
-  RobotAiDefaults,
 } from "@solvemate/contracts";
-import { AiSelectionPopover } from "./AiSelectionPopover";
 import { liveTurnFor } from "../ai/state";
-import { resolveConversationAi } from "../ai/robot-config";
 import type { AiService } from "../ai/useAiService";
 import {
   messageReadingReferences,
@@ -52,7 +47,12 @@ import {
   ReadingContextControl,
   type ReadingPageSelection,
 } from "./ReadingContextControl";
-import paneHeader from "./PaneHeader.module.css";
+import {
+  TabOverflowMenu,
+  useTabStrip,
+  type TabOverflowControl,
+} from "./TabOverflow";
+import { useComposerHeight } from "./useComposerHeight";
 import styles from "./ChatPanel.module.css";
 
 // AI 推荐问题功能未实现，暂不向用户展示推荐栏。
@@ -73,11 +73,18 @@ interface ChatPanelProps extends ConversationActionsProps {
   conversation?: Conversation;
   contextLabel: string | null;
   pageSelection?: ReadingPageSelection;
+  pageSelectionKey?: string;
+  pageSelectionTitle?: string;
   recommendationsExpanded: boolean;
   onToggleRecommendations: () => void;
-  onRobotChange: (id: string) => void;
+  robotPicker: (canUse: boolean) => ReactNode;
   tabs: Conversation[];
+  activeTabId: string | null;
+  pendingTabs: ReadonlySet<string>;
+  closingTabs: ReadonlySet<string>;
+  tabMenu: TabOverflowControl;
   onSelectTab: (conversation: Conversation) => void;
+  onCloseTab: (id: string) => Promise<boolean>;
   onNew: () => Promise<void>;
   onSend: (text: string) => Promise<void>;
   onRetryMessage: (id: string) => Promise<void>;
@@ -85,8 +92,6 @@ interface ChatPanelProps extends ConversationActionsProps {
   onRemoveReference: (id: string) => void;
   onOpenReference: (reference: ReadingReference) => void;
   ai: AiService;
-  aiSelection: RobotAiDefaults;
-  onAiSelectionSave: (config: RobotAiDefaults) => Promise<void>;
 }
 
 export function ChatPanel({
@@ -102,14 +107,21 @@ export function ChatPanel({
   conversation,
   contextLabel,
   pageSelection,
+  pageSelectionKey,
+  pageSelectionTitle,
   conversations,
   onUpdate,
   onDelete,
   recommendationsExpanded,
   onToggleRecommendations,
-  onRobotChange,
+  robotPicker,
   tabs,
+  activeTabId,
+  pendingTabs,
+  closingTabs,
+  tabMenu,
   onSelectTab,
+  onCloseTab,
   onNew,
   onSend,
   onRetryMessage,
@@ -117,8 +129,6 @@ export function ChatPanel({
   onRemoveReference,
   onOpenReference,
   ai,
-  aiSelection,
-  onAiSelectionSave,
 }: ChatPanelProps) {
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
@@ -153,19 +163,24 @@ export function ChatPanel({
     },
   );
   const archived = conversation?.status === "archived";
+  const composerText = submission === "send" ? "" : draft;
+  const composer = useComposerHeight(composerText, displayedSize, !archived);
+  const composerInputId = useId();
   const savedTurn = conversation?.turns?.at(-1);
   const turn = liveTurnFor(savedTurn, savedTurn && ai.turns[savedTurn.id]);
   const lastTurn = turn ?? savedTurn;
   const lastObservedTurn = useRef(lastTurn);
   const running = lastTurn?.status === "running";
-  const busy = running || submission !== null;
+  const busy =
+    running ||
+    submission !== null ||
+    (!!activeTabId && closingTabs.has(activeTabId));
   const canStop = running && lastTurn.submissionStatus === "accepted";
   const connectionError = lastTurn ? ai.connectionErrors[lastTurn.id] : "";
   const currentReply = messages.find(
     (message) =>
       message.role === "assistant" && message.turnId === lastTurn?.id,
   );
-  const effectiveAi = resolveConversationAi(conversation, robot, ai.settings);
 
   const failure = lastTurn?.error || turn?.error;
   const failedMessage = lastTurn
@@ -180,18 +195,7 @@ export function ChatPanel({
     "可以把这里的推导过程详细讲一下吗？",
     "如何理解这段话，能举一个例子吗？",
   ];
-  const tabList = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const strip = tabList.current;
-    const selected = strip?.querySelector<HTMLElement>(
-      '[aria-selected="true"]',
-    );
-    if (!strip || !selected) return;
-    const bounds = strip.getBoundingClientRect();
-    const tab = selected.getBoundingClientRect();
-    if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
-    else if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
-  }, [conversation?.id, tabs.length]);
+  const { viewport, row, trigger, overflow } = useTabStrip(activeTabId);
 
   function selectTab(item: Conversation) {
     onSelectTab(item);
@@ -200,6 +204,42 @@ export function ChatPanel({
         .getElementById(`chat-tab-${item.id}`)
         ?.focus({ preventScroll: true }),
     );
+  }
+
+  async function closeTab(id: string, restoreFocus?: () => boolean) {
+    try {
+      if (!(await onCloseTab(id))) return;
+      setNotice("");
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "对话未能保存，请重试关闭。",
+      );
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (
+        restoreFocus &&
+        (restoreFocus() || document.activeElement !== document.body)
+      )
+        return;
+      focusSelectedTab();
+    });
+  }
+
+  function focusSelectedTab() {
+    const next =
+      document.querySelector<HTMLElement>(
+        '#chat-tabs [aria-selected="true"]',
+      ) ?? document.getElementById("chat-new-conversation");
+    next?.focus({ preventScroll: true });
+  }
+
+  function changeTabMenuOpen(open: boolean) {
+    tabMenu.onOpenChange(open);
+    if (!open && !overflow)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) focusSelectedTab();
+      });
   }
 
   const latestContent = messages.at(-1)?.content;
@@ -232,6 +272,7 @@ export function ChatPanel({
     busy,
     turn?.phase,
     connectionError,
+    composer.height,
   ]);
 
   useEffect(() => {
@@ -411,32 +452,20 @@ export function ChatPanel({
       data-study-area="conversation"
     >
       <header className={styles.heading}>
-        <Icon className={paneHeader.titleIcon} aria-hidden="true" />
-        <SettingsSelect
-          className={styles.robotPicker}
-          label="选择机器人"
-          title={robot?.name ?? conversation?.robotIdentity?.name ?? undefined}
-          value={robot?.id ?? ""}
-          placeholder={
-            conversation?.robotIdentity?.name
-              ? `${conversation.robotIdentity.name}（已不可用）`
-              : "未选择机器人"
-          }
-          options={robots.map((item) => ({ value: item.id, name: item.name }))}
-          disabled={!robots.length || busy || archived}
-          onValueChange={onRobotChange}
-        />
         <div className={styles.conversationTab}>
           <div
+            id="chat-tabs"
             className={styles.tabList}
             role="tablist"
             aria-label="对话页签"
-            ref={tabList}
+            ref={viewport}
             onKeyDown={(event) => {
-              if (!event.currentTarget.contains(event.target as Node)) return;
-              const index = tabs.findIndex(
-                (item) => item.id === conversation?.id,
-              );
+              if (
+                !(event.target instanceof HTMLElement) ||
+                event.target.getAttribute("role") !== "tab"
+              )
+                return;
+              const index = tabs.findIndex((item) => item.id === activeTabId);
               if (index < 0) return;
               let next;
               switch (event.key) {
@@ -459,54 +488,95 @@ export function ChatPanel({
               selectTab(tabs[next]);
             }}
           >
-            {tabs.map((item) => {
-              const active = item.id === conversation?.id;
-              const saved = item.turns.at(-1);
-              const turn =
-                liveTurnFor(saved, saved && ai.turns[saved.id]) ?? saved;
-              const generating = turn?.status === "running";
-              const button = (
-                <button
-                  id={`chat-tab-${item.id}`}
-                  role="tab"
-                  aria-label={item.title}
-                  aria-selected={active}
-                  aria-controls={active ? "chat-history-panel" : undefined}
-                  tabIndex={active || !conversation ? 0 : -1}
-                  className={styles.manage}
-                  type="button"
-                  title={item.title}
-                  onClick={active ? undefined : () => selectTab(item)}
-                >
-                  {generating ? (
-                    <LoaderCircle
-                      className={styles.activitySpinner}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <MessagesSquare aria-hidden="true" />
-                  )}
-                  <span className={styles.tabTitle}>{item.title}</span>
-                  {generating && saved && (
-                    <ReplyTimer key={saved.id} startedAt={saved.startedAt} />
-                  )}
-                </button>
-              );
-              return (
-                <ConversationActions
-                  key={item.id}
-                  conversation={item}
-                  conversations={conversations}
-                  onUpdate={onUpdate}
-                  onDelete={onDelete}
-                >
-                  {button}
-                </ConversationActions>
-              );
-            })}
-            {!conversation && <span className={styles.emptyTab}>新对话</span>}
+            <div ref={row} className={styles.tabRow}>
+              {tabs.map((item) => {
+                const active = item.id === activeTabId;
+                const saved = item.turns.at(-1);
+                const turn =
+                  liveTurnFor(saved, saved && ai.turns[saved.id]) ?? saved;
+                const generating = turn?.status === "running";
+                const tab = (
+                  <div
+                    key={item.id}
+                    className={styles.chatTab}
+                    data-active={active}
+                  >
+                    <button
+                      id={`chat-tab-${item.id}`}
+                      role="tab"
+                      aria-label={item.title}
+                      aria-selected={active}
+                      aria-controls={active ? "chat-history-panel" : undefined}
+                      tabIndex={active || !activeTabId ? 0 : -1}
+                      className={styles.manage}
+                      type="button"
+                      title={item.title}
+                      onClick={active ? undefined : () => selectTab(item)}
+                    >
+                      {generating ? (
+                        <LoaderCircle
+                          className={styles.activitySpinner}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <MessagesSquare aria-hidden="true" />
+                      )}
+                      <span className={styles.tabTitle}>{item.title}</span>
+                      {generating && saved && (
+                        <ReplyTimer
+                          key={saved.id}
+                          startedAt={saved.startedAt}
+                        />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.tabClose}
+                      aria-label={`关闭对话：${item.title}`}
+                      title="关闭对话"
+                      disabled={closingTabs.has(item.id)}
+                      onClick={() => void closeTab(item.id)}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+                if (pendingTabs.has(item.id)) return tab;
+                return (
+                  <ConversationActions
+                    key={item.id}
+                    conversation={item}
+                    conversations={conversations}
+                    onUpdate={onUpdate}
+                    onDelete={onDelete}
+                  >
+                    {tab}
+                  </ConversationActions>
+                );
+              })}
+              {!activeTabId && <span className={styles.emptyTab}>新对话</span>}
+            </div>
           </div>
+          {(overflow || tabMenu.open) && tabs.length > 0 && (
+            <TabOverflowMenu
+              label="对话"
+              tabs={tabs.map(({ id, title }) => ({
+                key: id,
+                title,
+                closing: closingTabs.has(id),
+              }))}
+              activeKey={activeTabId}
+              triggerRef={trigger}
+              control={{ ...tabMenu, onOpenChange: changeTabMenuOpen }}
+              onClose={closeTab}
+              onSelect={(key) => {
+                const tab = tabs.find((item) => item.id === key);
+                if (tab) selectTab(tab);
+              }}
+            />
+          )}
           <button
+            id="chat-new-conversation"
             className={styles.newChat}
             type="button"
             aria-label="在聊天栏新建对话"
@@ -572,34 +642,10 @@ export function ChatPanel({
               </PopoverPanel>
             </Popover.Portal>
           </Popover.Root>
-          <div className={styles.connectionGroup}>
-            {robot && (
-              <AiSelectionPopover
-                key={conversation?.id ?? robot.id}
-                robot={robot}
-                saved={aiSelection}
-                scopeId={conversation?.id ?? robot.id}
-                ai={ai}
-                onSave={onAiSelectionSave}
-              >
-                <button
-                  className={styles.connection}
-                  disabled={busy || archived}
-                  title={
-                    effectiveAi.error || `${robot.name} · ${effectiveAi.label}`
-                  }
-                  aria-description={effectiveAi.error || undefined}
-                  aria-label="打开 AI 选择"
-                >
-                  <Brain aria-hidden="true" />
-                  <span>{effectiveAi.label}</span>
-                </button>
-              </AiSelectionPopover>
-            )}
-          </div>
+          {robotPicker(!busy && !archived)}
         </div>
       </header>
-      <div className={styles.main}>
+      <div className={styles.main} ref={composer.body}>
         <div
           className={styles.history}
           role="tabpanel"
@@ -709,7 +755,11 @@ export function ChatPanel({
                         className={styles.returnReference}
                         onClick={() => onOpenReference(reference)}
                       >
-                        {reference.message ? "返回原消息" : "返回原文"}
+                        {reference.message
+                          ? "返回原消息"
+                          : reference.note
+                            ? "打开笔记"
+                            : "返回原文"}
                       </button>
                       {reference.content ? (
                         <pre>{reference.content}</pre>
@@ -831,36 +881,85 @@ export function ChatPanel({
                 </div>
               </section>
             )}
+            {!!references.length && (
+              <div className={styles.quoteList} aria-label="待发送引用">
+                {references.map(({ id, reference }) => {
+                  const preview = reference.content
+                    ? reference.content
+                        .trim()
+                        .replace(/\s+/g, " ")
+                        .slice(0, 120)
+                    : reference.title;
+                  return (
+                    <div key={id} className={styles.quoteDraft}>
+                      <span>{preview}</span>
+                      <Popover.Root>
+                        <Popover.Trigger className={styles.viewQuote}>
+                          <span aria-hidden="true">›</span> 查看引用内容
+                        </Popover.Trigger>
+                        <Popover.Portal>
+                          <PopoverPanel
+                            side="top"
+                            align="end"
+                            aria-label="引用内容"
+                            className={styles.quotePopover}
+                            maxWidth={360}
+                            padding={12}
+                          >
+                            <div>{reference.title}</div>
+                            {reference.content && (
+                              <pre>{reference.content}</pre>
+                            )}
+                            <Popover.Close
+                              className={styles.returnReference}
+                              onClick={() => onOpenReference(reference)}
+                            >
+                              {reference.message
+                                ? "打开原对话"
+                                : reference.note
+                                  ? "打开笔记"
+                                  : "打开原文"}
+                            </Popover.Close>
+                          </PopoverPanel>
+                        </Popover.Portal>
+                      </Popover.Root>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveReference(id)}
+                        aria-label={`删除引用：${reference.content ? referencePreview(reference.content) : reference.title}`}
+                      >
+                        <X aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <form
               className={styles.compose}
+              ref={composer.form}
               onSubmit={(event) => {
                 event.preventDefault();
                 submit(draft);
               }}
             >
-              {!!references.length && (
-                <div className={styles.quoteList} aria-label="待发送引用">
-                  {references.map(({ id, reference }) => (
-                    <div key={id} className={styles.quoteDraft}>
-                      <div>
-                        <span>{referencePreview(reference.content)}</span>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveReference(id)}
-                          aria-label={`删除引用：${referencePreview(reference.content)}`}
-                        >
-                          <X aria-hidden="true" />
-                        </button>
-                      </div>
-                      <details>
-                        <summary>查看引用内容</summary>
-                        <pre>{reference.content}</pre>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div
+                className={styles.composeGrip}
+                role="separator"
+                aria-label="调整输入框高度"
+                aria-orientation="horizontal"
+                aria-controls={composerInputId}
+                aria-valuemin={composer.min}
+                aria-valuemax={composer.max}
+                aria-valuenow={composer.height}
+                tabIndex={0}
+                title="向上拖动增高，双击恢复自动高度"
+                {...composer.separator}
+              />
               <textarea
+                ref={composer.textarea}
+                id={composerInputId}
+                style={{ height: composer.height }}
                 aria-label={
                   researchMode ? "提出教研任务要求" : "向阅读助手提问"
                 }
@@ -874,7 +973,7 @@ export function ChatPanel({
                 rows={2}
                 maxLength={10000}
                 disabled={!robot || busy}
-                value={submission === "send" ? "" : draft}
+                value={composerText}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (
@@ -898,12 +997,14 @@ export function ChatPanel({
                   }
                 }}
               />
-              <div className={styles.composeBottom}>
+              <div className={styles.composeBottom} ref={composer.actions}>
                 <div className={styles.composeMeta}>
                   {contextLabel &&
                     (pageSelection ? (
                       <ReadingContextControl
+                        key={pageSelectionKey}
                         label={contextLabel}
+                        sourceTitle={pageSelectionTitle}
                         selection={pageSelection}
                       />
                     ) : (
@@ -912,12 +1013,6 @@ export function ChatPanel({
                         <span>{contextLabel}</span>
                       </span>
                     ))}
-                  <span
-                    className={styles.voice}
-                    title="长按空格键可语音输入…（尚未开放）"
-                  >
-                    长按空格键可语音输入… <span>尚未开放</span>
-                  </span>
                 </div>
                 {running ? (
                   <button

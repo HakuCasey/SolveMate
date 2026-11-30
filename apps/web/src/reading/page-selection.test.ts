@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addPageRange,
+  mergePageSelection,
   pageRanges,
   pageSelectionLabel,
   parsePageList,
@@ -8,6 +9,15 @@ import {
 } from "./page-selection";
 
 describe("PDF reference page selection", () => {
+  it("adds newly confirmed pages to the prior selection and enforces the combined limit", () => {
+    expect(mergePageSelection([2], [4])).toEqual([2, 4]);
+    expect(mergePageSelection([2, 4], [3, 4, 5])).toEqual([2, 3, 4, 5]);
+    expect(mergePageSelection([4], [2])).toEqual([2, 4]);
+    const full = Array.from({ length: 200 }, (_, index) => index + 1);
+    expect(mergePageSelection(full, [200])).toEqual(full);
+    expect(() => mergePageSelection(full, [201])).toThrow("最多选择 200 页");
+  });
+
   it("merges overlapping pages into ordered display ranges", () => {
     const pages = addPageRange([12, 20], 13, 15, 30);
     expect(addPageRange(pages, 15, 18, 30)).toEqual([

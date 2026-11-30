@@ -1,4 +1,4 @@
-import { migrateNoteMetadata } from "@solvemate/contracts";
+import { migrateAppRecords } from "../data/migrate-app-records";
 import Dexie, { type Table } from "dexie";
 import type { AppData } from "@solvemate/contracts";
 import { assertAppData } from "../data/validation";
@@ -55,10 +55,16 @@ export class LocalServiceError extends DataRequestError {
 }
 export type StorageStatus = {
   online: boolean;
+  upgrading: boolean;
   warning: string;
   loadFailure: unknown | null;
 };
-let status: StorageStatus = { online: true, warning: "", loadFailure: null };
+let status: StorageStatus = {
+  online: true,
+  upgrading: false,
+  warning: "",
+  loadFailure: null,
+};
 const listeners = new Set<() => void>();
 export const userStorageStatus = {
   snapshot: () => status,
@@ -124,6 +130,55 @@ export async function localRequest(
   publishStorageStatus({ online: true });
   return response;
 }
+export function isRecordUpgradeFailure(
+  error: unknown,
+): error is LocalServiceError {
+  return (
+    error instanceof LocalServiceError &&
+    [
+      "record_upgrade_failed",
+      "record_format_newer",
+      "record_service_outdated",
+    ].includes(error.code)
+  );
+}
+
+let pendingRecordUpgrade: Promise<StateEnvelope> | undefined;
+
+export async function readStartupState(): Promise<StateEnvelope> {
+  try {
+    return envelope(await (await localRequest("/state")).json());
+  } catch (error) {
+    if (
+      !(error instanceof LocalServiceError) ||
+      error.code !== "record_upgrade_required"
+    )
+      throw error;
+  }
+  pendingRecordUpgrade ??= upgradeRecords().finally(() => {
+    pendingRecordUpgrade = undefined;
+  });
+  return pendingRecordUpgrade;
+}
+
+async function upgradeRecords(): Promise<StateEnvelope> {
+  publishStorageStatus({ upgrading: true, loadFailure: null });
+  try {
+    return envelope(
+      await (
+        await localRequest("/state/upgrade", { method: "POST", body: "{}" })
+      ).json(),
+    );
+  } catch (error) {
+    if (isRecordUpgradeFailure(error)) throw error;
+    throw new LocalServiceError(
+      "未能确认本地数据更新结果。请检查本机服务后重试。",
+      "record_upgrade_failed",
+    );
+  } finally {
+    publishStorageStatus({ upgrading: false });
+  }
+}
 export function envelope(value: unknown): StateEnvelope {
   const item = value as StateEnvelope;
   if (
@@ -136,6 +191,12 @@ export function envelope(value: unknown): StateEnvelope {
       "本机服务返回的记录格式不正确，请确认网页与本机服务版本一致。",
       "invalid_response",
       422,
+    );
+  if ((item.value as { schemaVersion?: number } | null)?.schemaVersion === 3)
+    throw new LocalServiceError(
+      "网页和本机服务版本不同，请更新软件或重启本机服务后重试。",
+      "record_service_outdated",
+      409,
     );
   try {
     if (item.value !== null) assertAppData(item.value);
@@ -154,13 +215,11 @@ export async function cachedEnvelope(
   value: StateEnvelope | undefined,
 ): Promise<StateEnvelope> {
   if (!value) return envelope(value);
-  const upgraded = value?.value
-    ? migrateNoteMetadata(value.value)
-    : value?.value;
+  const upgraded = value?.value ? migrateAppRecords(value.value) : value?.value;
   const current = envelope({ ...value, value: upgraded });
   if (upgraded !== value.value)
     await userCache.put(
-      `notes-backup:${value.storeId}:${value.revision}`,
+      `records-backup:${value.storeId}:${value.revision}`,
       value,
     );
   return current;

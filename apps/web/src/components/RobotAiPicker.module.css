@@ -1,0 +1,110 @@
+.trigger,
+.choose,
+.configure {
+  border: 0;
+  background: transparent;
+  color: var(--sm-soft);
+  border-radius: 6px;
+}
+.trigger,
+.choose {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 5px;
+  text-align: left;
+}
+.trigger > span,
+.choose > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trigger > svg,
+.choose > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.trigger .chevron {
+  width: 12px;
+  height: 12px;
+}
+.trigger:hover:enabled,
+.trigger[data-state="open"] {
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+}
+.rows {
+  display: grid;
+  gap: 2px;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 1px 3px;
+  border-radius: 6px;
+  --row-background: var(--sm-paper);
+}
+.row:hover {
+  --row-background: var(--sm-ground);
+  background: var(--row-background);
+}
+.row[data-selected="true"] {
+  --row-background: var(--sm-active);
+  background: var(--row-background);
+}
+.choose {
+  min-height: 32px;
+  color: var(--sm-ink);
+}
+.row[data-selected="true"] .choose {
+  color: var(--sm-accent);
+}
+.choose:disabled,
+.trigger:disabled {
+  opacity: 0.55;
+}
+.configure {
+  --icon-background: var(--row-background);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.configure:hover,
+.configure[data-editing="true"] {
+  --icon-background: var(--sm-active);
+  color: var(--sm-accent);
+  background: var(--icon-background);
+}
+.aiIcon {
+  position: relative;
+  width: 19px;
+  height: 18px;
+}
+.aiIcon svg {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 15px;
+  height: 15px;
+}
+.aiIcon .gear {
+  inset: auto 0 0 auto;
+  width: 12px;
+  height: 12px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--icon-background);
+  stroke-width: 2.7;
+}
+@container chat-pane (max-width: 350px) {
+  .trigger .triggerIcon {
+    display: none;
+  }
+}

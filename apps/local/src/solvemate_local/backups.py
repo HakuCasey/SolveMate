@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 
 from .file_exports import save_download_file, validate_filename
 from .metadata import validate_metadata
-from .note_metadata import migrate_note_metadata
+from .pdf_annotations import reset_annotation_store, validate_annotations
+from .record_migration import upgrade_records
 from .user_data import UserDataError, validate_data
 
 logger = logging.getLogger(__name__)
@@ -365,7 +366,7 @@ class Backups:
                 if name == "app.sqlite3":
                     row = db.execute("SELECT value FROM state WHERE id=1").fetchone()
                     if row:
-                        validate_data(migrate_note_metadata(json.loads(row[0])))
+                        validate_data(upgrade_records(json.loads(row[0])))
                     if db.execute(
                         "SELECT 1 FROM sqlite_master WHERE name='materials'"
                     ).fetchone():
@@ -382,6 +383,7 @@ class Backups:
                             )
                         for (raw,) in db.execute("SELECT value FROM material_versions"):
                             validate_metadata("MaterialVersion", json.loads(raw))
+                    validate_annotations(db)
                 else:
                     # 检查全部 JSON，避免恢复后才发现配置或执行记录无法读取。
                     for table in ("config", "connections", "turns"):
@@ -453,7 +455,7 @@ class Backups:
         with closing(sqlite3.connect(folder / "app.sqlite3")) as db, db:
             row = db.execute("SELECT value FROM state WHERE id=1").fetchone()
             if row:
-                value = migrate_note_metadata(json.loads(row[0]))
+                value = upgrade_records(json.loads(row[0]))
                 if current_state["value"] and current_state["value"].get("drafts"):
                     value["drafts"] = {
                         **value.get("drafts", {}),
@@ -468,6 +470,8 @@ class Backups:
                 "UPDATE metadata SET value=? WHERE id='storeId'",
                 (app.state.user.store_id,),
             )
+            # 保留窗口的用户数据目录身份，但作废恢复前读取的标注修订号。
+            reset_annotation_store(db)
             db.execute(
                 "UPDATE state SET revision=MAX(revision,?)+1",
                 (current_state["revision"],),

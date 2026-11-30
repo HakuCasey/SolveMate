@@ -29,7 +29,11 @@ test("学科切换、资料与题目列表、打开 PDF 阅读", async ({ page }
 
   // C1: 打开 PDF 阅读
   await page.getByRole("button", { name: /C 语言示例教材/ }).click();
-  await expect(page.getByText(/第 \d+ 页/).first()).toBeVisible({
-    timeout: 15_000,
-  });
+  const pageNumber = page.getByLabel("资料页码");
+  await expect(pageNumber).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page
+      .locator(`[data-pdf-page="${await pageNumber.inputValue()}"] img`)
+      .first(),
+  ).toBeVisible({ timeout: 15_000 });
 });

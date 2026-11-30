@@ -59,6 +59,21 @@
   font: var(--sm-ui-title-font);
   margin: 0 0 12px;
 }
+.creation {
+  width: min(336px, calc(100vw - 32px));
+}
+.creation h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.creation h2 svg {
+  width: 16px;
+  height: 16px;
+}
+.noteExit p {
+  overflow-wrap: anywhere;
+}
 .dialog p {
   font-size: 13px;
   line-height: 1.7;

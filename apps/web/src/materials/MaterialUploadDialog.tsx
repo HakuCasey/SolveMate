@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { Subject } from "@solvemate/contracts";
+import type { Material, Subject } from "@solvemate/contracts";
 import { SettingsSelect } from "../components/SettingsSelect";
 import type { SubjectDirectory } from "../state/subjects";
 import type { PersonalMaterials } from "./useMaterials";
@@ -40,7 +40,7 @@ export function MaterialUploadDialog({
   library: PersonalMaterials;
   onClose: () => void;
   onCreateSubject: (title: string) => Promise<Subject>;
-  onComplete: (subjectId: string | null) => void;
+  onComplete: (subjectId: string | null, materials: Material[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState(initialFiles);
@@ -452,7 +452,12 @@ export function MaterialUploadDialog({
                   className={styles.primary}
                   disabled={saving || processing || failures.length > 0}
                   onClick={() => {
-                    onComplete(subjectId === unclassified ? null : subjectId);
+                    onComplete(
+                      subjectId === unclassified ? null : subjectId,
+                      results.flatMap(({ phase, record }) =>
+                        phase === "ready" && record ? [record] : [],
+                      ),
+                    );
                     onClose();
                   }}
                 >

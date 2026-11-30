@@ -35,9 +35,11 @@ function initialForm(selection: ReadingPageSelection) {
 
 export function ReadingContextControl({
   label,
+  sourceTitle,
   selection,
 }: {
   label: string;
+  sourceTitle?: string;
   selection: ReadingPageSelection;
 }) {
   const [open, setOpen] = useState(false);
@@ -89,6 +91,11 @@ export function ReadingContextControl({
           padding={10}
           maxWidth={260}
         >
+          {sourceTitle && (
+            <p className={styles.sourceTitle} title={sourceTitle}>
+              {sourceTitle}
+            </p>
+          )}
           <label className={styles.optionRow}>
             <input
               type="radio"
@@ -149,16 +156,18 @@ export function ReadingContextControl({
             </p>
           )}
           <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.follow}
-              onClick={() => {
-                selection.onChange(null);
-                changeOpen(false);
-              }}
-            >
-              跟随
-            </button>
+            {(!sourceTitle || selection.customized) && (
+              <button
+                type="button"
+                className={styles.follow}
+                onClick={() => {
+                  selection.onChange(null);
+                  changeOpen(false);
+                }}
+              >
+                {sourceTitle ? "移除选页" : "跟随"}
+              </button>
+            )}
             <button type="button" onClick={() => changeOpen(false)}>
               取消
             </button>

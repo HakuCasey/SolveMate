@@ -314,6 +314,7 @@ it("upgrades old offline note caches after retaining the original envelope", asy
     revision: 7,
     value: {
       ...createStudyFixture(),
+      schemaVersion: 3,
       noteLibrary: {
         ...createStudyFixture().noteLibrary!,
         notes: [fixtures[3].note],
@@ -326,9 +327,9 @@ it("upgrades old offline note caches after retaining the original envelope", asy
   expect(next.value!.noteLibrary!.notes[0].origins).toEqual(
     fixtures[3].origins,
   );
-  expect(await service.userCache.get("notes-backup:original-store:7")).toEqual(
-    original,
-  );
+  expect(
+    await service.userCache.get("records-backup:original-store:7"),
+  ).toEqual(original);
   expect(original.value.noteLibrary.notes[0]).toHaveProperty("excerpt");
   service.userCache.close();
 });

@@ -81,6 +81,31 @@ def test_old_requests_and_plain_chat_do_not_invent_a_linked_page():
         request(readingContext=context(content=" "))
 
 
+def test_note_snapshots_use_saved_text_and_revision_without_resolving_a_pdf():
+    from solvemate_local.prompting import content_key, prepare_prompt
+
+    note = {
+        "title": "指针笔记",
+        "content": "发送时保存的正文",
+        "selection": None,
+        "quoteKind": "selection",
+        "note": {"noteId": "note-one", "revision": 1},
+    }
+    body = request(readingContext=note)
+    opened = []
+    prompt = prepare_prompt(
+        body, {"content": set(), "message": set()}, prepare_reference=opened.append
+    )
+    assert "本轮讨论的笔记" in prompt.text
+    assert note["content"] in prompt.text
+    assert not opened
+    newer = request(references=[{**note, "note": {**note["note"], "revision": 2}}])
+    assert content_key(body.readingContext) != content_key(newer.references[0])
+    assert "本轮指定的笔记内容" in compose_prompt(newer, False)
+    with pytest.raises(ValidationError):
+        request(references=[{**note, "material": file_context()["material"]}])
+
+
 def test_selected_pages_send_managed_pdf_once_without_extracted_text():
     from solvemate_local.prompting import prepare_prompt
 
@@ -97,6 +122,59 @@ def test_selected_pages_send_managed_pdf_once_without_extracted_text():
     assert "资料文件：" not in continued.text
     assert "资料文件和指定页码已在本会话提供" in continued.text
     assert not continued.content_keys
+
+
+def test_mixed_references_prepare_only_files_that_need_delivery():
+    from solvemate_local.prompting import content_key, prepare_prompt
+
+    a = file_context((3, 4))
+    b = file_context((6, 8))
+    b["material"]["materialId"] = "b-book"
+    b["title"] = "B 课件"
+    quote = {**context(2, "A 中的一小段"), "quoteKind": "selection"}
+    old = file_context((1,))
+    old["material"]["materialId"] = "old-book"
+    body = request(
+        references=[quote, a, b],
+        history=[
+            {
+                "id": "old-question",
+                "role": "user",
+                "content": "旧问题",
+                "references": [old],
+            }
+        ],
+    )
+    opened = []
+
+    def prepare(reference):
+        ident = reference.material["materialId"]
+        assert ident != "old-book"
+        opened.append(ident)
+        reference.bind_resource(f"/managed/{ident}.pdf")
+
+    prepared = prepare_prompt(
+        body, {"content": set(), "message": {"old-question"}}, prepare_reference=prepare
+    )
+    assert opened == ["c-book", "b-book"]
+    assert "A 中的一小段" in prepared.text
+    assert "指定页码：第 3–4 页" in prepared.text
+    assert '资料文件："/managed/c-book.pdf"' in prepared.text
+    assert "指定页码：第 6、8 页" in prepared.text
+    assert '资料文件："/managed/b-book.pdf"' in prepared.text
+    assert "本轮选段和指定页码都是任务范围" in prepared.text
+    assert "本轮关联的阅读内容" not in prepared.text
+    assert len(body.references) == 3
+    repeat = prepare_prompt(
+        body,
+        {
+            "content": {content_key(item) for item in body.references},
+            "message": {"old-question"},
+        },
+        prepare_reference=prepare,
+    )
+    assert opened == ["c-book", "b-book"]
+    assert not repeat.content_keys
 
 
 def test_selected_pages_require_ordered_pages_and_matching_return_position():

@@ -31,6 +31,7 @@ describe("unified note metadata", () => {
     it(`migrates ${fixture.name} without changing saved content or identity`, () => {
       const value = {
         ...createStudyFixture(),
+        schemaVersion: 3,
         noteLibrary: {
           notebooks: createStudyFixture().noteLibrary!.notebooks,
           customTags: [],

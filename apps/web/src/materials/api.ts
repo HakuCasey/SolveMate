@@ -9,6 +9,12 @@ import {
 } from "@solvemate/contracts";
 import { DataRequestError } from "../refresh/errors";
 import { dataRefresh } from "../refresh/coordinator";
+import type {
+  AnnotationContent,
+  AnnotationList,
+  AnnotationTarget,
+  PdfAnnotation,
+} from "./pdf-annotations";
 
 class MaterialCache extends Dexie {
   materials!: Table<Material, string>;
@@ -16,16 +22,21 @@ class MaterialCache extends Dexie {
   versions!: Table<{ key: string; record: Material }, string>;
   questions!: Table<{ key: string; items: Question[] }, string>;
   pages!: Table<{ key: string; text: string }, string>;
+  annotations!: Table<{ key: string; value: AnnotationList }, string>;
   constructor() {
     super("solvemate-materials");
     this.version(1).stores({ materials: "id", files: "key", pages: "key" });
     this.version(2).stores({ versions: "key", questions: "key" });
+    this.version(3).stores({ annotations: "key" });
   }
 }
 const cache = new MaterialCache();
 export const locationKey = (location: MaterialLocation) =>
   `${location.materialId}/${location.contentVersion}/${location.questionId ? `question:${location.questionId}` : location.pageNumber}`;
 const prefix = "/local-api/v1/materials";
+function annotationsPath({ materialId, contentVersion }: AnnotationTarget) {
+  return `/${encodeURIComponent(materialId)}/${encodeURIComponent(contentVersion)}/annotations`;
+}
 let cacheGeneration = 0;
 
 async function request(path = "", options: RequestInit = {}) {
@@ -68,6 +79,57 @@ function material(value: unknown): Material {
   return value as Material;
 }
 const api = {
+  async annotations(target: AnnotationTarget, signal: AbortSignal) {
+    const key = annotationsPath(target);
+    try {
+      const value = (await (
+        await request(key, { signal })
+      ).json()) as AnnotationList;
+      if (!signal.aborted)
+        await cache.annotations.put({ key, value }).catch(() => undefined);
+      return value;
+    } catch (error) {
+      if (
+        signal.aborted ||
+        !(error instanceof DataRequestError) ||
+        error.code !== "unavailable"
+      )
+        throw error;
+      const cached = await cache.annotations.get(key).catch(() => undefined);
+      if (!cached) throw error;
+      return cached.value;
+    }
+  },
+  async writeAnnotation(
+    target: AnnotationTarget,
+    id: string,
+    expectedStoreId: string,
+    expectedRevision: number,
+    content: AnnotationContent | null,
+  ) {
+    const key = annotationsPath(target);
+    const response = await request(`${key}/${encodeURIComponent(id)}`, {
+      method: content ? "PUT" : "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expectedStoreId,
+        expectedRevision,
+        ...(content ? { content } : {}),
+      }),
+    });
+    const annotation = content
+      ? ((await response.json()) as PdfAnnotation)
+      : null;
+    await cache.annotations
+      .update(key, (cached) => {
+        if (cached.value.storeId !== expectedStoreId) return;
+        const items = cached.value.items.filter((item) => item.id !== id);
+        if (annotation) items.push(annotation);
+        cached.value.items = items;
+      })
+      .catch(() => undefined);
+    return annotation;
+  },
   cached: async () => {
     const items = await cache.materials.toArray();
     return items.map((item) => {

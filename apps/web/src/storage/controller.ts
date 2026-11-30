@@ -1,6 +1,6 @@
 import { operations } from "../operations/store";
 import { recordOperation } from "../operations/records";
-import { migrateNoteMetadata } from "@solvemate/contracts";
+import { migrateAppRecords } from "../data/migrate-app-records";
 import type { AppData } from "@solvemate/contracts";
 import type { AppStorage, UnsavedRecord } from "./index";
 import { logError } from "../logger";
@@ -279,8 +279,8 @@ export class LocalDataController {
     try {
       const current = this.state.data;
       const result = mergeData(
-        migrateNoteMetadata(record.base),
-        migrateNoteMetadata(record.value),
+        migrateAppRecords(record.base),
+        migrateAppRecords(record.value),
         current,
       );
       const restored = {

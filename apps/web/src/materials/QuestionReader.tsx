@@ -30,7 +30,7 @@ export function QuestionReader({
   position,
   onPositionChange,
   header,
-  relatedContent,
+  referenceLinks,
 }: {
   material: Material;
   location: MaterialLocation;
@@ -39,7 +39,7 @@ export function QuestionReader({
   position: ReadingPositionState;
   onPositionChange: Dispatch<SetStateAction<ReadingPositionState>>;
   header?: ReactNode;
-  relatedContent?: ReactNode;
+  referenceLinks?: ReactNode;
 }) {
   const [result, setResult] = useState<{
     key: string;
@@ -109,7 +109,6 @@ export function QuestionReader({
             <strong className={styles.documentTitle} title={material.title}>
               {material.title}
             </strong>
-            {relatedContent}
           </div>
         </header>
       )}
@@ -157,29 +156,38 @@ export function QuestionReader({
             {selected.overlay}
           </div>
           <footer className={styles.navigation}>
-            <button
-              className={styles.navigationButton}
-              disabled={index <= 0}
-              onClick={() =>
-                onChange({ ...location, questionId: items[index - 1]!.id })
-              }
+            <div
+              className={styles.questionPaging}
+              role="group"
+              aria-label="题目翻页"
             >
-              <ChevronLeft />
-              上一题
-            </button>
-            <span className={styles.position}>
-              {index + 1} / {items.length}
-            </span>
-            <button
-              className={styles.navigationButton}
-              disabled={index >= items.length - 1}
-              onClick={() =>
-                onChange({ ...location, questionId: items[index + 1]!.id })
-              }
-            >
-              下一题
-              <ChevronRight />
-            </button>
+              <button
+                className={styles.navigationButton}
+                aria-label="上一题"
+                disabled={index <= 0}
+                onClick={() =>
+                  onChange({ ...location, questionId: items[index - 1]!.id })
+                }
+              >
+                <ChevronLeft />
+                <span>上一题</span>
+              </button>
+              <span className={styles.position}>
+                {index + 1} / {items.length}
+              </span>
+              <button
+                className={styles.navigationButton}
+                aria-label="下一题"
+                disabled={index >= items.length - 1}
+                onClick={() =>
+                  onChange({ ...location, questionId: items[index + 1]!.id })
+                }
+              >
+                <span>下一题</span>
+                <ChevronRight />
+              </button>
+            </div>
+            <div className={styles.references}>{referenceLinks}</div>
           </footer>
         </>
       ) : (

@@ -6,12 +6,13 @@ SolveMate 的 MIT 许可证不替代第三方软件的许可证。依赖的准�
 | --------------- | ------------------------------------- | --------------------------------------------------- |
 | 网页界面        | React、React DOM、Radix UI            | MIT                                                 |
 | 图标            | Lucide                                | ISC，附带上游文件中的其他版权声明                   |
-| PDF 显示与文字选择 | PDF.js | Apache-2.0；随附字体和解码器保留各自许可 |
+| PDF 显示与文字选择 | EmbedPDF、PDFium | Apache-2.0、BSD-3-Clause，随附字体保留上游许可 |
 | PDF 读取 | pypdf | BSD-3-Clause |
 | 浏览器数据库    | Dexie                                 | Apache-2.0                                          |
 | 共享数据校验    | Ajv、jsonschema                       | MIT                                                 |
 | ZIP 读取        | fflate                                | MIT                                                 |
 | Markdown 与公式 | react-markdown、remark、rehype、KaTeX | MIT；其传递依赖分别保留原许可                       |
+| 笔记编辑 | Plate.js、Slate、CodeMirror 6 | MIT |
 | 公式字体        | KaTeX 随附字体                        | SIL Open Font License 1.1，保留字体原版权与保留名称 |
 | 内容 API        | FastAPI、Pydantic                     | MIT                                                 |
 | DSH 配置读取    | PyYAML                                | MIT                                                 |
@@ -40,4 +41,4 @@ SolveMate 服务 wheel 附带自身 MIT 许可证。FastAPI、Pydantic、Uvicorn
 
 ## 本机课件转换
 
-PPTX 转换调用用户单独安装的 LibreOffice，不将 LibreOffice 二进制打包进仓库或网页。LibreOffice 使用 [MPL 2.0 等上游许可证](https://www.libreoffice.org/about-us/licenses/)。PDF.js 的字符映射、标准字体与 WebAssembly 解码器随网页分发，各自版权及许可原文已收录到网页的完整许可证文件。
+PPTX 转换调用用户单独安装的 LibreOffice，不将 LibreOffice 二进制打包进仓库或网页。LibreOffice 使用 [MPL 2.0 等上游许可证](https://www.libreoffice.org/about-us/licenses/)。EmbedPDF 的 PDFium WebAssembly 与字体随应用分发，上游版权和许可收录于网页的完整许可证文件。

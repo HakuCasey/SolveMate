@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Dialog } from "radix-ui";
 import { truncateNoteTitle } from "@solvemate/contracts";
-import type { LearningLocation, Note, NoteLibrary } from "@solvemate/contracts";
+import type { LearningLocation, NoteLibrary } from "@solvemate/contracts";
 import { useUnsavedForm } from "../refresh/drafts";
-import { useEditRevision } from "../refresh/useEditRevision";
 import { unclassifiedNotebookId, type NoteContent } from "../state/notes";
 import styles from "./NoteManagement.module.css";
 import editor from "./NoteEditorDialog.module.css";
@@ -11,7 +10,6 @@ import { NotebookDestinationSelect } from "./NotebookDestinationSelect";
 
 export interface NoteEditorTarget {
   id: string;
-  note?: Note;
   source: LearningLocation | null;
 }
 export function NoteEditorDialog({
@@ -24,30 +22,22 @@ export function NoteEditorDialog({
   target: NoteEditorTarget;
   library: NoteLibrary;
   sourceLabel: string;
-  onSave: (value: NoteContent, revision: number) => Promise<void>;
+  onSave: (value: NoteContent) => Promise<void>;
   onClose: () => void;
 }) {
-  const initial = target.note;
   const [value, setValue] = useState<NoteContent>({
-    title: initial?.title ?? "",
-    content: initial?.content ?? "",
-    notebookId: initial?.notebookId ?? unclassifiedNotebookId,
+    title: "",
+    content: "",
+    notebookId: unclassifiedNotebookId,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dirty =
-    value.title !== (initial?.title ?? "") ||
-    value.content !== (initial?.content ?? "") ||
-    (!initial &&
-      (value.destination?.kind === "new" ||
-        value.notebookId !== unclassifiedNotebookId));
+    !!value.title ||
+    !!value.content ||
+    value.destination?.kind === "new" ||
+    value.notebookId !== unclassifiedNotebookId;
   const release = useUnsavedForm(`note-editor:${target.id}`, dirty);
-  const getRevision = useEditRevision(
-    initial ?? { revision: 0 },
-    library.notes.find((item) => item.id === target.id),
-    target.id,
-    !initial,
-  );
   function close() {
     if (saving) return;
     release();
@@ -58,7 +48,7 @@ export function NoteEditorDialog({
     setError("");
     setSaving(true);
     try {
-      await onSave(value, getRevision());
+      await onSave(value);
       release();
       onClose();
     } catch (failure) {
@@ -81,7 +71,7 @@ export function NoteEditorDialog({
         <Dialog.Content
           data-study-area="note"
           className={`${styles.dialog} ${editor.editor}`}
-          aria-describedby={initial ? undefined : "note-editor-source"}
+          aria-describedby="note-editor-source"
           onInteractOutside={(event) => {
             if (dirty || saving) event.preventDefault();
           }}
@@ -89,12 +79,10 @@ export function NoteEditorDialog({
             if (dirty || saving) event.preventDefault();
           }}
         >
-          <Dialog.Title>{initial ? "编辑笔记" : "记录笔记"}</Dialog.Title>
-          {!initial && (
-            <Dialog.Description id="note-editor-source">
-              {sourceLabel || "独立笔记"}
-            </Dialog.Description>
-          )}
+          <Dialog.Title>记录笔记</Dialog.Title>
+          <Dialog.Description id="note-editor-source">
+            {sourceLabel || "独立笔记"}
+          </Dialog.Description>
           <label>
             标题
             <input
@@ -108,27 +96,25 @@ export function NoteEditorDialog({
               }
             />
           </label>
-          {!initial && (
-            <NotebookDestinationSelect
-              library={library}
-              value={
-                value.destination ?? {
-                  kind: "existing",
-                  notebookId: value.notebookId,
-                }
+          <NotebookDestinationSelect
+            library={library}
+            value={
+              value.destination ?? {
+                kind: "existing",
+                notebookId: value.notebookId,
               }
-              disabled={saving}
-              onChange={(destination) =>
-                setValue({
-                  ...value,
-                  destination,
-                  ...(destination.kind === "existing"
-                    ? { notebookId: destination.notebookId }
-                    : {}),
-                })
-              }
-            />
-          )}
+            }
+            disabled={saving}
+            onChange={(destination) =>
+              setValue({
+                ...value,
+                destination,
+                ...(destination.kind === "existing"
+                  ? { notebookId: destination.notebookId }
+                  : {}),
+              })
+            }
+          />
           <label>
             正文
             <textarea

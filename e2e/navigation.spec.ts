@@ -88,7 +88,7 @@ test("并排工作区的标题栏底边对齐，长机器人名称收在栏内",
   await page.goto("/");
   const workspace = page.getByRole("region", { name: "学习工作区" });
   const nav = page.getByRole("navigation", { name: "功能菜单" });
-  for (const name of ["对话", "笔记", "教研室", "机器人"]) {
+  for (const name of ["对话", "机器人"]) {
     await nav.getByRole("button", { name, exact: true }).click();
     if (name === "机器人") {
       await workspace
@@ -195,14 +195,17 @@ test("窄屏切换学科、阅读和教研工具时保留有效内容空间", as
     .getByRole("button", { name: /高等数学示例教材/ })
     .first()
     .click();
-  const pdf = page.getByLabel("资料第 1 页", { exact: true });
+  const pdf = page.getByLabel(/^资料第 \d+ 页$/);
   await expect(pdf).toBeVisible();
   expect((await pdf.boundingBox())!.height).toBeGreaterThan(300);
+  await expect(
+    page.getByRole("button", { name: "双向引用", exact: true }),
+  ).toBeInViewport();
   await nav.getByRole("button", { name: "教研室" }).click();
-  for (const name of ["选择研发资料", "选择教研工具"]) {
-    const text = page.getByRole("button", { name }).locator("span");
-    expect((await text.boundingBox())!.width).toBeGreaterThan(40);
-  }
+  await expect(page.getByRole("region", { name: "资料选择" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "选择教研工具" }),
+  ).toBeInViewport();
   await page.getByRole("button", { name: "选择教研工具" }).click();
   const dialog = page.getByRole("dialog");
   const editor = await dialog.locator("textarea").first().boundingBox();

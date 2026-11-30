@@ -1,11 +1,16 @@
 import { assertMetadata } from "@solvemate/contracts";
+import type { AppData, ConversationDraft } from "@solvemate/contracts";
+import {
+  conversationDraft,
+  isConversationDraft,
+} from "../state/conversation-drafts";
 import type { ReadingState } from "../reading/state";
 import { logError } from "../logger";
 
 export interface ReloadCheckpoint {
   schemaVersion: 1;
   conversationId: string | null;
-  drafts: Record<string, string>;
+  drafts: NonNullable<AppData["drafts"]>;
   reading: ReadingState;
 }
 const storageKey = "solvemate:update-checkpoint:v1";
@@ -15,7 +20,11 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const offset = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-function validCheckpoint(value: unknown): value is ReloadCheckpoint {
+type StoredCheckpoint = Omit<ReloadCheckpoint, "drafts"> & {
+  drafts: Record<string, ConversationDraft | string>;
+};
+
+function validCheckpoint(value: unknown): value is StoredCheckpoint {
   if (
     !record(value) ||
     value.schemaVersion !== 1 ||
@@ -23,8 +32,10 @@ function validCheckpoint(value: unknown): value is ReloadCheckpoint {
       value.conversationId === null || typeof value.conversationId === "string"
     ) ||
     !record(value.drafts) ||
-    !Object.values(value.drafts).every(
-      (item) => typeof item === "string" && item.length <= 10000,
+    !Object.values(value.drafts).every((item) =>
+      typeof item === "string"
+        ? item.length <= 10000
+        : isConversationDraft(item),
     ) ||
     !record(value.reading)
   )
@@ -107,7 +118,13 @@ export function loadReloadCheckpoint(storage?: CheckpointStorage): {
     const value: unknown = JSON.parse(saved);
     if (!validCheckpoint(value))
       throw new Error("Invalid application update checkpoint.");
-    return { value, error: "" };
+    const drafts = Object.fromEntries(
+      Object.entries(value.drafts).map(([key, draft]) => [
+        key,
+        conversationDraft(draft),
+      ]),
+    );
+    return { value: { ...value, drafts }, error: "" };
   } catch (failure) {
     logError(
       "Failed to restore application update drafts and reading state.",

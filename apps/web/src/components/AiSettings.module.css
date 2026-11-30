@@ -151,3 +151,15 @@
 .actions .defaultModelButton {
   color: var(--sm-accent);
 }
+
+.pickerForm,
+.pickerForm > .settings {
+  gap: 8px;
+}
+.pickerForm label {
+  color: var(--sm-soft);
+}
+.pickerForm .actions button {
+  min-height: 32px;
+  padding-block: 4px;
+}

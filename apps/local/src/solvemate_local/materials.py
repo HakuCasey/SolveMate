@@ -47,6 +47,9 @@ class Materials:
 
         self.user = user or UserData(self.directory.parent)
         self.repository = migrate_materials(self.user, self.directory)
+        from .pdf_annotations import PdfAnnotations
+
+        self.annotations = PdfAnnotations(self)
         self.lock = self.repository.lock
         self.tasks = {}
         self.runtime_errors = {}
@@ -453,13 +456,18 @@ class Materials:
 
     def prepare_reference(self, reference):
         """验证引用，并只在本轮执行对象上绑定受管理的文件路径。"""
-        self.validate_reference(reference)
-        if reference.pageNumbers:
-            _, path = self.reader_path(
-                reference.material["materialId"],
-                reference.material["contentVersion"],
-            )
-            reference.bind_resource(path.resolve())
+        try:
+            self.validate_reference(reference)
+            if reference.pageNumbers:
+                _, path = self.reader_path(
+                    reference.material["materialId"],
+                    reference.material["contentVersion"],
+                )
+                reference.bind_resource(path.resolve())
+        except MaterialError as error:
+            raise MaterialError(
+                f"「{reference.title}」：{error}", error.code, error.status
+            ) from error
 
     async def close(self):
         tasks = list(self.tasks.values())

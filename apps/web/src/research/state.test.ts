@@ -22,6 +22,27 @@ import {
 import { toolFixture } from "./tools.test-support";
 
 describe("teaching tools", () => {
+  it("keeps each active conversation's tool choice and its original message snapshots", () => {
+    const a = toolFixture();
+    const b = customTool(a);
+    const initial = saveTool(saveTool(createInitialData(), a), b);
+    const first = { ...createConversation(initial), research: toolContext(a) };
+    const second = { ...createConversation(initial), research: toolContext(a) };
+    const data = changeResearch(
+      { ...initial, conversations: [first, second] },
+      { conversationId: second.id },
+    );
+    const selected = selectTool(data, b.id);
+    expect(selected.conversations[0]).toEqual(first);
+    expect(selected.conversations[1].research?.toolId).toBe(b.id);
+    const back = restoreResearch(selected, first, null);
+    expect(researchWorkspace(back).selectedToolId).toBe(a.id);
+    expect(
+      researchWorkspace(restoreResearch(back, selected.conversations[1], null))
+        .selectedToolId,
+    ).toBe(b.id);
+    assertUserData(selected);
+  });
   it("starts empty, downloads once, and shares selection and removal", () => {
     const original = createInitialData();
     expect(researchWorkspace(original).tools).toEqual([]);

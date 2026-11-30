@@ -1,22 +1,22 @@
 import { useUnsavedForm } from "../refresh/drafts";
 import { useEditValue } from "../refresh/useEditRevision";
 import { useState } from "react";
-import type { Robot, RobotAiDefaults } from "@solvemate/contracts";
+import type { RobotAiDefaults } from "@solvemate/contracts";
 import type { AiSettings } from "../ai/local-api";
 import { robotAiError } from "../ai/robot-config";
 import { AiSelectionFields } from "./AiSelectionFields";
 import styles from "./AiSettings.module.css";
 
 export function AiSelectionForm({
-  robot,
   scopeId,
   saved,
+  canApply,
   settings,
   onSave,
 }: {
-  robot: Robot;
   scopeId: string;
   saved: RobotAiDefaults;
+  canApply: boolean;
   settings: AiSettings | null;
   onSave: (config: RobotAiDefaults) => Promise<void>;
 }) {
@@ -38,9 +38,12 @@ export function AiSelectionForm({
   const release = useUnsavedForm(`ai-selection:${scopeId}`, changed);
   const error = robotAiError(config, settings);
   return (
-    <section className={styles.settings} aria-label="AI 选择">
-      <p className={styles.hint}>{robot.name}</p>
+    <section
+      className={`${styles.settings} ${styles.pickerForm}`}
+      aria-label="AI 选择"
+    >
       <AiSelectionFields
+        stacked
         config={config}
         settings={settings}
         disabled={saving}
@@ -64,7 +67,7 @@ export function AiSelectionForm({
         </button>
         <button
           className={styles.primary}
-          disabled={!changed || !!error || saving}
+          disabled={(!changed && !canApply) || !!error || saving}
           onClick={async () => {
             setSaving(true);
             try {

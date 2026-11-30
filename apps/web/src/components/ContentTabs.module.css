@@ -1,0 +1,115 @@
+.toolbar {
+  composes: frame from "./PaneHeader.module.css";
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.row {
+  display: flex;
+  width: max-content;
+  gap: 4px;
+}
+.tab {
+  display: flex;
+  max-width: 156px;
+  min-width: 0;
+  align-items: center;
+  border-radius: 6px;
+  color: var(--sm-soft);
+  font-size: 12px;
+}
+.tab[data-active="true"],
+.overflowRow[data-active="true"] {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+.tab button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.tab button:last-child {
+  flex-shrink: 0;
+  padding: 4px;
+}
+.tab button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab button:hover,
+.action:hover,
+.overflowRow button:hover:enabled {
+  background: var(--sm-active);
+}
+.tab svg,
+.action svg {
+  width: 14px;
+  height: 14px;
+}
+.action {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--sm-soft);
+}
+.overflow {
+  display: grid;
+  gap: 2px;
+  max-height: min(260px, 50vh);
+  overflow: auto;
+}
+.overflowRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 6px;
+}
+.overflowTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.overflowClose {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-inline-end: 2px;
+  border-radius: 6px;
+  color: var(--sm-soft);
+}
+.overflowClose:hover:enabled {
+  color: var(--sm-ink);
+}
+.overflowClose:disabled {
+  opacity: 0.5;
+}
+.overflowClose svg {
+  width: 14px;
+  height: 14px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 42%;
+  margin-left: auto;
+}

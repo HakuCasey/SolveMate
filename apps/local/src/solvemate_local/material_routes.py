@@ -1,12 +1,14 @@
 """本机资料接口沿用本机浏览器访问限制，不经过社区内容服务。"""
 
 import asyncio
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field
 
 from .models import MaterialCourseChange, MaterialDelete, MaterialRename, RequestModel
+from .pdf_annotations import AnnotationDelete, AnnotationWrite
 
 router = APIRouter(prefix="/local-api/v1/materials", tags=["materials"])
 
@@ -79,6 +81,27 @@ def version_metadata(ident: str, version: str, request: Request):
 @router.get("/{ident}/{version}/questions")
 def questions(ident: str, version: str, request: Request):
     return request.app.state.materials.questions(ident, version)
+
+
+@router.get("/{ident}/{version}/annotations")
+def list_annotations(ident: str, version: str, request: Request):
+    return request.app.state.materials.annotations.list(ident, version)
+
+
+@router.put("/{ident}/{version}/annotations/{annotation}")
+def save_annotation(
+    ident: str, version: str, annotation: UUID, body: AnnotationWrite, request: Request
+):
+    return request.app.state.materials.annotations.save(
+        ident, version, annotation, body
+    )
+
+
+@router.delete("/{ident}/{version}/annotations/{annotation}", status_code=204)
+def delete_annotation(
+    ident: str, version: str, annotation: UUID, body: AnnotationDelete, request: Request
+):
+    request.app.state.materials.annotations.delete(ident, version, annotation, body)
 
 
 @router.get("/{ident}/{version}/reader")

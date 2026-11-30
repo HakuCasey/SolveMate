@@ -3,6 +3,7 @@ import { DataRequestError, requireCurrentRecord } from "../refresh/errors";
 import type {
   AppData,
   Conversation,
+  ConversationDraft,
   ReadingSelection,
   Robot,
   AiSettings,
@@ -20,6 +21,13 @@ import { retainSessionBindings } from "../ai/session-bindings";
 import { initialConversationAi, resolveDefaults } from "../ai/robot-config";
 import { maxRobots } from "@solvemate/contracts";
 import { isRobotModified, robotNameError, robotLimitMessage } from "./robots";
+import {
+  conversationDraftKey,
+  conversationDraft,
+  hasConversationDraft,
+  storeConversationDraft,
+} from "./conversation-drafts";
+import { dataEqual } from "../refresh/merge";
 
 export function sameContent(
   a: ReadingSelection | null,
@@ -107,6 +115,7 @@ export function conversationForReading(
   );
 }
 
+/** 分配页签需要的稳定编号，名额在正式写入记录时检查。 */
 export function createConversation(
   data: AppData,
   selection: ReadingSelection | null = null,
@@ -116,7 +125,6 @@ export function createConversation(
   sourceId: string | null = null,
   material: MaterialLocation | null = null,
 ): Conversation {
-  requireConversationCapacity(data.conversations, "active");
   const robot = data.robots.find((item) => item.id === robotId),
     now = Date.now();
   return {
@@ -148,6 +156,44 @@ export function createConversation(
     messages: [],
     example: false,
   };
+}
+
+/** 关闭含有输入的新页签时，对话与待发送内容在同一次保存中写入。 */
+export function saveUnsentConversation(
+  data: AppData,
+  candidate: Conversation,
+  draft: ConversationDraft,
+): AppData {
+  if (!hasConversationDraft(draft)) return data;
+  const key = conversationDraftKey(candidate.id);
+  const saved = data.conversations.find(({ id }) => id === candidate.id);
+  if (saved) {
+    if (
+      saved.status === "active" &&
+      !saved.messages.length &&
+      dataEqual(conversationDraft(data.drafts?.[key]), draft)
+    )
+      return data;
+    throw new DataRequestError(
+      "这条对话已在另一个窗口保存，当前输入已保留。",
+      "conversation_changed",
+      409,
+    );
+  }
+  requireConversationCapacity(data.conversations, "active");
+  const title = uniqueConversationTitle(data.conversations, candidate.title);
+  const now = Date.now();
+  return storeConversationDraft(
+    {
+      ...data,
+      conversations: [
+        { ...candidate, title, createdAt: now, updatedAt: now },
+        ...data.conversations,
+      ],
+    },
+    key,
+    draft,
+  );
 }
 export type ConversationChange = Partial<
   Pick<Conversation, "title" | "label" | "status">

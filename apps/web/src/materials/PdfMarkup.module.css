@@ -1,0 +1,111 @@
+.selectionTools {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 0;
+  border-top: 1px solid var(--sm-line);
+}
+.selectionTools button {
+  padding: 6px 8px;
+  color: var(--sm-soft);
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mark polygon {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+.mark:focus-visible {
+  outline: none;
+}
+.mark:focus-visible polygon {
+  stroke: var(--sm-accent);
+  stroke-width: 1.5px;
+}
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: var(--sm-overlay);
+}
+.dialog {
+  position: fixed;
+  z-index: 111;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(400px, calc(100vw - 24px));
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--sm-line);
+  border-radius: 12px;
+  background: var(--sm-paper);
+  color: var(--sm-ink);
+  box-shadow: var(--sm-shadow-popover);
+}
+.dialog h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.dialog p {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dialog textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+  background: var(--sm-ground);
+}
+.actions,
+.colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.actions {
+  justify-content: flex-end;
+}
+.dialog button {
+  padding: 5px 9px;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+}
+.dialog button:disabled {
+  opacity: 0.5;
+}
+.dialog button[aria-pressed="true"] {
+  background: var(--sm-active);
+}
+.dialog svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.dialog .primary {
+  background: var(--sm-accent);
+  color: var(--sm-on);
+}
+.dialog .delete {
+  margin-right: auto;
+  color: var(--sm-danger);
+}
+.error {
+  color: var(--sm-danger);
+}
+.conflict {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}

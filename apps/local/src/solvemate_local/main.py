@@ -140,15 +140,16 @@ def create_app(
         def open_resources():
             # 恢复与正常启动共用资源创建，路由始终读取当前服务对象。
             app.state.user = UserData(user_root)
-            app.state.ai = AiService(
-                Store(ai_directory),
-                registry=registry,
-                diagnostics=app.state.diagnostics,
-            )
             app.state.materials = Materials(
                 uploads,
                 subject_check=app.state.user.require_subject,
                 user=app.state.user,
+            )
+            app.state.ai = AiService(
+                Store(ai_directory),
+                registry=registry,
+                diagnostics=app.state.diagnostics,
+                prepare_reference=app.state.materials.prepare_reference,
             )
 
         app.state.open_resources = open_resources
@@ -165,8 +166,7 @@ def create_app(
                 try:
                     target = location.prepare(startup_progress)
                     open_directory(target)
-                    if app.state.user.record_error:
-                        raise UserDataError("目标目录的学习记录无法读取。")
+                    app.state.user.state(allow_legacy=True)
                     location.write(target)
                 except (OSError, ValueError, sqlite3.Error, UserDataError) as error:
                     await close_directory()
@@ -208,7 +208,7 @@ def create_app(
     async def user_error(request, error):
         if (
             error.status >= 500
-            or error.code == "study_duration_exceeded"
+            or error.code in {"study_duration_exceeded", "record_upgrade_failed"}
             or (request.method == "GET" and error.code == "invalid_user_data")
         ):
             record_failure(request, error.code, error)
@@ -374,20 +374,6 @@ def create_app(
 
     @app.post("/local-api/v1/turns", status_code=202)
     async def start_turn(body: TurnRequest, request: Request):
-        references = body.references or ([body.reference] if body.reference else [])
-        if body.readingContext:
-            references = [body.readingContext, *references]
-        references.extend(
-            reference
-            for message in body.history
-            for reference in [
-                *([message.readingContext] if message.readingContext else []),
-                *message.references,
-            ]
-        )
-        for reference in references:
-            if reference.material:
-                request.app.state.materials.prepare_reference(reference)
         return request.app.state.ai.create_turn(body)
 
     @app.get("/local-api/v1/turns/{ident}")

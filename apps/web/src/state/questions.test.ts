@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assertMetadata } from "@solvemate/contracts";
 import { createInitialData, getCurrentContent } from "../data/catalog";
 import { assertAppData } from "../data/validation";
-import { createConversation } from "./conversations";
+import { createConversation, saveUnsentConversation } from "./conversations";
+import { conversationDraftKey } from "./conversation-drafts";
 import { recordQuestion, type QuestionInput } from "./questions";
 import { aiSettings, aiTurn } from "../ai/fixtures.test-support";
 import { mergeAiTurn } from "../ai/state";
@@ -29,15 +30,67 @@ function fixture() {
 }
 
 describe("save questions before requesting AI", () => {
+  it("stores a reference-only conversation once and consumes only sent references", () => {
+    const { data, conversation, input } = fixture();
+    const draftKey = conversationDraftKey(conversation.id);
+    const reference = {
+      id: "original-reference",
+      reference: input.references[0],
+    };
+    const later = { ...reference, id: "later-reference" };
+    data.conversations = [];
+    const content = { text: "", references: [reference] };
+    const saved = saveUnsentConversation(data, conversation, content);
+    assertAppData(saved);
+    expect(saved.conversations).toHaveLength(1);
+    expect(saved.conversations[0]).toMatchObject({
+      id: conversation.id,
+      messages: [],
+      turns: [],
+      binding: null,
+    });
+    expect(saveUnsentConversation(saved, conversation, content)).toBe(saved);
+    expect(() =>
+      saveUnsentConversation(saved, conversation, {
+        ...content,
+        text: "另一个窗口的输入",
+      }),
+    ).toThrow("当前输入已保留");
+    saved.drafts = {
+      [draftKey]: {
+        text: "另一个窗口的新文字",
+        references: [reference, later],
+      },
+    };
+    const sent = recordQuestion(
+      saved,
+      {
+        ...input,
+        draftKey,
+        draftReferenceIds: new Set([reference.id]),
+      },
+      null,
+    );
+    expect(sent.conversations).toHaveLength(1);
+    expect(sent.conversations[0].id).toBe(conversation.id);
+    expect(sent.drafts?.[draftKey]).toEqual({
+      text: "另一个窗口的新文字",
+      references: [later],
+    });
+    assertAppData(sent);
+  });
   it("consumes only the submitted draft together with the recorded question", () => {
     const { data, input } = fixture();
     const draftKey = "ordinary-chat";
-    data.drafts = { [draftKey]: " " + input.text, other: "另一份草稿" };
+    data.drafts = {
+      [draftKey]: { text: " " + input.text, references: [] },
+      other: { text: "另一份草稿", references: [] },
+    };
     const result = recordQuestion(data, { ...input, draftKey }, null);
-    expect(result.drafts).toEqual({ other: "另一份草稿" });
+    expect(result.drafts).toEqual({ other: data.drafts.other });
     expect(result.conversations[0].messages[0].content).toBe(input.text);
-    expect(data.drafts[draftKey]).toBe(" " + input.text);
-    data.drafts[draftKey] = "另一窗口的新输入";
+    expect(data.drafts[draftKey].text).toBe(" " + input.text);
+    data.drafts[draftKey] = { text: "另一窗口的新输入", references: [] };
     expect(recordQuestion(data, { ...input, draftKey }, null).drafts).toEqual(
       data.drafts,
     );

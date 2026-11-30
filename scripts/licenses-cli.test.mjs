@@ -41,15 +41,6 @@ async function fixture(t) {
 assert.deepEqual(process.argv.slice(2), ['ls', '--omit=dev', '--all', '--parseable']);
 process.stdout.write(${JSON.stringify(`${directory}\r\n${join(directory, "dependency")}\r\n`)});`,
   );
-  // 可选平台依赖的元数据也使用副本，测试不读取本机安装结果。
-  const canvas = join(directory, "node_modules/@napi-rs/canvas");
-  await mkdir(canvas, { recursive: true });
-  await writeFile(
-    join(canvas, "package.json"),
-    '{"version":"1.0.0","license":"MIT"}',
-  );
-  await writeFile(join(canvas, "LICENSE"), "Fixture canvas license\n");
-  await writeFile(join(directory, "package-lock.json"), '{"packages":{}}');
   function run(args = [], cli = npmCli) {
     const env = { ...process.env, PATH: "", npm_execpath: cli };
     if (!cli) delete env.npm_execpath;

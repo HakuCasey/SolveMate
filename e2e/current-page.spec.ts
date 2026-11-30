@@ -12,11 +12,10 @@ test("关联当前页提问被正常提交并收到回复", async ({ page }) => 
   const input = page.getByRole("textbox", { name: "向阅读助手提问" });
   const messages = page.locator("[data-message-content]");
   const before = await messages.count();
-  await input.click();
-  await input.type("这一页讲了什么？");
+  const question = "这一页讲了什么？";
+  await input.fill(question);
   await page.getByRole("button", { name: "提问", exact: true }).click();
 
-  // 问题被提交并收到回复
-  await expect(messages).toHaveCount(before + 1, { timeout: 10_000 });
+  await expect(messages.getByText(question, { exact: true })).toBeVisible();
   await expect(messages).toHaveCount(before + 2, { timeout: 240_000 });
 });

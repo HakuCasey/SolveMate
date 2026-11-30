@@ -1,4 +1,5 @@
-import { migrateNoteMetadata } from "@solvemate/contracts";
+import { appRecordFormat } from "@solvemate/contracts";
+import { migrateAppRecords } from "./migrate-app-records";
 import { assertLegacyMetadataV2 as assertV2 } from "@solvemate/contracts";
 import legacySchema from "../../../../packages/contracts/legacy/ai-metadata-v2.schema.json";
 import type {
@@ -197,8 +198,8 @@ export function upgradeConversation(
 /** 先完整迁移并校验，调用方在同一事务中备份旧值后保存；不原地修改输入。 */
 export function migrateAiMetadata(value: unknown): AppData {
   const old = record(value);
-  if (old.schemaVersion === 3) {
-    const next = migrateNoteMetadata(value);
+  if (old.schemaVersion === 3 || old.schemaVersion === appRecordFormat) {
+    const next = migrateAppRecords(value);
     assertAppData(next);
     return next;
   }
@@ -212,7 +213,7 @@ export function migrateAiMetadata(value: unknown): AppData {
       upgradeConversation(item, robots),
     ),
   };
-  const upgraded = migrateNoteMetadata(next);
+  const upgraded = migrateAppRecords(next);
   assertAppData(upgraded);
   return upgraded;
 }

@@ -1,4 +1,3 @@
-import { SidebarToggle } from "./SidebarLayout";
 import { useEffect, useState } from "react";
 import { ContextMenu } from "radix-ui";
 import {
@@ -28,7 +27,6 @@ import type { PersonalMaterials } from "../materials/useMaterials";
 import { materialsInCourse, type LibraryScope } from "../reading/library";
 import { useSaveFeedback } from "./SaveFeedback";
 import { dataRefresh } from "../refresh/coordinator";
-import paneHeader from "../components/PaneHeader.module.css";
 import styles from "./SubjectContentList.module.css";
 
 export function SubjectContentList({
@@ -36,16 +34,17 @@ export function SubjectContentList({
   directory,
   onCreateSubject,
   onUploaded,
+  onUploadedMaterials,
   library,
   materialSelection,
   onOpenMaterial,
   subjectPicker,
-  pickerTitle,
 }: {
   scope: LibraryScope;
   directory: SubjectDirectory;
   onCreateSubject: (title: string) => Promise<Subject>;
   onUploaded: (courseId: string | null) => void;
+  onUploadedMaterials?: (materials: Material[]) => void;
   library: PersonalMaterials;
   materialSelection: MaterialLocation | null;
   onOpenMaterial: (location: MaterialLocation) => void;
@@ -54,7 +53,6 @@ export function SubjectContentList({
     onKindChange?: (kind: LibraryScope["kind"]) => void;
     onSubjectAction?: (action: SubjectAction) => void;
   };
-  pickerTitle?: string;
 }) {
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -171,13 +169,6 @@ export function SubjectContentList({
           chooseFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      {pickerTitle && (
-        <header className={styles.pickerTitle}>
-          <SidebarToggle />
-          <BookOpen className={paneHeader.titleIcon} aria-hidden="true" />
-          <h1>{pickerTitle}</h1>
-        </header>
-      )}
       {subjectPicker && (
         <nav className={styles.subjectRail} aria-label="学科">
           <div className={styles.subjectRailItems}>
@@ -457,7 +448,10 @@ export function SubjectContentList({
           library={library}
           onClose={() => setPendingFiles(null)}
           onCreateSubject={onCreateSubject}
-          onComplete={onUploaded}
+          onComplete={(courseId, uploaded) => {
+            onUploaded(courseId);
+            onUploadedMaterials?.(uploaded);
+          }}
         />
       )}
       {dragging && (

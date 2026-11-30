@@ -16,11 +16,13 @@ export function AiSelectionFields({
   settings,
   onChange,
   disabled = false,
+  stacked = false,
 }: {
   config: RobotAiDefaults;
   settings: AiSettings | null;
   onChange: (config: RobotAiDefaults) => void;
   disabled?: boolean;
+  stacked?: boolean;
 }) {
   const effective = resolveDefaults(config, settings),
     choices = configuredConnections(settings);
@@ -59,7 +61,7 @@ export function AiSelectionFields({
       />
       <SettingsSelect
         label="模型"
-        className={styles.modelField}
+        className={stacked ? undefined : styles.modelField}
         value={
           models.some((item) => item.value === effective.model)
             ? effective.model
@@ -82,7 +84,7 @@ export function AiSelectionFields({
       />
       <SettingsSelect
         label="推理等级"
-        className={styles.modelField}
+        className={stacked ? undefined : styles.modelField}
         value={
           effective.reasoningOptions.some(
             (item) => item.value === effective.reasoningEffort,

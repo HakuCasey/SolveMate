@@ -98,3 +98,11 @@
   font-size: 11px;
   white-space: normal;
 }
+.sourceTitle {
+  margin: 0 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sm-soft);
+  font-size: 12px;
+}

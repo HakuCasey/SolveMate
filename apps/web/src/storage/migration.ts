@@ -10,6 +10,8 @@ import {
   LocalServiceError,
   envelope,
   cachedEnvelope,
+  isRecordUpgradeFailure,
+  readStartupState,
   remember,
   toBase64,
   type StateEnvelope,
@@ -92,8 +94,9 @@ export async function resolveMigration(
 async function initialize() {
   let current: StateEnvelope;
   try {
-    current = envelope(await (await localRequest("/state")).json());
+    current = await readStartupState();
   } catch (error) {
+    if (isRecordUpgradeFailure(error)) throw error;
     // 只对连接故障使用缓存，格式错误、权限错误和迁移冲突不能伪装成空数据库。
     if (
       !(error instanceof LocalServiceError) ||

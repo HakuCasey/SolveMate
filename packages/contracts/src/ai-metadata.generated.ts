@@ -133,6 +133,10 @@ export interface ReadingReference {
   material?: MaterialLocation;
   quoteKind?: "page" | "selection";
   message?: MessageSource;
+  note?: {
+    noteId: string;
+    revision: number;
+  };
 }
 export interface MessageSource {
   conversationId: string;
@@ -260,6 +264,7 @@ export interface ConversationMetadata {
   aiConfig: ConversationAiConfig;
   material?: MaterialLocation | null;
   research?: QuestionResearchContext;
+  noteId?: string;
 }
 export interface QuestionResearchContext {
   kind: "question-research";
@@ -440,6 +445,10 @@ export interface SupportedReadingReference {
   material?: MaterialLocation;
   quoteKind?: "page" | "selection";
   message?: MessageSource;
+  note?: {
+    noteId: string;
+    revision: number;
+  };
 }
 export interface Material {
   id: string;

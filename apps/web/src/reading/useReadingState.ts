@@ -1,5 +1,4 @@
 import { useCallback, useState } from "react";
-import type { DraftReference } from "./reference";
 import type {
   ReadingSelection,
   MaterialLocation,
@@ -9,7 +8,6 @@ import {
   updateReadingDocument,
   updateReadingContextPages,
   updateReadingPosition,
-  updateReadingReferences,
   rememberReadingLocation,
   type ReadingChange,
   type ReadingDocumentState,
@@ -39,11 +37,6 @@ export function useReadingState(initial?: ReadingState) {
       setState((previous) => updateReadingDocument(previous, key, change)),
     [],
   );
-  const updateReferences = useCallback(
-    (key: string, change: ReadingChange<DraftReference[]>) =>
-      setState((previous) => updateReadingReferences(previous, key, change)),
-    [],
-  );
   const updateContextPages = useCallback(
     (key: string, pages: number[] | null) =>
       setState((previous) => updateReadingContextPages(previous, key, pages)),
@@ -65,7 +58,6 @@ export function useReadingState(initial?: ReadingState) {
     state,
     updatePosition,
     updateDocument,
-    updateReferences,
     updateContextPages,
     rememberLocation,
     restoreProgress,

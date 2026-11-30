@@ -9,25 +9,12 @@
   display: grid;
   container: subject-picker / inline-size;
   grid-template-columns: 148px minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 .pickerLibrary .subjectRail,
 .pickerLibrary .listPane {
-  grid-row: 3;
-}
-.pickerTitle {
-  composes: frame from "./PaneHeader.module.css";
-  display: flex;
-  grid-column: 1 / -1;
-  grid-row: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  background: var(--sm-paper);
-}
-.pickerTitle h1 {
-  margin: 0;
+  grid-row: 2;
 }
 .listPane {
   display: flex;
@@ -353,7 +340,7 @@
 @container subject-picker (max-width: 440px) {
   .pickerLibrary .subjectRail {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 1;
     flex-direction: row;
     align-items: center;
     gap: 4px;
@@ -379,6 +366,7 @@
     display: none;
   }
   .pickerLibrary .listPane {
+    grid-row: 2;
     grid-column: 1 / -1;
   }
   .pickerHeader {

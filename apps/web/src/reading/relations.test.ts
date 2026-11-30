@@ -8,6 +8,7 @@ import { makeSnapshot } from "../content/storage";
 import { createConversation } from "../state/conversations";
 import { createNote, deleteNote, unclassifiedNotebookId } from "../state/notes";
 import { removeSubject } from "../state/subjects";
+import { noteReference } from "./reference";
 import {
   LearningRelations,
   learningMaterialId,
@@ -117,6 +118,52 @@ describe("learning material relations", () => {
         .conversations.map((item) => item.id),
     ).toEqual([conversation.id, "archived"]);
     expect(relations(data).related(book).conversations).toHaveLength(2);
+  });
+  it("finds conversations that started from or referenced a note and keeps its exact source", () => {
+    const data = createNote(
+      createStudyFixture(),
+      values,
+      page,
+      "c-language",
+      "note-bidirectional",
+    );
+    const note = data.noteLibrary!.notes.find(
+      (item) => item.id === "note-bidirectional",
+    )!;
+    const reference = noteReference(note);
+    const started = {
+      ...createConversation(data),
+      noteId: note.id,
+      lastActivityAt: 10,
+    };
+    const cited = createConversation(data);
+    cited.status = "archived";
+    cited.lastActivityAt = 20;
+    cited.messages = [
+      {
+        id: "quote-note",
+        role: "user",
+        content: "参照笔记",
+        readingContext: reference,
+        references: [reference, reference],
+      },
+    ];
+    data.conversations = [
+      createConversation(data),
+      started,
+      cited,
+      { ...cited, id: "deleted-note-conversation", status: "deleted" },
+      { ...started, id: "different-note-conversation", noteId: "other-note" },
+    ];
+
+    const linked = relations(data, [material]).relatedToNote(note);
+    expect(linked.conversations.map((item) => item.id)).toEqual([
+      cited.id,
+      started.id,
+    ]);
+    expect(linked.origins).toEqual([
+      expect.objectContaining({ location: page, available: true }),
+    ]);
   });
   it("preserves source and relations after upload rename, move and deletion", () => {
     let data = createStudyFixture();

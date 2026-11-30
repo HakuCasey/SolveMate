@@ -5,12 +5,15 @@ import {
   createConversation,
   updateConversation,
   deleteConversation,
+  saveUnsentConversation,
 } from "./conversations";
 import {
   conversationCounts,
   uniqueConversationTitle,
   requireConversationLimits,
 } from "./conversation-limits";
+
+const inputDraft = { text: "未发送的问题", references: [] };
 
 function fixture(active: number, archived = 0, deleted = 0) {
   const data = createInitialData();
@@ -50,10 +53,14 @@ describe("conversation limits and generated titles", () => {
   it("allows exactly 32 active conversations and rejects the next one without changing data", () => {
     const data = fixture(conversationLimits.active - 1);
     const next = createConversation(data);
-    data.conversations.push(next);
-    expect(data.conversations).toHaveLength(conversationLimits.active);
-    expect(() => createConversation(data)).toThrow(conversationLimits.message);
-    expect(data.conversations).toHaveLength(conversationLimits.active);
+    const full = saveUnsentConversation(data, next, inputDraft);
+    expect(full.conversations).toHaveLength(conversationLimits.active);
+    const pending = createConversation(full);
+    expect(() => saveUnsentConversation(full, pending, inputDraft)).toThrow(
+      conversationLimits.message,
+    );
+    expect(full.conversations).toHaveLength(conversationLimits.active);
+    expect(data.conversations).toHaveLength(conversationLimits.active - 1);
   });
   it("allows unlimited archives and checks capacity only when restoring to active", () => {
     const fullActive = fixture(conversationLimits.active, 80);
@@ -80,7 +87,13 @@ describe("conversation limits and generated titles", () => {
       }),
     ).not.toThrow();
     const manyArchives = fixture(1, 120);
-    expect(() => createConversation(manyArchives)).not.toThrow();
+    expect(() =>
+      saveUnsentConversation(
+        manyArchives,
+        createConversation(manyArchives),
+        inputDraft,
+      ),
+    ).not.toThrow();
     expect(() =>
       updateConversation(manyArchives, manyArchives.conversations[0].id, {
         status: "archived",
@@ -90,7 +103,9 @@ describe("conversation limits and generated titles", () => {
   it("does not count deleted records and releases capacity after deletion", () => {
     const data = fixture(conversationLimits.active, 0, 8);
     const saved = deleteConversation(data, data.conversations[0].id);
-    expect(() => createConversation(saved)).not.toThrow();
+    expect(() =>
+      saveUnsentConversation(saved, createConversation(saved), inputDraft),
+    ).not.toThrow();
     expect(conversationCounts(saved.conversations).total).toBe(
       conversationLimits.active - 1,
     );
@@ -100,7 +115,9 @@ describe("conversation limits and generated titles", () => {
     expect(() =>
       requireConversationLimits(data.conversations, data.conversations),
     ).not.toThrow();
-    expect(() => createConversation(data)).toThrow(conversationLimits.message);
+    expect(() =>
+      saveUnsentConversation(data, createConversation(data), inputDraft),
+    ).toThrow(conversationLimits.message);
     expect(() =>
       updateConversation(data, data.conversations[0].id, {
         status: "archived",

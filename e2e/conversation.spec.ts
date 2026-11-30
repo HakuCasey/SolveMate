@@ -5,15 +5,10 @@ const replyTimeout = 240_000;
 async function openNewConversation(page) {
   await page.goto("/");
   await page.getByRole("button", { name: "对话", exact: true }).click();
-  await page.waitForTimeout(3000);
   await page.getByRole("button", { name: "新建对话", exact: true }).click();
-  // 等待新建的「新对话」成为活动对话（会话列表中该条目 aria-pressed=true）
-  const activeItem = page
-    .getByRole("region", { name: "会话列表" })
-    .locator('button[aria-pressed="true"]');
-  await expect(activeItem).toContainText("新对话", { timeout: 10_000 });
-  // 等待 ChatPanel 因会话切换而重挂载完成，避免输入在重挂载中被丢弃
-  await page.waitForTimeout(800);
+  await expect(page.getByRole("tab", { selected: true })).toContainText(
+    "新对话",
+  );
 }
 
 test("新建对话、发送、收到回复、上键回填、追问", async ({ page }) => {

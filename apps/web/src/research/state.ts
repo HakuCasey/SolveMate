@@ -110,7 +110,31 @@ export function selectTool(
   if (!current) throw new Error("工具已删除，请重新选择。");
   if (expected && !dataEqual(current, expected))
     throw new Error("工具内容已更新，请重新选择并确认。");
-  return changeResearch(data, { selectedToolId: id });
+  return chooseTool(data, current);
+}
+
+function chooseTool(
+  data: AppData,
+  tool: TeachingTool,
+  tools?: TeachingTool[],
+): AppData {
+  const next = changeResearch(data, {
+    ...(tools ? { tools } : {}),
+    selectedToolId: tool.id,
+  });
+  const id = next.questionResearch?.conversationId;
+  const context = toolContext(tool);
+  return {
+    ...next,
+    conversations: next.conversations.map((item) =>
+      item.id === id &&
+      item.status === "active" &&
+      item.research &&
+      !dataEqual(item.research, context)
+        ? { ...item, research: context, revision: item.revision + 1 }
+        : item,
+    ),
+  };
 }
 export function saveTool(data: AppData, tool: TeachingTool): AppData {
   const workspace = researchWorkspace(data);
@@ -137,10 +161,7 @@ export function saveTool(data: AppData, tool: TeachingTool): AppData {
       throw new Error("该工具已有其他内容，请另存为新工具。");
     return selectTool(data, existing.id);
   }
-  return changeResearch(data, {
-    tools: [...workspace.tools, normalized],
-    selectedToolId: tool.id,
-  });
+  return chooseTool(data, normalized, [...workspace.tools, normalized]);
 }
 export function installTool(data: AppData, tool: TeachingTool): AppData {
   assertMetadata("TeachingTool", tool);
@@ -194,9 +215,11 @@ export function restoreResearch(
   data: AppData,
   conversation: Conversation,
   source: LearningLocation | null,
+  saved = true,
 ): AppData {
   if (!conversation.research) throw new Error("此对话不属于教研室。");
-  if (data.questionResearch?.conversationId === conversation.id) return data;
+  if (saved && data.questionResearch?.conversationId === conversation.id)
+    return data;
   const workspace = researchWorkspace(data);
   const tool = workspace.tools.find(
     (t) =>
@@ -206,20 +229,11 @@ export function restoreResearch(
   );
   return changeResearch(data, {
     source,
-    conversationId: conversation.id,
+    conversationId: saved ? conversation.id : null,
     selectedToolId: tool?.id ?? null,
     context: structuredClone(conversation.research),
   });
 }
-export function researchConversation(data: AppData): Conversation | undefined {
-  return data.conversations.find(
-    (item) =>
-      item.id === data.questionResearch?.conversationId &&
-      item.status === "active" &&
-      !!item.research,
-  );
-}
-
 export async function readToolText(file: File): Promise<string> {
   if (!/\.(md|txt)$/i.test(file.name))
     throw new Error("请选择 Markdown（.md）或纯文本（.txt）文件。");

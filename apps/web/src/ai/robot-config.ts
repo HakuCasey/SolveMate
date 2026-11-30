@@ -101,7 +101,7 @@ export function defaultConnection(settings: AiSettings | null) {
 export function conversationConnectionId(conversation?: Conversation) {
   return conversation?.aiConfig.connectionId ?? undefined;
 }
-/** 旧对话缺少等级时，表单和提问共同读取同一连接、模型最近一轮的快照。 */
+/** 旧对话缺少等级时，读取同一连接、模型最近一轮的快照。 */
 function conversationSelection(conversation: Conversation | undefined) {
   const config = conversation?.aiConfig;
   if (!config?.connectionId && !config?.modelId) return null;
@@ -111,14 +111,6 @@ function conversationSelection(conversation: Conversation | undefined) {
     last?.requestedModelId === config.modelId
     ? { ...config, reasoningEffort: last.reasoningEffort }
     : config;
-}
-export function defaultsForConversation(
-  conversation: Conversation | undefined,
-  robot: Robot | undefined,
-): RobotAiDefaults {
-  return structuredClone(
-    conversationSelection(conversation) ?? robot?.aiDefaults ?? null,
-  );
 }
 function resolveSelection(
   connectionId: string | null | undefined,

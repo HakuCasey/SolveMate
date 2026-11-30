@@ -1,0 +1,385 @@
+.note {
+  display: flex;
+  container-type: inline-size;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sm-ground);
+}
+.noteViewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--reader-inset);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.notePaper {
+  position: relative;
+  width: 100%;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: clamp(22px, 3vw, 44px);
+  padding-left: clamp(40px, 4vw, 54px);
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-paper);
+  box-shadow: 0 3px 16px var(--sm-shadow-soft-color);
+  font-size: var(--sm-reading-font-size, 12px);
+  overflow-wrap: anywhere;
+}
+.notePaper[data-paper="grass"] {
+  /* 纸纹随应用打包，点阵只作背景，不限制正文行距或公式尺寸。 */
+  background-color: var(--sm-note-paper);
+  background-image:
+    radial-gradient(var(--sm-note-dot) 0.65px, transparent 0.9px),
+    url("../assets/note-paper.jpg");
+  background-size:
+    20px 20px,
+    512px 512px;
+  background-blend-mode: normal, multiply;
+  box-shadow:
+    0 3px 16px var(--sm-shadow-soft-color),
+    inset 0 0 24px var(--sm-note-inset);
+}
+.notePaper[data-paper="grass"]::before,
+.notePaper[data-paper="grass"]::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  content: "";
+  pointer-events: none;
+}
+.notePaper[data-paper="grass"]::before {
+  left: 27px;
+  width: 1px;
+  background: var(--sm-note-margin);
+}
+.notePaper[data-paper="grass"]::after {
+  left: 9px;
+  width: 9px;
+  background-image: radial-gradient(
+    circle,
+    var(--sm-ground) 3px,
+    var(--sm-note-hole) 3.4px,
+    transparent 4.2px
+  );
+  background-position: center 16px;
+  background-size: 9px 160px;
+  background-repeat: repeat-y;
+}
+.noteHeading {
+  margin-bottom: 30px;
+}
+.noteHeading h1,
+.titleInput {
+  margin: 0 0 14px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.titleInput {
+  width: 100%;
+  padding: 0 0 2px;
+  color: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--sm-line);
+  background: transparent;
+  font-family: inherit;
+}
+.noteBody {
+  min-width: 0;
+}
+.noteTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 20px;
+}
+.noteTags span {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--sm-active);
+  color: var(--sm-accent);
+  font-size: 12px;
+}
+
+@media (max-width: 800px) {
+  .note {
+    min-height: 460px;
+  }
+  .noteHeading h1,
+  .titleInput {
+    font-size: 20px;
+  }
+  .notePaper {
+    padding: 22px 16px 22px 32px;
+  }
+  .notePaper[data-paper="grass"]::before {
+    left: 21px;
+  }
+  .notePaper[data-paper="grass"]::after {
+    left: 5px;
+  }
+}
+
+.formatBar,
+.formatGroup,
+.editActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.displayRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  gap: 6px;
+  font-size: 12px;
+}
+.displayRow + .displayRow {
+  border-top: 1px solid var(--sm-line);
+}
+.paperOptions,
+.viewOptions {
+  width: 84px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.paperOptions {
+  gap: 4px;
+}
+.displayChoice {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+.displayChoice input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: inherit;
+}
+.displayChoice input:focus-visible + span {
+  outline: 2px solid var(--sm-accent);
+  outline-offset: 1px;
+}
+.paperOption {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+}
+.displayChoice input:checked + .paperOption {
+  border-color: var(--sm-accent);
+  background: var(--sm-active);
+}
+.paperSample {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  gap: 2px;
+  width: 28px;
+  height: 18px;
+  padding: 3px 4px;
+  border: 1px solid var(--sm-line);
+  border-radius: 3px;
+  background-color: var(--sm-paper);
+}
+.paperSample[data-paper="grass"] {
+  padding-left: 7px;
+  background-color: var(--sm-note-paper);
+  background-image:
+    radial-gradient(var(--sm-note-dot) 0.5px, transparent 0.8px),
+    url("../assets/note-paper.jpg");
+  background-size:
+    6px 6px,
+    92px 92px;
+  background-blend-mode: normal, multiply;
+}
+.paperSample[data-paper="grass"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 4px;
+  border-left: 1px solid var(--sm-note-margin);
+}
+.paperSample i {
+  width: 95%;
+  height: 1px;
+  background: var(--sm-soft);
+  opacity: 0.55;
+}
+.paperSample i:first-child {
+  width: 46%;
+  height: 2px;
+  opacity: 0.85;
+}
+.paperSample i:last-child {
+  width: 70%;
+}
+.viewOptions {
+  position: relative;
+  padding: 2px;
+  border: 1px solid var(--sm-line);
+  border-radius: 7px;
+  background: var(--sm-ground);
+}
+.viewThumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 5px;
+  background: var(--sm-paper);
+  box-shadow: 0 1px 3px var(--sm-shadow-color);
+  transition: transform 140ms ease-out;
+  pointer-events: none;
+}
+.viewOptions[data-mode="markdown"] .viewThumb {
+  transform: translateX(100%);
+}
+.viewIcon {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--sm-soft);
+}
+.viewIcon svg {
+  width: 15px;
+  height: 15px;
+}
+.displayChoice input:checked + .viewIcon {
+  color: var(--sm-accent);
+}
+.mdIcon {
+  padding: 0 2px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font:
+    600 9px/1.25 system-ui,
+    sans-serif;
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewThumb {
+    transition: none;
+  }
+}
+.formatBar {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--sm-line);
+  background: var(--sm-paper);
+}
+.formatGroup {
+  padding-left: 4px;
+  border-left: 1px solid var(--sm-line);
+}
+.formatBar button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: 4px;
+}
+.formatBar button:hover {
+  background: var(--sm-active);
+}
+.formatBar button:disabled {
+  opacity: 0.5;
+}
+.formatBar svg {
+  width: 15px;
+  height: 15px;
+}
+.formatBar select {
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+.editActions {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.editActions button {
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.editActions button:disabled {
+  opacity: 0.5;
+}
+.editActions .edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sm-accent);
+}
+.editActions .edit:hover {
+  background: var(--sm-active);
+}
+.editActions .edit svg {
+  width: 14px;
+  height: 14px;
+}
+.editActions .save {
+  background: var(--sm-accent);
+  color: var(--sm-on);
+}
+.editNotice {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--sm-soft);
+}
+.editNotice[role="alert"] {
+  color: var(--sm-danger);
+}
+.editNotice button {
+  margin-inline-start: 8px;
+  color: var(--sm-accent);
+  text-decoration: underline;
+}
+.visualEditor {
+  min-height: 160px;
+  outline: none;
+}
+.sourceEditor {
+  min-height: 160px;
+  font-size: inherit;
+}
+.sourceEditor :global(.cm-editor) {
+  background: transparent;
+  color: var(--sm-ink);
+}
+.sourceEditor :global(.cm-gutters) {
+  background: transparent;
+  border-color: var(--sm-line);
+  color: var(--sm-soft);
+}
+.sourceEditor :global(.cm-content) {
+  min-height: 160px;
+  color: var(--sm-ink);
+}
+.noteFormula {
+  max-width: 100%;
+}
+.noteFormula input {
+  max-width: 100%;
+  padding: 4px;
+  color: inherit;
+  background: var(--sm-paper);
+  border: 1px solid var(--sm-line);
+  border-radius: 4px;
+}

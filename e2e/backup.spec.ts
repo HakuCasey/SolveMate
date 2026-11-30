@@ -9,10 +9,9 @@ test("备份与恢复对话框展示导出/恢复与数据路径", async ({ page
 
   await expect(page.getByText("导出备份")).toBeVisible();
   await expect(page.getByText("恢复备份")).toBeVisible();
-  await expect(page.getByRole("button", { name: "备份文件" })).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
+  await expect(
+    page.getByRole("button", { name: "备份文件", exact: true }),
+  ).toHaveAttribute("aria-current", "true");
   await page.getByRole("button", { name: "用户数据", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "用户数据路径" }),

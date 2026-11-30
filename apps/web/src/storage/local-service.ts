@@ -16,6 +16,8 @@ import {
   LocalServiceError,
   envelope,
   cachedEnvelope,
+  isRecordUpgradeFailure,
+  readStartupState,
   remember,
   type StateEnvelope,
 } from "./local-client";
@@ -89,7 +91,7 @@ export class LocalAppStorage implements AppStorage {
   }
   async refresh(): Promise<RefreshedRecords> {
     await this.queue.catch(() => undefined);
-    const saved = envelope(await (await localRequest("/state")).json());
+    const saved = await readStartupState();
     // 重读只使用当前记录。编号仅用于区分应合并哪些修改。
     const next = await this.accept(saved);
     const failure = userStorageStatus.snapshot().loadFailure;
@@ -101,6 +103,7 @@ export class LocalAppStorage implements AppStorage {
     const preparationFailure = await prepareUserStorage(
       !userStorageStatus.snapshot().online,
     );
+    if (isRecordUpgradeFailure(preparationFailure)) throw preparationFailure;
     await this.queue.catch(() => undefined);
     let saved: StateEnvelope;
     try {

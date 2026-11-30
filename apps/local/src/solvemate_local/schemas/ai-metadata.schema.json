@@ -353,6 +353,25 @@
         },
         "message": {
           "$ref": "#/$defs/MessageSource"
+        },
+        "note": {
+          "type": "object",
+          "properties": {
+            "noteId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "noteId",
+            "revision"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -382,8 +401,17 @@
               "material"
             ],
             "not": {
-              "required": [
-                "message"
+              "anyOf": [
+                {
+                  "required": [
+                    "message"
+                  ]
+                },
+                {
+                  "required": [
+                    "note"
+                  ]
+                }
               ]
             }
           },
@@ -392,13 +420,54 @@
               "message"
             ],
             "not": {
-              "required": [
-                "material"
+              "anyOf": [
+                {
+                  "required": [
+                    "material"
+                  ]
+                },
+                {
+                  "required": [
+                    "note"
+                  ]
+                }
               ]
             },
             "properties": {
               "quoteKind": {
                 "const": "selection"
+              }
+            }
+          },
+          {
+            "required": [
+              "note"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "material"
+                  ]
+                },
+                {
+                  "required": [
+                    "message"
+                  ]
+                },
+                {
+                  "required": [
+                    "pageNumbers"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "quoteKind": {
+                "const": "selection"
+              },
+              "content": {
+                "minLength": 1
               }
             }
           }
@@ -415,6 +484,11 @@
             {
               "required": [
                 "message"
+              ]
+            },
+            {
+              "required": [
+                "note"
               ]
             }
           ]
@@ -944,6 +1018,11 @@
         },
         "research": {
           "$ref": "#/$defs/QuestionResearchContext"
+        },
+        "noteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [

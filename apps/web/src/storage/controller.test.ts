@@ -376,9 +376,10 @@ it("restores unsaved old note content using the current metadata without changin
   const fixtures = (
     await import("../../../../packages/contracts/fixtures/note-metadata.json")
   ).default;
-  const { migrateNoteMetadata } = await import("@solvemate/contracts");
+  const { migrateAppRecords } = await import("../data/migrate-app-records");
   const original = {
     ...createStudyFixture(),
+    schemaVersion: 3,
     noteLibrary: {
       ...createStudyFixture().noteLibrary!,
       notes: [fixtures[1].note],
@@ -387,7 +388,7 @@ it("restores unsaved old note content using the current metadata without changin
   const base = original as unknown as import("@solvemate/contracts").AppData;
   const pending = structuredClone(base);
   pending.noteLibrary!.notes[0].content = "没有保存成功的笔记内容";
-  const current = migrateNoteMetadata(base);
+  const current = migrateAppRecords(base);
   const save = vi.fn(async () => {});
   const controller = new LocalDataController({
     load: async () => current,
@@ -425,7 +426,7 @@ it("keeps the workspace available after a read failure and never saves its empty
   await expect(
     controller.commit((old) => ({
       ...old,
-      drafts: { general: "未保存的输入" },
+      drafts: { general: { text: "未保存的输入", references: [] } },
     })),
   ).rejects.toThrow("原记录尚未读取成功");
   expect(save).not.toHaveBeenCalled();

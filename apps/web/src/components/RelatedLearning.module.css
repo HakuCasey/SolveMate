@@ -17,6 +17,16 @@
   color: var(--sm-soft);
   font-size: 11px;
 }
+.trigger .triggerLabel {
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+@container (max-width: 310px) {
+  .trigger .triggerLabel {
+    display: none;
+  }
+}
 .trigger svg,
 .popover svg {
   width: 15px;
@@ -48,33 +58,35 @@
 }
 .entry {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 10px 8px;
+  padding: 8px;
   border-radius: 8px;
   text-align: left;
 }
-.entry:hover {
+.entry:hover:enabled {
   background: var(--sm-ground);
 }
+.entry:disabled {
+  opacity: 0.55;
+}
 .entry > svg {
-  margin-top: 2px;
   color: var(--sm-soft);
 }
-.entry span {
+.entryTitle {
+  flex: 1;
   min-width: 0;
-}
-.entry strong {
-  display: block;
   font: var(--sm-ui-body-font);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.entry small {
-  display: block;
-  margin-top: 4px;
+.entryDetail {
+  flex-shrink: 0;
   color: var(--sm-soft);
   font-size: 11px;
+  white-space: nowrap;
 }
 .empty {
   margin: 0;

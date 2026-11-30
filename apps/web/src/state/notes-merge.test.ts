@@ -43,6 +43,8 @@ describe("merge notes in one notebook", () => {
             library: data.noteLibrary!,
             directory,
             activeNoteId: note.id,
+            selectedNotebookId: note.notebookId,
+            onNotebookChange: () => undefined,
             relations: new LearningRelations(
               data,
               courses,
@@ -50,6 +52,8 @@ describe("merge notes in one notebook", () => {
               new OfficialLibrary(makeSnapshot(), data),
             ),
             onSelect: () => undefined,
+            onCreateNotebook: async () => "notebook-test",
+            onCreateNote: () => undefined,
             onAction: async () => undefined,
             onLocation: () => undefined,
             onMessage: () => undefined,

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Dialog } from "radix-ui";
+import { NotebookPen } from "lucide-react";
 import type { NoteLibrary, ReadingReference } from "@solvemate/contracts";
 import { unclassifiedNotebookId, type NoteDestination } from "../state/notes";
 import { useUnsavedForm } from "../refresh/drafts";
 import { NotebookDestinationSelect } from "./NotebookDestinationSelect";
 import styles from "./NoteManagement.module.css";
+import editor from "./NoteEditorDialog.module.css";
 
 export function SelectionNoteDialog({
   id,
@@ -16,7 +18,7 @@ export function SelectionNoteDialog({
   id: string;
   reference: ReadingReference;
   library: NoteLibrary;
-  onSave: (destination: NoteDestination) => Promise<void>;
+  onSave: (destination: NoteDestination, content: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [destination, setDestination] = useState<NoteDestination>({
@@ -25,6 +27,7 @@ export function SelectionNoteDialog({
   });
   const [saving, setSaving] = useState(false),
     [error, setError] = useState("");
+  const [content, setContent] = useState(reference.content);
   const release = useUnsavedForm(`selection-note:${id}`, true);
   function close() {
     if (!saving) {
@@ -42,28 +45,45 @@ export function SelectionNoteDialog({
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
         <Dialog.Content
-          className={styles.dialog}
+          data-study-area="note"
+          className={`${styles.dialog} ${editor.selection}`}
           onInteractOutside={(event) => {
-            if (saving) event.preventDefault();
+            if (saving || content !== reference.content) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (saving || content !== reference.content) event.preventDefault();
           }}
         >
-          <Dialog.Title>添加到笔记</Dialog.Title>
-          <Dialog.Description>{reference.title}</Dialog.Description>
-          <blockquote className={styles.excerpt}>
-            {reference.content}
-          </blockquote>
+          <Dialog.Title>
+            <NotebookPen aria-hidden="true" />
+            添加到笔记
+          </Dialog.Title>
           <NotebookDestinationSelect
             library={library}
             value={destination}
             onChange={setDestination}
             disabled={saving}
+            className={editor.destination}
           />
+          <div className={editor.selectionBody}>
+            <Dialog.Description title={reference.title}>
+              {reference.title}
+            </Dialog.Description>
+            <textarea
+              aria-label="笔记正文"
+              rows={6}
+              maxLength={100000}
+              disabled={saving}
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+            />
+          </div>
           {error && (
             <p role="alert" className={styles.error}>
               {error}
             </p>
           )}
-          <div className={styles.actions}>
+          <div className={`${styles.actions} ${editor.selectionFooter}`}>
             <button disabled={saving} onClick={close}>
               取消
             </button>
@@ -71,13 +91,14 @@ export function SelectionNoteDialog({
               className={styles.primary}
               disabled={
                 saving ||
+                !content.trim() ||
                 (destination.kind === "new" && !destination.title.trim())
               }
               onClick={async () => {
                 setSaving(true);
                 setError("");
                 try {
-                  await onSave(destination);
+                  await onSave(destination, content);
                   release();
                   onClose();
                 } catch (failure) {

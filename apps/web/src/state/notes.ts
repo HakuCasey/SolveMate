@@ -137,6 +137,34 @@ function libraryOf(data: AppData) {
   if (!data.noteLibrary) throw new Error("笔记尚未读取完成，请稍后重试。");
   return data.noteLibrary;
 }
+
+function newNotebookTitle(
+  library: NoteLibrary,
+  value: string,
+  currentId?: string,
+) {
+  const name = title(value, "笔记本");
+  if (
+    library.notebooks.some(
+      (book) =>
+        book.id !== currentId &&
+        book.title.toLowerCase() === name.toLowerCase(),
+    )
+  )
+    throw new Error("已有同名笔记本，请使用其他名称。");
+  return name;
+}
+
+export function addNotebook(data: AppData, id: string, title: string): AppData {
+  const library = libraryOf(data);
+  const { notebooks } = resolveNoteDestination(
+    library,
+    { kind: "new", title },
+    () => id,
+  );
+  return { ...data, noteLibrary: { ...library, notebooks } };
+}
+
 export function renameNotebook(
   data: AppData,
   id: string,
@@ -148,14 +176,7 @@ export function renameNotebook(
   revision(item, expected);
   if (id === unclassifiedNotebookId)
     throw new Error("“未分类”笔记本不能重命名。");
-  const name = title(value, "笔记本");
-  if (
-    library.notebooks.some(
-      (book) =>
-        book.id !== id && book.title.toLowerCase() === name.toLowerCase(),
-    )
-  )
-    throw new Error("已有同名笔记本，请使用其他名称。");
+  const name = newNotebookTitle(library, value, id);
   return {
     ...data,
     noteLibrary: {
@@ -325,6 +346,15 @@ export function moveNote(
 }
 
 /** 创建与移动共用目标校验；只有整次保存成功后，调用方才提交返回的笔记本列表。 */
+export function validateNoteDestination(
+  library: NoteLibrary,
+  destination: NoteDestination,
+) {
+  if (destination.kind === "existing")
+    requireNotebook(library, destination.notebookId);
+  else newNotebookTitle(library, destination.title);
+}
+
 function resolveNoteDestination(
   library: NoteLibrary,
   destination: NoteDestination,
@@ -336,11 +366,7 @@ function resolveNoteDestination(
     requireNotebook(library, destination.notebookId);
     notebookId = destination.notebookId;
   } else {
-    const name = title(destination.title, "笔记本");
-    if (
-      notebooks.some((book) => book.title.toLowerCase() === name.toLowerCase())
-    )
-      throw new Error("已有同名笔记本，请从列表中选择。");
+    const name = newNotebookTitle(library, destination.title);
     notebookId = newId();
     if (notebooks.some((book) => book.id === notebookId))
       throw new Error("笔记本编号重复，请重试。");

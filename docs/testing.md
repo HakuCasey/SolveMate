@@ -4,9 +4,9 @@
 
 ## 运行环境
 
-1. 依赖：仓库根 `npm ci`，再 `npm i -D @playwright/test`、`npx playwright install chromium`（国内可设 `PLAYWRIGHT_DOWNLOAD_HOST=https://registry.npmmirror.com/-/binary/playwright`）。
-2. 前置服务：`npm start`（网页 4173 + 内容服务 8000 + 本机 AI 8765），AI 用例需在「系统设置 → AI 配置」配好 DeepSeek Harness。
-3. 运行：仓库根 `npx playwright test`（配置见 `playwright.config.ts`，串行执行、失败保留 trace 与截图）。
+1. 在仓库根目录执行 `npm ci` 和 `npx playwright install chromium`。
+2. 使用 `npm start -- --isolated --port 4174` 启动隔离实例。对话提交和续聊用例需要配置可用的测试连接，可向本机服务注入 `apps/local/tests/test_service.py` 中的模拟 Harness。
+3. 指定隔离实例的地址运行 Playwright。macOS 等 POSIX 系统执行 `SOLVEMATE_E2E_BASE_URL=http://127.0.0.1:4174 npx playwright test`。Windows PowerShell 先执行 `$env:SOLVEMATE_E2E_BASE_URL = "http://127.0.0.1:4174"`，再执行 `npx playwright test`。测试串行执行，失败时保存 trace 和截图。
 
 ## 测试用例清单
 
@@ -74,29 +74,35 @@
 
 ## 测试结果与修复记录
 
-（逐项填写：用例、结果、根因与修复提交。）
+### 2026-11-30 提交前验证
 
-### 已通过用例（真实浏览器 + 真实 DSH）
+- 37 项浏览器回归在独立用户目录通过。对话发送、回复与续聊使用模拟 Harness。
+- JavaScript 和 TypeScript 测试通过 548 项。Python 测试通过 470 项，另有 2 项按环境条件跳过。类型、格式、共享数据模型和许可证检查通过。
+- Web 生产构建验证 PDF 跨页选段、保存笔记、从笔记和对话跳回原文，以及离线重开后翻页。
+- 用 v0.0.1 和 v0.0.2 的本机服务生成旧记录，验证新服务升级后保留对话、原生会话编号、草稿和笔记。核对升级前备份、重复升级和旧版写入保护。macOS 打包后使用包内服务再次确认 v0.0.2 数据升级与内置 PDF 阅读。
+
+
+### 浏览器回归覆盖
 
 - A1 应用加载、侧边栏功能菜单、导航切换（`e2e/smoke.spec.ts`）
 - 各主页面（学科/对话/笔记/教研室/机器人）导航、侧栏折叠和标题对齐、账号菜单、宠物改名与重新加载（`e2e/navigation.spec.ts`）
 - B1 学科切换（高等数学 / C 语言）、B2 学习资料/题目切换、C1 打开 PDF 阅读（`e2e/subjects.spec.ts`）
-- C3 阅读位置在重新打开后恢复（`e2e/reading-position.spec.ts`）
+- C3 阅读位置在重新打开后恢复，学科与教研室的 PDF 查找可从阅读栏右上角打开（`e2e/reading-position.spec.ts`）
 - D1 新建对话、发送、收到回复、追问（`e2e/conversation.spec.ts`）
 - D4 指定页码提问正常提交并收到回复（`e2e/reading-context.spec.ts`）
 - D5 关联当前页提问正常提交并收到回复（`e2e/current-page.spec.ts`）
 - D9 空输入按 ↑ 回填上一次发送内容（`e2e/conversation.spec.ts`）
 - D3 左键切换对话，右键管理指定页签；在归档提示处移回进行中（`e2e/conversation-manage.spec.ts`）
-- D2 切换机器人触发确认并新建对话（`e2e/robot-switch.spec.ts`）
+- D2 选择机器人后打开 AI 配置，单独修改机器人默认模型时保留当前对话和机器人（`e2e/robot-switch.spec.ts`）
 - E 笔记页渲染、F 机器人页展示预置机器人、G1 显示设置（夜间模式）和聊天栏对话字号（`e2e/notes-robots-settings.spec.ts`）
 - H 社区内容展示内置资料、I 教研室展示资料与教研工具（`e2e/research-community.spec.ts`）
 - G3/G4 备份与恢复双栏分类、导出窗口、数据路径和操作记录入口（`e2e/backup.spec.ts`）
 
-### 未覆盖与环境限制
+### 补充验证与环境限制
 
-- C2 文字选段提问：依赖 PDF.js 文本层的精确鼠标拖选坐标，Playwright 模拟不可靠，未纳入自动化（逻辑由 `useReadingSelection` 单测覆盖）。
+- C2 文字选段提问：浏览器验收覆盖内置 PDF 的实际跨页拖选、保存笔记及来源跳转，验证记录见 [007 设计](features/007-personal-materials/design.md#embedpdf-网页验收)。
 - D6–D8 的服务切换、恢复和编号冲突由本机服务测试在独立数据库与模拟 Harness 中验证（`apps/local/tests/test_session_context.py`、`test_session_recovery.py`）。其中同一资料双页签用例核对两个原生会话编号、停止其中一轮后的另一轮结果，以及服务重启后的追问去向。真实 Harness 的跨服务切换仍需单独验收。
-- K 应用更新/离线重开：Playwright `serviceWorkers: "block"` 屏蔽 Service Worker，无法真实测离线；应用更新入口显示「更新失败」即此环境产物。
+- K PWA 离线重开用包含 Service Worker 的生产构建单独验证。安装包下载、进度和取消由桌面自动测试覆盖，系统安装和打开安装包需在实际设备上验收。
 
 ### 已修复问题（根因）
 

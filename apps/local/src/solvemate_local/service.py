@@ -12,6 +12,7 @@ from .adapters.types import HarnessEvent
 from .connections import ConnectionManager
 from .errors import ConnectionError
 from .generation import Generation
+from .material_converter import MaterialError
 from .metadata import (
     UNKNOWN_CLIENT,
     normalized_detection,
@@ -33,8 +34,11 @@ def now():
 
 
 class AiService:
-    def __init__(self, store: Store, registry=None, diagnostics=None):
+    def __init__(
+        self, store: Store, registry=None, diagnostics=None, prepare_reference=None
+    ):
         self.diagnostics = diagnostics
+        self.prepare_reference = prepare_reference
         self.store = store
         self.registry = registry or AdapterRegistry()
         self.workspace = store.directory / "workspace"
@@ -816,7 +820,10 @@ class AiService:
                 turn["status"] = "cancelled"
                 return
             prepared = prepare_prompt(
-                request, self.store.receipts(adapter.id, sid), fresh
+                request,
+                self.store.receipts(adapter.id, sid),
+                fresh,
+                self.prepare_reference,
             )
             info = self.connections.runtime_info.get(adapter.id, {})
             turn["dispatch"] = {
@@ -873,7 +880,7 @@ class AiService:
                 error="第三方 Harness 中的会话无法匹配。"
                 if getattr(error, "code", None) == "session_missing"
                 else str(error)
-                if isinstance(error, ConnectionError)
+                if isinstance(error, (ConnectionError, MaterialError))
                 else "AI 执行失败，请重新检测连接。",
                 errorCode=getattr(error, "code", "execution_failed"),
             )

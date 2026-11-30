@@ -1,7 +1,8 @@
 .editor {
   width: min(620px, calc(100vw - 32px));
 }
-.editor textarea {
+.editor textarea,
+.selection textarea {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--sm-line);
@@ -10,6 +11,47 @@
   color: var(--sm-ink);
   font: inherit;
   line-height: 1.6;
+}
+.selection {
+  width: min(456px, calc(100vw - 32px));
+  display: grid;
+  gap: 12px;
+}
+.selection h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.selection h2 svg {
+  width: 16px;
+  height: 16px;
+}
+.selection .destination {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.selectionBody {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.selectionBody p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.selection textarea {
+  min-height: 132px;
+  max-height: 42dvh;
+  resize: vertical;
+  background: var(--sm-paper);
+}
+.selection .selectionFooter {
+  margin-top: 2px;
 }
 .editor textarea {
   resize: vertical;

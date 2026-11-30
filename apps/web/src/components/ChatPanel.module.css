@@ -12,30 +12,9 @@
   align-items: center;
   gap: 8px;
 }
-.robotPicker {
-  max-width: 30%;
-  min-width: 0;
-}
-.robotPicker > label {
-  display: none;
-}
-.robotPicker > button {
-  height: 28px;
-  min-height: 28px;
-  gap: 4px;
-  padding: 2px 6px;
-  border-color: transparent;
-  background: transparent;
-  font: var(--sm-ui-body-font);
-}
-.robotPicker > button:hover,
-.robotPicker > button[data-state="open"] {
-  background: var(--sm-ground);
-  border-color: var(--sm-line);
-}
 .chatSettings {
   margin-left: auto;
-  max-width: 30%;
+  max-width: 40%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -93,32 +72,6 @@
   height: 14px;
   border-radius: 50%;
   background: var(--sm-accent);
-}
-.connectionGroup {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0;
-}
-.connection {
-  font-size: 11px;
-  color: var(--sm-soft);
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-height: 20px;
-}
-.connection span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.connection svg {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
 }
 .main {
   padding: 24px 25px 12px;
@@ -340,12 +293,17 @@
   min-width: 0;
 }
 .tabList {
-  display: flex;
-  gap: 3px;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: max-content;
 }
 .emptyTab {
   white-space: nowrap;
@@ -373,26 +331,33 @@
 .newChat:disabled {
   opacity: 0.45;
 }
+.chatTab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-right: 2px;
+  border-radius: 7px;
+  color: var(--sm-soft);
+}
+.chatTab[data-active="true"] {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
 .manage {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   min-height: 28px;
-  padding: 4px 7px;
-  flex: none;
-  max-width: 16ch;
+  padding: 4px 4px 4px 7px;
+  min-width: 0;
+  max-width: 16em;
   background: transparent;
-  border: 1px solid transparent;
   border-radius: 7px;
-  color: var(--sm-soft);
+  color: inherit;
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
-}
-.manage[aria-selected="true"] {
-  color: var(--sm-accent);
-  background: var(--sm-active);
 }
 .tabTitle {
   min-width: 0;
@@ -403,14 +368,31 @@
   flex: none;
   font-variant-numeric: tabular-nums;
 }
-.manage:hover:not(:disabled) {
-  border-color: var(--sm-line);
+.chatTab:hover {
+  background: var(--sm-ground);
+}
+.chatTab[data-active="true"]:hover {
   background: var(--sm-active);
+}
+.manage:hover {
   color: var(--sm-accent);
 }
-.manage:disabled {
-  opacity: 0.4;
-  cursor: default;
+.tabClose {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--sm-soft);
+}
+.tabClose:hover {
+  background: var(--sm-line);
+  color: var(--sm-ink);
+}
+.tabClose svg {
+  width: 13px;
+  height: 13px;
 }
 .manage svg {
   flex: none;
@@ -418,6 +400,8 @@
   height: 16px;
 }
 .compose {
+  position: relative;
+  flex: none;
   border: 1px solid var(--sm-line);
   border-radius: 13px;
   padding: 11px 12px 9px;
@@ -431,11 +415,44 @@
 .compose:focus-within {
   border-color: var(--sm-accent);
 }
+.composeGrip {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 14px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: 5px;
+}
+.composeGrip::before {
+  content: "";
+  width: 30px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--sm-soft);
+  opacity: 0.5;
+}
+.composeGrip:is(:hover, :active, :focus-visible)::before {
+  background: var(--sm-accent);
+  opacity: 1;
+}
+.composeGrip:focus-visible {
+  outline: 2px solid var(--sm-accent);
+  outline-offset: 2px;
+}
 .compose textarea {
-  resize: vertical;
+  display: block;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   border: 0;
   min-height: 52px;
-  max-height: 160px;
+  min-height: max(52px, calc(2lh + 4px));
   width: 100%;
   padding: 2px 3px;
   font-size: var(--sm-chat-font-size);
@@ -500,19 +517,6 @@
   text-align: center;
   margin: 7px 0 0;
 }
-.voice {
-  min-width: 0;
-  flex: 1;
-  font-size: 11px;
-  color: var(--sm-soft);
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.voice span {
-  opacity: 0.8;
-}
 .archivedNotice {
   margin: 12px 0 0;
   padding: 12px 0 0;
@@ -555,9 +559,6 @@
   .heading {
     padding-inline: 12px;
   }
-  .connection {
-    font-size: 10px;
-  }
   .main {
     padding: 20px 12px 12px;
   }
@@ -567,8 +568,11 @@
   .heading {
     gap: 4px;
   }
-  .connectionGroup .connection span {
-    display: none;
+  .chatSettings {
+    max-width: 34%;
+  }
+  .manage {
+    max-width: 7em;
   }
 }
 
@@ -619,32 +623,30 @@
 }
 
 .quoteDraft {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--sm-line);
-  border-radius: 8px;
-  background: var(--sm-ground);
-  color: var(--sm-soft);
-  font-size: 11px;
-  line-height: 1.6;
-}
-.quoteDraft > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+  padding: 1px 4px 1px 8px;
+  border-radius: 6px;
+  background: var(--sm-ground);
+  color: var(--sm-soft);
+  font-size: 12px;
 }
-.quoteDraft > div > span {
+.quoteDraft > span {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .quoteDraft button {
   flex-shrink: 0;
-  padding: 3px;
-  color: var(--sm-accent);
+  padding: 4px;
   border-radius: 4px;
+  white-space: nowrap;
 }
 .quoteDraft button:hover {
+  color: var(--sm-accent);
   background: var(--sm-active);
 }
 .quoteDraft svg {
@@ -652,13 +654,13 @@
   height: 14px;
   display: block;
 }
-.quoteDraft details {
-  margin-top: 4px;
+.viewQuote span {
+  margin-right: 2px;
 }
-.quoteDraft summary {
-  cursor: pointer;
+.quotePopover {
+  overflow-wrap: anywhere;
 }
-.quoteDraft pre,
+.quotePopover pre,
 .reference pre {
   max-height: 180px;
   overflow: auto;
@@ -676,12 +678,13 @@
 }
 
 .quoteList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: min(260px, 30vh);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  max-height: min(134px, 24vh);
   overflow: auto;
-  margin: -9px -9px 8px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--sm-line);
+  margin: 12px 0 5px;
+}
+.quoteList + .compose {
+  margin-top: 0;
 }

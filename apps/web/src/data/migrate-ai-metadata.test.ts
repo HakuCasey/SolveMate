@@ -62,7 +62,7 @@ describe("AI metadata migration", () => {
     const storage = new DexieStorage(name);
     try {
       const migrated = await storage.load();
-      expect(migrated?.schemaVersion).toBe(3);
+      expect(migrated?.schemaVersion).toBe(4);
       const saved = await raw.table("state").get("main");
       expect(saved.legacyBackup).toEqual(source);
       expect(saved.revision).toBe(8);
@@ -224,7 +224,7 @@ describe("version 2 selection migration", () => {
       const data = await storage.load();
       await storage.save(data!);
       const saved = await raw.table("state").get("main");
-      expect(saved.value.schemaVersion).toBe(3);
+      expect(saved.value.schemaVersion).toBe(4);
       expect(saved.legacyBackup).toEqual(original);
       expect(saved.metadataBackups[2]).toEqual(source);
     } finally {

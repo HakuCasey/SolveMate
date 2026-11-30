@@ -1,49 +1,18 @@
-.panel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--sm-paper);
-}
-.toolbar {
-  container: research-toolbar / inline-size;
-  composes: frame from "../components/PaneHeader.module.css";
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  background: var(--sm-paper);
-}
-.fieldRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.fieldRow label {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 6px;
-  white-space: nowrap;
-  color: var(--sm-ink);
-}
 .selectTrigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 5px;
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 6px;
   border: 1px solid var(--sm-line);
   border-radius: 8px;
   background: var(--sm-paper);
   color: var(--sm-ink);
   text-align: left;
-  font-size: 14px;
+  font-size: 12px;
 }
 .selectTrigger:hover {
   border-color: var(--sm-accent);
@@ -59,20 +28,12 @@
   flex-shrink: 0;
   color: var(--sm-soft);
 }
-.empty button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--sm-accent);
-  font-size: 12px;
-}
 .formActions {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
 }
-.formActions button,
-.empty > button {
+.formActions button {
   padding: 8px 14px;
   border: 1px solid var(--sm-line);
   border-radius: 8px;
@@ -82,72 +43,6 @@
   background: var(--sm-accent);
   color: var(--sm-on);
   border-color: var(--sm-accent);
-}
-.empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 32px;
-  color: var(--sm-soft);
-}
-.empty > svg {
-  width: 36px;
-  height: 36px;
-  color: var(--sm-accent);
-}
-.empty h2 {
-  font-size: 20px;
-  color: var(--sm-ink);
-  margin-bottom: 0;
-}
-/* 资料选择位于通用上传窗口下方，嵌套上传时保持正确的遮罩与点击顺序。 */
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: var(--sm-overlay);
-}
-.picker {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  width: min(640px, calc(100vw - 32px));
-  height: min(480px, calc(100dvh - 48px));
-  border: 1px solid var(--sm-line);
-  border-radius: 16px;
-  background: var(--sm-paper);
-  box-shadow: var(--sm-shadow-dialog);
-  z-index: 65;
-  overflow: hidden;
-}
-.pickerHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--sm-line);
-}
-.pickerHeader h2 {
-  font: var(--sm-ui-title-font);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-}
-.sourceList {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.sourceList > section {
-  flex: 1;
-  min-height: 0;
 }
 .error {
   color: var(--sm-danger);
@@ -379,39 +274,6 @@
 @media (max-width: 680px) {
   .toolWorkspace {
     grid-template-columns: 150px minmax(0, 1fr);
-  }
-}
-.pickerHeader button {
-  display: inline-flex;
-  padding: 6px;
-  border-radius: 6px;
-  color: var(--sm-soft);
-}
-.pickerHeader button:hover {
-  background: var(--sm-ground);
-}
-.pickerHeader svg {
-  width: 20px;
-  height: 20px;
-}
-
-@container research-toolbar (max-width: 440px) {
-  .fieldRow {
-    gap: 4px;
-  }
-  .fieldRow label {
-    gap: 0;
-  }
-  .fieldRow label span {
-    display: none;
-  }
-  .selectTrigger {
-    gap: 3px;
-    padding-inline: 5px;
-    font-size: 12px;
-  }
-  .selectTrigger svg {
-    width: 12px;
   }
 }
 @media (max-width: 480px) {

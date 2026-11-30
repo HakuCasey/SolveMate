@@ -10,6 +10,14 @@ const supplemental = {
   "rehype-katex@7.0.1": "remark-math",
   "remark-math@6.0.0": "remark-math",
   "react-remove-scroll-bar@2.3.8": "react-remove-scroll-bar",
+  "react-compiler-runtime@1.0.0": "react-compiler-runtime",
+  "@udecode/react-hotkeys@52.0.11": "plate-hotkeys",
+  "jotai-x@2.3.4": "jotai-x",
+  "slate@0.146.0": "slate",
+  "slate-dom@0.146.0": "slate",
+  "slate-hyperscript@0.138.3": "slate",
+  "slate-react@0.145.1": "slate",
+  "zustand-x@6.2.1": "zustand-x",
 };
 // npm run 提供 CLI 路径；通过 Node 调用，避免 Windows 无法直接执行 npm.cmd。
 const npmCli = process.env.npm_execpath;
@@ -61,6 +69,8 @@ function fontLicense(path) {
 for (const path of paths) {
   const pkg = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
   if (pkg.name === "solvemate" || pkg.name.startsWith("@solvemate/")) continue;
+  // 网页与 Electron 渲染进程只使用 WebAssembly，Node 的原生运行时不进入产物。
+  if (/^@embedpdf\/engine-runtime-(?!wasm32$)/.test(pkg.name)) continue;
   const key = `${pkg.name}@${pkg.version}`;
   const files = readdirSync(path)
     .filter((file) => /^(licen[cs]e|copying|notice)(\.|$|-)/i.test(file))
@@ -74,25 +84,19 @@ for (const path of paths) {
       "utf8",
     ).trim();
   }
-  // 原生平台包与主包同版本、同仓库发布，许可证原文随主包提供。
-  if (!body && pkg.name.startsWith("@napi-rs/canvas-")) {
-    const parent = join(root, "node_modules/@napi-rs/canvas");
-    const metadata = JSON.parse(
-      readFileSync(join(parent, "package.json"), "utf8"),
-    );
-    if (metadata.version !== pkg.version || metadata.license !== pkg.license)
-      throw new Error(`Canvas platform license does not match: ${key}`);
-    body = readFileSync(join(parent, "LICENSE"), "utf8").trim();
-  }
   if (!body) throw new Error(`Missing license text for ${key}`);
-  if (pkg.name === "pdfjs-dist") {
-    for (const directory of ["cmaps", "standard_fonts", "wasm"]) {
-      for (const file of readdirSync(join(path, directory))
-        .filter((name) => /license/i.test(name))
-        .sort()) {
-        body += `\n\n${directory}/${file}\n${readFileSync(join(path, directory, file), "utf8").trim()}`;
-      }
-    }
+  if (pkg.name === "@embedpdf/engine-runtime-wasm32") {
+    body +=
+      "\n\nEmbedPDF Runtime upstream license (includes PDFium):\n" +
+      readFileSync(
+        join(root, "scripts/licenses/embedpdf-runtime-upstream.txt"),
+        "utf8",
+      ).trim();
+  }
+  if (pkg.name === "@embedpdf/default-fallback-fonts") {
+    body +=
+      "\n\nNoto font license:\n" +
+      readFileSync(join(path, "licenses/Noto-Apache-2.0.txt"), "utf8").trim();
   }
   if (pkg.name === "katex") {
     const fonts = join(path, "dist/fonts");
@@ -112,26 +116,6 @@ for (const path of paths) {
   notices.set(
     key,
     `${key}\nDeclared license: ${pkg.license}\n\n${body.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "")}`,
-  );
-}
-// 可选原生包按锁定文件统一列出，避免在另一系统安装后许可证检查发生变化。
-const locked = JSON.parse(
-  readFileSync(join(root, "package-lock.json"), "utf8"),
-);
-const canvasPath = join(root, "node_modules/@napi-rs/canvas");
-const canvas = JSON.parse(
-  readFileSync(join(canvasPath, "package.json"), "utf8"),
-);
-const canvasLicense = readFileSync(join(canvasPath, "LICENSE"), "utf8").trim();
-for (const [path, pkg] of Object.entries(locked.packages)) {
-  const match = path.match(/node_modules\/(@napi-rs\/canvas-[^/]+)$/);
-  if (!match) continue;
-  if (pkg.version !== canvas.version || pkg.license !== canvas.license)
-    throw new Error(`Locked canvas platform license does not match: ${path}`);
-  const key = `${match[1]}@${pkg.version}`;
-  notices.set(
-    key,
-    `${key}\nDeclared license: ${pkg.license}\n\nLicense distributed with @napi-rs/canvas@${canvas.version}:\n${canvasLicense}`,
   );
 }
 const text =

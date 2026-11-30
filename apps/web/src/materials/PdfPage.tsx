@@ -1,30 +1,61 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  AnnotationEditorType,
-  AnnotationMode,
-  getDocument,
-  GlobalWorkerOptions,
-} from "pdfjs-dist";
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { localEngine } from "@embedpdf/engine";
+import { actionsPlugin } from "@embedpdf/react/actions";
+import { interactionPlugin } from "@embedpdf/react/interaction";
+import { LinkLayer, linkPlugin } from "@embedpdf/react/link";
+import { SearchLayer, searchPlugin } from "@embedpdf/react/search";
 import {
-  EventBus,
-  PDFViewer,
-  PDFLinkService,
-  ScrollMode,
-} from "pdfjs-dist/web/pdf_viewer.mjs";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import "pdfjs-dist/web/pdf_viewer.css";
-import { useReadingSelection } from "../reading/useReadingSelection";
+  RenderLayer,
+  renderPlugin,
+  usePictureState,
+} from "@embedpdf/react/render";
+import { DocumentGate, usePageList, Viewer } from "@embedpdf/react/runtime";
+import {
+  SelectionClipboard,
+  SelectionHandles,
+  SelectionLayer,
+  SelectionMenu,
+  selectionPlugin,
+  useSelection,
+  useSelectionEvent,
+} from "@embedpdf/react/selection";
+import {
+  Scrollbar,
+  Stage,
+  stagePlugin,
+  useScrollMetrics,
+  useStage,
+  useStageEvent,
+} from "@embedpdf/react/stage";
 import type { ReadingReference } from "@solvemate/contracts";
 import type { SelectedText } from "../reading/text-selection";
 import type { ReadingPositionState, ReadingScroll } from "../reading/state";
+import { SelectionActionButtons } from "../reading/SelectionActionButtons";
+import {
+  useSelectionActions,
+  type SelectionAction,
+} from "../reading/SelectionActions";
 import { WheelPaging } from "./wheel-paging";
+import { PdfFind } from "./PdfFind";
+import { PdfMarkupActions, PdfMarkupLayer, usePdfMarkup } from "./PdfMarkup";
+import type { AnnotationTarget, PdfAnnotation } from "./pdf-annotations";
 import { logError } from "../logger";
 import styles from "./MaterialReader.module.css";
-GlobalWorkerOptions.workerSrc = workerUrl;
+import actionStyles from "../reading/SelectionAction.module.css";
 
 interface Props {
   documentKey: string;
-  positionKey: string;
+  annotationTarget: AnnotationTarget;
+  findOpen: boolean;
+  onFindChange: (open: boolean) => void;
   pageNumber: number;
   load: (retry: boolean) => Promise<{ blob: Blob; warning: string }>;
   zoom: number;
@@ -35,336 +66,86 @@ interface Props {
   position: ReadingPositionState;
 }
 
-/** PDF.js 管理多页布局、文字层和渲染缓存；应用仅保存位置及阅读模式。 */
+const engine = localEngine();
+const plugins = [
+  interactionPlugin({ defaultTool: "pointer" }),
+  actionsPlugin(),
+  stagePlugin({
+    padding: 0,
+    gap: { px: 12 },
+    scrollBehavior: "instant",
+    fitAlign: { x: "center", y: "start" },
+    arrivalAlign: { x: "center", y: "start" },
+    // 缩放比例仍由阅读栏的显示菜单统一管理。
+    zoomGestures: false,
+    responsive: [],
+  }),
+  renderPlugin(),
+  selectionPlugin(),
+  searchPlugin(),
+  linkPlugin(),
+];
+
+/** 应用持有版本、页码和滚动位置，阅读器只负责当前资料的显示与选段。 */
 export function PdfPage(props: Props) {
-  const {
-    documentKey,
-    positionKey,
-    pageNumber,
-    load,
-    zoom,
-    continuous,
-    onSelection,
-  } = props;
-  const [error, setError] = useState("");
-  const [warning, setWarning] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [ready, setReady] = useState(false);
+  return <PdfDocument key={props.documentKey} {...props} />;
+}
+
+function PdfDocument(props: Props) {
   const [attempt, setAttempt] = useState(0);
-  const viewport = useRef<HTMLDivElement>(null);
-  const surface = useRef<HTMLDivElement>(null);
-  const latest = useRef(props);
-  const apply = useRef<(() => Promise<void>) | null>(null);
-  useLayoutEffect(() => {
-    latest.current = props;
-  });
-
-  useEffect(() => {
-    const container = viewport.current,
-      element = surface.current;
-    if (!container || !element) return;
-    const lifetime = new AbortController();
-    const eventBus = new EventBus();
-    const linkService = new PDFLinkService({ eventBus });
-    // 已安装版本支持 abortSignal，用于同时释放观察器与页面事件。
-    const options = {
-      container,
-      viewer: element,
-      eventBus,
-      linkService,
-      abortSignal: lifetime.signal,
-      annotationMode: AnnotationMode.ENABLE,
-      annotationEditorMode: AnnotationEditorType.DISABLE,
-      enableAutoLinking: false,
-    };
-    const viewer = new PDFViewer(options);
-    linkService.setViewer(viewer);
-    let task: ReturnType<typeof getDocument> | undefined;
-    let initialized = false,
-      available = false,
-      restoring = false;
-    let reportedPage = latest.current.pageNumber;
-    let revision = 0;
-    let pendingBottom: number | null = null;
-    let applied = { width: 0, zoom: 0, continuous: false };
-    const wheel = new WheelPaging();
-    setError("");
-    setWarning("");
-    setLoading(true);
-    setReady(false);
-
-    function pageTop(page: number) {
-      const div = viewer.getPageView(page - 1)?.div as
-        HTMLDivElement | undefined;
-      return div
-        ? div.getBoundingClientRect().top -
-            container!.getBoundingClientRect().top +
-            container!.scrollTop
-        : 0;
-    }
-    function capture(page = reportedPage) {
-      if (!available || restoring || lifetime.signal.aborted) return;
-      latest.current.onPageScroll(page, {
-        top: Math.max(
-          0,
-          (container!.scrollTop - pageTop(page)) / latest.current.zoom,
-        ),
-        left: container!.scrollLeft / latest.current.zoom,
-      });
-    }
-    async function applyView(force = false) {
-      if (!initialized || lifetime.signal.aborted) return;
-      const state = latest.current;
-      const width = container!.clientWidth;
-      if (
-        !force &&
-        reportedPage === state.pageNumber &&
-        applied.width === width &&
-        applied.zoom === state.zoom &&
-        applied.continuous === state.continuous
-      )
-        return;
-      const ticket = ++revision;
-      restoring = true;
-      if (state.pageNumber < 1 || state.pageNumber > viewer.pagesCount)
-        throw new Error("当前页码超出 PDF 范围，请重新打开资料。");
-      const page = viewer.getPageView(state.pageNumber - 1);
-      if (!page.pdfPage) {
-        const pdfPage = await viewer.pdfDocument!.getPage(state.pageNumber);
-        if (lifetime.signal.aborted || ticket !== revision) return;
-        page.setPdfPage(pdfPage);
-      }
-      viewer.scrollMode = state.continuous
-        ? ScrollMode.VERTICAL
-        : ScrollMode.PAGE;
-      viewer.currentPageNumber = state.pageNumber;
-      viewer.currentScaleValue = "page-width";
-      viewer.currentScale *= state.zoom;
-      viewer.scrollPageIntoView({ pageNumber: state.pageNumber });
-      const top = pageTop(state.pageNumber);
-      container!.scrollTo({
-        top: Math.max(
-          0,
-          Math.min(
-            !state.continuous && pendingBottom === state.pageNumber
-              ? container!.scrollHeight - container!.clientHeight
-              : top + state.position.scroll.top * state.zoom,
-            container!.scrollHeight - container!.clientHeight,
-          ),
-        ),
-        left: state.position.scroll.left * state.zoom,
-        behavior: "instant",
-      });
-      reportedPage = state.pageNumber;
-      pendingBottom = null;
-      applied = { width, zoom: state.zoom, continuous: state.continuous };
-      viewer.update();
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
-          if (!lifetime.signal.aborted && ticket === revision)
-            restoring = false;
-          resolve();
-        }),
-      );
-    }
-    function fail(failure: unknown) {
-      if (lifetime.signal.aborted) return;
-      setError(
-        failure instanceof Error ? failure.message : "PDF 显示失败，请重试。",
-      );
-      setLoading(false);
-      setReady(false);
-      available = false;
-    }
-    apply.current = () => applyView().catch(fail);
-    eventBus.on(
-      "updateviewarea",
-      ({ location }: { location?: { pageNumber: number } }) => {
-        if (!available || restoring || !location) return;
-        // 使用视口顶部所在页作为阅读位置，页内偏移始终相对该页保存。
-        reportedPage = location.pageNumber;
-        capture(reportedPage);
-        if (latest.current.pageNumber !== reportedPage)
-          latest.current.onPageChange(reportedPage);
-      },
-      { signal: lifetime.signal },
-    );
-    eventBus.on(
-      "pagerendered",
-      ({ error: failure }: { error?: Error }) => {
-        if (failure) fail(new Error("此页显示失败，请重试显示。"));
-      },
-      { signal: lifetime.signal },
-    );
-    const firstLayout = new Promise<void>((resolve, reject) => {
-      eventBus.on(
-        "pagesinit",
-        () => {
-          initialized = true;
-          void applyView(true).then(resolve, reject);
-        },
-        { signal: lifetime.signal },
-      );
-    });
-    const resize = new ResizeObserver(() => {
-      if (!initialized) return;
-      if (container.clientWidth !== applied.width) void applyView().catch(fail);
-      else viewer.update();
-    });
-    resize.observe(container);
-
-    function jump(page: number, previousBottom = false) {
-      if (!available || page < 1 || page > viewer.pagesCount) return;
-      capture();
-      restoring = true;
-      pendingBottom = previousBottom ? page : null;
-      const height = viewer.getPageView(page - 1)?.height ?? 0;
-      latest.current.onPageScroll(page, {
-        top: previousBottom
-          ? Math.max(0, height - container!.clientHeight) / latest.current.zoom
-          : 0,
-        left: container!.scrollLeft / latest.current.zoom,
-      });
-      latest.current.onPageChange(page);
-    }
-    container.addEventListener(
-      "wheel",
-      (event) => {
-        if (latest.current.continuous || !available) return;
-        const result = wheel.handle(
-          event,
-          container,
-          latest.current.pageNumber,
-          viewer.pagesCount,
-        );
-        if (result.consume) event.preventDefault();
-        if (result.page !== latest.current.pageNumber)
-          jump(result.page, result.page < latest.current.pageNumber);
-      },
-      { passive: false, signal: lifetime.signal },
-    );
-    container.addEventListener(
-      "keydown",
-      (event) => {
-        if (
-          latest.current.continuous ||
-          !available ||
-          (event.target as HTMLElement).closest(
-            "input, textarea, [contenteditable=true]",
-          )
-        )
-          return;
-        const direction = ["PageDown", "ArrowDown"].includes(event.key)
-          ? 1
-          : ["PageUp", "ArrowUp"].includes(event.key)
-            ? -1
-            : 0;
-        const edge =
-          direction > 0
-            ? container.scrollTop + container.clientHeight >=
-              container.scrollHeight - 2
-            : container.scrollTop <= 2;
-        if (!direction || !edge || event.repeat) return;
-        const next = latest.current.pageNumber + direction;
-        if (next < 1 || next > viewer.pagesCount) return;
-        event.preventDefault();
-        jump(next, direction < 0);
-      },
-      { signal: lifetime.signal },
-    );
-    let touch: { y: number; at: number; top: boolean; bottom: boolean } | null =
-      null;
-    container.addEventListener(
-      "touchstart",
-      (event) => {
-        const finger = event.touches.length === 1 ? event.touches[0] : null;
-        touch =
-          finger && !latest.current.continuous
-            ? {
-                y: finger.clientY,
-                at: performance.now(),
-                top: container.scrollTop <= 2,
-                bottom:
-                  container.scrollTop + container.clientHeight >=
-                  container.scrollHeight - 2,
-              }
-            : null;
-      },
-      { passive: true, signal: lifetime.signal },
-    );
-    container.addEventListener(
-      "touchend",
-      (event) => {
-        const start = touch,
-          finger = event.changedTouches[0];
-        touch = null;
-        if (
-          !start ||
-          !finger ||
-          latest.current.continuous ||
-          performance.now() - start.at > 600 ||
-          !window.getSelection()?.isCollapsed
-        )
-          return;
-        const delta = start.y - finger.clientY;
-        if (delta > 50 && start.bottom) jump(latest.current.pageNumber + 1);
-        else if (delta < -50 && start.top)
-          jump(latest.current.pageNumber - 1, true);
-      },
-      { passive: true, signal: lifetime.signal },
-    );
-
-    void (async () => {
-      const result = await load(attempt > 0);
-      if (lifetime.signal.aborted) return;
-      setWarning(result.warning);
-      const bytes = new Uint8Array(await result.blob.arrayBuffer());
-      if (lifetime.signal.aborted) return;
-      task = getDocument({
-        data: bytes,
-        cMapUrl: "/pdfjs/cmaps/",
-        cMapPacked: true,
-        standardFontDataUrl: "/pdfjs/standard_fonts/",
-        wasmUrl: "/pdfjs/wasm/",
-        enableXfa: false,
-      });
-      const pdf = await task.promise;
-      if (lifetime.signal.aborted) return;
-      viewer.setDocument(pdf);
-      linkService.setDocument(pdf);
-      await firstLayout;
-      // 页面尺寸就绪后恢复位置；只按需绘制可见页，不一次生成整本书的画布。
-      await viewer.pagesPromise;
-      if (lifetime.signal.aborted) return;
-      await applyView(true);
-      if (lifetime.signal.aborted) return;
-      available = true;
-      setReady(true);
-      setLoading(false);
-      capture();
-    })().catch(fail);
-    return () => {
-      capture();
-      lifetime.abort();
-      resize.disconnect();
-      apply.current = null;
-      viewer.setDocument(null);
-      void task
-        ?.destroy()
-        .catch((failure) =>
-          logError("Failed to release the PDF reader.", failure),
-        );
-    };
-  }, [documentKey, load, attempt]);
-  useEffect(() => {
-    void apply.current?.();
-  }, [pageNumber, zoom, continuous]);
-  const selection = useReadingSelection(
-    surface,
-    positionKey,
-    ready,
-    onSelection,
+  return (
+    <PdfDocumentAttempt
+      key={attempt}
+      {...props}
+      retry={attempt > 0}
+      onRetry={() => setAttempt((current) => current + 1)}
+    />
   );
+}
+
+function PdfDocumentAttempt({
+  retry,
+  onRetry,
+  ...props
+}: Props & { retry: boolean; onRetry: () => void }) {
+  const [warning, setWarning] = useState("");
+  const [error, setError] = useState("");
+  const viewport = useRef<HTMLDivElement>(null);
+  const [initialDocuments] = useState(() => [
+    {
+      source: async () => {
+        try {
+          const result = await props.load(retry);
+          setWarning(result.warning);
+          return {
+            kind: "bytes" as const,
+            bytes: new Uint8Array(await result.blob.arrayBuffer()),
+          };
+        } catch (failure) {
+          setError(
+            failure instanceof Error ? failure.message : "无法读取资料。",
+          );
+          throw failure;
+        }
+      },
+    },
+  ]);
+
+  const opening = (
+    <div className={styles.pdfStatus} role="status">
+      正在打开 PDF…
+    </div>
+  );
+  function failed(message: string) {
+    return (
+      <div className={styles.pdfStatus} role="alert">
+        {error || message}
+        <button type="button" onClick={onRetry}>
+          重试显示
+        </button>
+      </div>
+    );
+  }
   return (
     <>
       {warning && (
@@ -372,33 +153,389 @@ export function PdfPage(props: Props) {
           {warning}
         </p>
       )}
-      <div className={styles.pdfHost}>
-        <div
-          ref={viewport}
-          className={styles.pdfViewport}
-          aria-label={`资料第 ${pageNumber} 页`}
-          tabIndex={0}
+      <div
+        ref={viewport}
+        className={styles.pdfHost}
+        aria-label={`资料第 ${props.pageNumber} 页`}
+      >
+        <Viewer
+          engine={engine}
+          plugins={plugins}
+          initialDocuments={initialDocuments}
+          fallback={opening}
+          renderError={(failure) => {
+            logError("Failed to initialize the PDF reader.", failure);
+            return failed("PDF 阅读器启动失败。");
+          }}
         >
-          <div
-            ref={surface}
-            className={`pdfViewer ${styles.pdfPages}`}
-            onMouseUp={selection.onMouseUp}
-            onKeyUp={selection.onKeyUp}
-            onTouchEnd={selection.onTouchEnd}
-          />
-        </div>
-        {(loading || error) && (
-          <div className={styles.pdfStatus} role={error ? "alert" : "status"}>
-            {error || "正在打开 PDF…"}
-            {error && (
-              <button onClick={() => setAttempt((value) => value + 1)}>
-                重试显示
-              </button>
-            )}
-          </div>
-        )}
-        {selection.overlay}
+          <DocumentGate
+            fallback={opening}
+            locked={() => failed("此 PDF 需要密码，请导入解锁后的文件。")}
+            error={(document) => {
+              logError("Failed to open the PDF.", document.error);
+              return failed("PDF 无法打开。");
+            }}
+          >
+            <PdfStage {...props} viewport={viewport} onRetry={onRetry} />
+          </DocumentGate>
+        </Viewer>
       </div>
     </>
+  );
+}
+
+function PdfStage({
+  viewport,
+  onRetry,
+  ...props
+}: Props & {
+  viewport: RefObject<HTMLDivElement | null>;
+  onRetry: () => void;
+}) {
+  const stage = useStage();
+  const markup = usePdfMarkup(props.annotationTarget);
+  const selection = useSelection();
+  const scrollMetrics = useScrollMetrics();
+  const metrics = useRef(scrollMetrics);
+  const latest = useRef(props);
+  const applied = useRef({ page: 0, width: 0, zoom: 0, continuous: false });
+  const frame = useRef(0);
+  const pendingBottom = useRef(false);
+  const restoring = useRef(false);
+
+  function restoreView() {
+    const { pageNumber, continuous, zoom, position } = latest.current;
+    const { width } = stage.getViewportSize();
+    if (width <= 0) return;
+    const previous = applied.current;
+    if (
+      previous.page === pageNumber &&
+      previous.width === width &&
+      previous.zoom === zoom &&
+      previous.continuous === continuous
+    )
+      return;
+
+    cancelAnimationFrame(frame.current);
+    restoring.current = true;
+    applied.current = { page: pageNumber, width, zoom, continuous };
+    stage.updateSettings({ flow: continuous ? "continuous" : "paged" });
+    stage.goToPage(pageNumber - 1);
+    stage.zoomTo({ pageWidth: width * zoom });
+    stage.goToPage(pageNumber - 1);
+    stage.scrollTo({ left: position.scroll.left * zoom });
+    if (pendingBottom.current) {
+      stage.scrollTo({ top: Number.MAX_SAFE_INTEGER });
+      pendingBottom.current = false;
+    } else if (position.scroll.top > 0) {
+      stage.scrollBy({ top: position.scroll.top * zoom });
+    }
+    restoring.current = false;
+  }
+
+  useLayoutEffect(() => {
+    latest.current = props;
+    metrics.current = scrollMetrics;
+    restoreView();
+  });
+  useStageEvent((api) => api.onViewportChanged, restoreView);
+  useStageEvent(
+    (api) => api.onCameraChanged,
+    () => {
+      if (restoring.current || !applied.current.width) return;
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => {
+        const { zoom, continuous, onPageChange, onPageScroll } = latest.current;
+        // 连续阅读以视口顶部的可见页为准。余量仍按应用原有的缩放倍率保存。
+        const box = continuous
+          ? stage.listVisiblePages().find((page) => page.visibleRect.height > 0)
+          : stage.getPageBox(stage.getCurrentPageIndex());
+        if (!box) return;
+        const page = box.pageIndex + 1;
+        const left = metrics.current.scrollLeft;
+        const top = Math.max(0, -box.screenY);
+        applied.current.page = page;
+        onPageScroll(page, { left: left / zoom, top: top / zoom });
+        if (latest.current.pageNumber !== page) onPageChange(page);
+      });
+    },
+  );
+
+  const touch = useRef<{
+    y: number;
+    at: number;
+    top: boolean;
+    bottom: boolean;
+  } | null>(null);
+  const turnPage = useCallback(
+    (page: number, previousBottom: boolean) => {
+      if (page < 1 || page > stage.getPageCount()) return;
+      pendingBottom.current = previousBottom;
+      const state = latest.current;
+      state.onPageScroll(page, {
+        left: metrics.current.scrollLeft / state.zoom,
+        top: 0,
+      });
+      state.onPageChange(page);
+    },
+    [stage],
+  );
+
+  useEffect(() => {
+    const node = viewport.current!;
+    const wheel = new WheelPaging();
+    function onWheel(event: WheelEvent) {
+      if (latest.current.continuous) return;
+      const page = stage.getCurrentPageIndex() + 1;
+      const result = wheel.handle(
+        event,
+        metrics.current,
+        page,
+        stage.getPageCount(),
+      );
+      if (result.consume) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      if (result.page !== page) turnPage(result.page, result.page < page);
+    }
+    node.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => {
+      cancelAnimationFrame(frame.current);
+      node.removeEventListener("wheel", onWheel, true);
+    };
+  }, [stage, viewport, turnPage]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      props.onFindChange(true);
+      return;
+    }
+    if (event.key === "Escape") {
+      selection.clear();
+      return;
+    }
+    if (
+      event.target !== event.currentTarget &&
+      (event.target as Element).closest("button, a, input, textarea")
+    )
+      return;
+    const downward = event.key === "ArrowDown" || event.key === "PageDown";
+    const upward = event.key === "ArrowUp" || event.key === "PageUp";
+    if (!downward && !upward) return;
+    event.preventDefault();
+    const { scrollTop, clientHeight, scrollHeight } = metrics.current;
+    const atEdge = downward
+      ? scrollTop + clientHeight >= scrollHeight - 2
+      : scrollTop <= 2;
+    if (!props.continuous && atEdge) {
+      if (!event.repeat)
+        turnPage(stage.getCurrentPageIndex() + (downward ? 2 : 0), upward);
+    } else {
+      const step = event.key.startsWith("Page") ? clientHeight * 0.9 : 40;
+      stage.scrollBy({ top: downward ? step : -step });
+    }
+  }
+
+  return (
+    <div
+      className={styles.pdfViewport}
+      onKeyDown={onKeyDown}
+      onPointerDown={(event) => {
+        if (
+          !(event.target as Element).closest(
+            "button, a, input, textarea, label",
+          )
+        )
+          event.currentTarget.focus({ preventScroll: true });
+      }}
+      onTouchStart={(event) => {
+        const finger = event.touches.length === 1 ? event.touches[0] : null;
+        const { scrollTop, clientHeight, scrollHeight } = metrics.current;
+        touch.current =
+          !props.continuous && finger && !selection.hasSelection()
+            ? {
+                y: finger.clientY,
+                at: performance.now(),
+                top: scrollTop <= 2,
+                bottom: scrollTop + clientHeight >= scrollHeight - 2,
+              }
+            : null;
+      }}
+      onTouchCancel={() => {
+        touch.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const start = touch.current;
+        const finger = event.changedTouches[0];
+        touch.current = null;
+        if (
+          !start ||
+          !finger ||
+          selection.hasSelection() ||
+          performance.now() - start.at > 600
+        )
+          return;
+        const delta = start.y - finger.clientY;
+        const page = stage.getCurrentPageIndex() + 1;
+        if (delta > 50 && start.bottom) turnPage(page + 1, false);
+        if (delta < -50 && start.top) turnPage(page - 1, true);
+      }}
+      tabIndex={0}
+    >
+      <SelectionClipboard target={viewport} />
+      {props.findOpen && (
+        <PdfFind
+          onClose={() => {
+            props.onFindChange(false);
+            viewport.current
+              ?.querySelector<HTMLElement>(`.${styles.pdfViewport}`)
+              ?.focus();
+          }}
+        />
+      )}
+      <Stage
+        className={styles.pdfStage}
+        overlay={
+          <>
+            <Scrollbar axis="y" />
+            <Scrollbar axis="x" />
+            <SelectionHandles />
+            <SelectionMenu>
+              <PdfSelectionActions
+                makeReference={props.onSelection}
+                markup={
+                  <PdfMarkupActions
+                    onAdd={markup.start}
+                    disabled={markup.saving}
+                  />
+                }
+              />
+            </SelectionMenu>
+          </>
+        }
+      >
+        {({ pageIndex }) => (
+          <PdfPaper
+            pageNumber={pageIndex + 1}
+            onRetry={onRetry}
+            marks={markup.items}
+            onEditMark={markup.edit}
+          />
+        )}
+      </Stage>
+      {markup.loadError && (
+        <p className={styles.pdfMarkupNotice} role="status">
+          {markup.loadError}{" "}
+          <button type="button" onClick={() => void markup.reload()}>
+            重试标注
+          </button>
+        </p>
+      )}
+      {markup.editor}
+    </div>
+  );
+}
+
+function PdfPaper({
+  pageNumber,
+  onRetry,
+  marks,
+  onEditMark,
+}: {
+  pageNumber: number;
+  onRetry: () => void;
+  marks: PdfAnnotation[];
+  onEditMark: (mark: PdfAnnotation) => void;
+}) {
+  const { status, slow } = usePictureState();
+  return (
+    <div className={styles.pdfPaper} data-pdf-page={pageNumber}>
+      <RenderLayer />
+      {marks.length > 0 && <PdfMarkupLayer marks={marks} onEdit={onEditMark} />}
+      <SearchLayer />
+      <SelectionLayer />
+      <LinkLayer />
+      {status === "loading" && slow && (
+        <div className={styles.pdfStatus} role="status">
+          正在显示第 {pageNumber} 页…
+        </div>
+      )}
+      {status === "error" && (
+        <div className={styles.pdfStatus} role="alert">
+          此页显示失败。
+          <button type="button" onClick={onRetry}>
+            重试显示
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PdfSelectionActions({
+  makeReference,
+  markup,
+}: {
+  makeReference: Props["onSelection"];
+  markup: React.ReactNode;
+}) {
+  const selection = useSelection();
+  const actions = useSelectionActions();
+  const pages = usePageList();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useSelectionEvent(
+    (api) => api.onCommitted,
+    () => setError(""),
+  );
+
+  async function add(action: SelectionAction) {
+    const range = selection.getRange();
+    if (!range || request.current) return;
+    const selected = selection.listSelectedPages();
+    const pageNumber =
+      pages.findIndex(
+        (page) => page.ref.objectNumber === selected[0]?.objectNumber,
+      ) + 1;
+    const endPageNumber =
+      pages.findIndex(
+        (page) => page.ref.objectNumber === selected.at(-1)?.objectNumber,
+      ) + 1;
+    const current = new AbortController();
+    request.current = current;
+    setPending(true);
+    setError("");
+    try {
+      const text = await selection.readText({ signal: current.signal });
+      if (current.signal.aborted || selection.getRange() !== range) return;
+      if (!text.trim() || !pageNumber)
+        throw new Error("未读到选中的文字，请重新选择。");
+      const reference = makeReference({ text, pageNumber, endPageNumber });
+      (action === "chat" ? actions.onChat : actions.onNote)(reference);
+      selection.clear();
+    } catch (failure) {
+      if (!current.signal.aborted)
+        setError(
+          failure instanceof Error ? failure.message : "添加失败，请重试。",
+        );
+    } finally {
+      request.current = null;
+      if (!current.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <div className={`${actionStyles.action} ${actionStyles.anchored}`}>
+      <SelectionActionButtons
+        onAdd={(action) => void add(action)}
+        disabled={pending}
+        error={error}
+      />
+      {markup}
+    </div>
   );
 }

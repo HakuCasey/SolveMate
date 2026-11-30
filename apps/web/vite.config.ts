@@ -1,50 +1,7 @@
-import { defineConfig, type Plugin } from "vite";
-import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
+import { defineConfig } from "vite";
 import { defaultTheme } from "./src/theme/default";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
-
-// PDF 字符映射、字体与解码器随应用分发，离线阅读不请求 CDN。
-function pdfAssets(): Plugin {
-  const root = dirname(
-    createRequire(import.meta.url).resolve("pdfjs-dist/package.json"),
-  );
-  const files = new Map<string, string>();
-  for (const directory of ["cmaps", "standard_fonts", "wasm"]) {
-    for (const name of readdirSync(join(root, directory))) {
-      if (!name.toLowerCase().includes("license") && !name.endsWith(".map"))
-        files.set(`pdfjs/${directory}/${name}`, join(root, directory, name));
-    }
-  }
-  return {
-    name: "solvemate-pdf-assets",
-    configureServer(server) {
-      server.middlewares.use((request, response, next) => {
-        const file = files.get(
-          (request.url ?? "").split("?")[0].replace(/^\//, ""),
-        );
-        if (!file) return next();
-        response.setHeader(
-          "Content-Type",
-          file.endsWith(".wasm")
-            ? "application/wasm"
-            : "application/octet-stream",
-        );
-        response.end(readFileSync(file));
-      });
-    },
-    generateBundle() {
-      for (const [fileName, source] of files)
-        this.emitFile({
-          type: "asset",
-          fileName,
-          source: readFileSync(source),
-        });
-    },
-  };
-}
 
 export default defineConfig({
   server: {
@@ -55,7 +12,6 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    pdfAssets(),
     VitePWA({
       // 桌面安装版由应用程序更新，不能同时注册浏览器 Service Worker。
       disable: process.env.VITE_DESKTOP === "1",
@@ -99,9 +55,10 @@ export default defineConfig({
         clientsClaim: true,
         // 教材、题库及公式字体随应用缓存，离线启动不依赖外部字体服务。
         globPatterns: [
-          "**/*.{js,mjs,css,html,svg,png,jpg,pdf,woff,woff2,ttf,bcmap,pfb,bin,wasm}",
+          "**/*.{js,mjs,css,html,svg,png,jpg,pdf,woff,woff2,ttf,wasm}",
         ],
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // PDFium 的 WebAssembly 与其它应用资源一起预缓存。
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: "index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/local-api\//],
         cleanupOutdatedCaches: true,

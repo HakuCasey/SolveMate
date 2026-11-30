@@ -74,6 +74,26 @@ describe("reading quotes", () => {
       REFERENCE_LIMIT_MESSAGE,
     );
   });
+  it("updates only the chosen document's page reference and keeps the others", () => {
+    const pages = (id: string, version: string, page: number) => ({
+      title: id,
+      selection: null,
+      material: { materialId: id, contentVersion: version, pageNumber: page },
+      quoteKind: "page" as const,
+      content: "",
+      pageNumbers: [page] as [number],
+    });
+    const a = appendReference([], pages("a", "v1", 2), "a");
+    const b = appendReference(a, pages("b", "v1", 3), "b");
+    const historical = appendReference(b, pages("a", "v0", 6), "old-a");
+    const result = appendReference(historical, pages("a", "v1", 7), "new-a");
+    expect(result.map(({ id }) => id)).toEqual(["new-a", "b", "old-a"]);
+    expect(result.map(({ reference }) => reference.pageNumbers)).toEqual([
+      [7],
+      [3],
+      [6],
+    ]);
+  });
   it("previews 15 characters without splitting emoji and reads old single-reference messages", () => {
     expect(referencePreview("一二三四五六七八九十一二三四五六")).toBe(
       "一二三四五六七八九十一二三四五…",

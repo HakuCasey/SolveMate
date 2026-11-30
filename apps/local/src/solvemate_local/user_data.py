@@ -21,7 +21,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from .metadata import APP_SCHEMA, SCHEMA, validate_metadata
-from .note_metadata import migrate_note_metadata
+from .record_migration import PREVIOUS_RECORD_FORMAT, RECORD_FORMAT, upgrade_records
 
 logger = logging.getLogger(__name__)
 
@@ -224,83 +224,96 @@ class UserData:
             "SELECT value FROM metadata WHERE id='storeId'"
         ).fetchone()[0]
 
-        self.record_error = None
-        self.prepare_notes()
-
-    def prepare_notes(self):
-        try:
-            self.upgrade_notes()
-            self.record_error = None
-        except UserDataError as error:
-            self.record_error = error
-            logger.error(
-                "Local records could not be read; original data retained (%s).",
-                type(error).__name__,
-            )
-        except OSError as error:
-            self.record_error = UserDataError(
-                "转换前备份未能保存，请检查 user/backups 的写入权限后重新读取。原记录已保留。",
-                "record_backup_failed",
-                503,
-            )
-            logger.error(
-                "Local record backup failed; original data retained (%s).",
-                type(error).__name__,
-            )
-
-    def upgrade_notes(self):
-        # 备份原 JSON 后在事务内替换，抬高保存版本，旧窗口不能覆盖迁移结果。
-        with self.lock, self.db:
-            self.db.execute("BEGIN IMMEDIATE")
-            row = self.db.execute("SELECT * FROM state WHERE id=1").fetchone()
-            if not row:
-                return
-            try:
-                original = json.loads(row["value"])
-                upgraded = migrate_note_metadata(original)
-                validate_data(upgraded)
-            except (ValueError, KeyError, TypeError) as error:
-                raise UserDataError("本机学习记录无法解析，原记录已保留。") from error
-            if upgraded is original:
-                return
-            digest = hashlib.sha256(row["value"].encode("utf-8")).hexdigest()
-            atomic_write(
-                self.root / "backups" / f"notes-{digest}.json",
-                row["value"].encode("utf-8"),
-            )
-            self.db.execute(
-                "UPDATE state SET value=?, revision=revision+1 WHERE id=1",
-                (encoded(upgraded),),
-            )
-
     def close(self):
         self.db.close()
 
-    def state(self):
+    def _record(self):
+        row = self.db.execute("SELECT * FROM state WHERE id=1").fetchone()
+        if not row:
+            return None, None
+        try:
+            value = json.loads(row["value"])
+            if not isinstance(value, dict):
+                raise TypeError("Saved records are not an object.")
+        except (ValueError, TypeError) as error:
+            raise UserDataError("本机学习记录无法解析，原记录已保留。") from error
+        version = value.get("schemaVersion")
+        if type(version) is int and version > RECORD_FORMAT:
+            raise UserDataError(
+                "本机数据由较新版本写入，请更新软件后再打开。",
+                "record_format_newer",
+                409,
+            )
+        return row, value
+
+    def state(self, *, allow_legacy=False):
         with self.lock:
-            if self.record_error is not None and not self.db.in_transaction:
-                self.prepare_notes()
-            if self.record_error is not None:
-                raise self.record_error
-            row = self.db.execute("SELECT * FROM state WHERE id=1").fetchone()
+            row, value = self._record()
             if row:
-                try:
-                    value = json.loads(row["value"])
-                except ValueError as error:
-                    raise UserDataError(
-                        "本机学习记录无法解析，原数据已保留。"
-                    ) from error
+                if value.get("schemaVersion") == PREVIOUS_RECORD_FORMAT:
+                    if not allow_legacy:
+                        raise UserDataError(
+                            "本机数据需要更新。", "record_upgrade_required", 409
+                        )
+                    value = upgrade_records(value)
                 validate_data(value)
             return {
                 "storeId": self.store_id,
                 "revision": row["revision"] if row else 0,
-                "value": value if row else None,
+                "value": value,
             }
+
+    def upgrade(self):
+        # SQLite 写锁覆盖格式判断、备份和提交，其他进程不能在升级过程中写入。
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row, value = self._record()
+            if row is None or value.get("schemaVersion") != PREVIOUS_RECORD_FORMAT:
+                return
+            try:
+                upgraded = upgrade_records(value)
+                validate_data(upgraded)
+                serialized = encoded(upgraded)
+            except (UserDataError, ValueError, KeyError, TypeError) as error:
+                logger.error(
+                    "Failed to validate local records during upgrade (%s).",
+                    type(error).__name__,
+                )
+                raise UserDataError(
+                    "本地数据未能通过升级校验，原记录已保留。",
+                    "record_upgrade_failed",
+                ) from error
+            original = row["value"].encode("utf-8")
+            digest = hashlib.sha256(original).hexdigest()
+            try:
+                atomic_write(
+                    self.root
+                    / "backups"
+                    / f"before-records-v{RECORD_FORMAT}-{digest}.json",
+                    original,
+                )
+                self.db.execute(
+                    "UPDATE state SET value=?, revision=revision+1 WHERE id=1",
+                    (serialized,),
+                )
+                self.db.commit()
+            except (OSError, sqlite3.Error) as error:
+                logger.error(
+                    "Failed to save the local data upgrade (%s).", type(error).__name__
+                )
+                raise UserDataError(
+                    "本地数据未能保存升级结果，请检查数据目录的可用空间和写入权限后重试。",
+                    "record_upgrade_failed",
+                    503,
+                ) from error
 
     def save(self, value, expected):
         from .material_locations import unify_locations
 
-        if "officialMaterials" in value:
+        if (
+            value.get("schemaVersion") == PREVIOUS_RECORD_FORMAT
+            or "officialMaterials" in value
+        ):
             raise UserDataError(
                 "页面版本已过期，请更新应用后重试。", "client_outdated", 409
             )
@@ -532,7 +545,7 @@ class UserData:
             from .material_locations import unify_locations
 
             value = (
-                unify_locations(migrate_note_metadata(original))
+                unify_locations(upgrade_records(original))
                 if original is not None
                 else None
             )

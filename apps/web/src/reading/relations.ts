@@ -146,16 +146,17 @@ export class LearningMaterial {
 export class LearningRelations {
   private conversations = new Map<string, Conversation[]>();
   private notes = new Map<string, Note[]>();
-  private allConversations: Conversation[];
+  private noteConversations = new Map<string, Conversation[]>();
+  private conversationsById = new Map<string, Conversation>();
   constructor(
     data: Pick<AppData, "conversations" | "noteLibrary">,
     private readonly courses: Course[],
     private readonly materials: Material[],
     private readonly official: OfficialLibrary,
   ) {
-    this.allConversations = data.conversations;
     for (const conversation of data.conversations) {
       if (conversation.status === "deleted") continue;
+      this.conversationsById.set(conversation.id, conversation);
       const ids = new Set(
         sourcesForConversation(conversation).map(learningMaterialId),
       );
@@ -164,22 +165,32 @@ export class LearningRelations {
         list.push(conversation);
         this.conversations.set(id, list);
       }
+      // 从笔记发起的对话，以及在消息中引用笔记的对话，均按笔记编号去重。
+      const noteIds = new Set<string>();
+      if (conversation.noteId) noteIds.add(conversation.noteId);
+      for (const message of conversation.messages) {
+        for (const reference of messageReadingReferences(message))
+          if (reference.note) noteIds.add(reference.note.noteId);
+      }
+      for (const id of noteIds) {
+        const list = this.noteConversations.get(id) ?? [];
+        list.push(conversation);
+        this.noteConversations.set(id, list);
+      }
     }
-    for (const list of this.conversations.values())
-      list.sort(
-        (a, b) =>
-          (b.lastActivityAt ?? b.createdAt ?? 0) -
-          (a.lastActivityAt ?? a.createdAt ?? 0),
-      );
+    for (const index of [this.conversations, this.noteConversations])
+      for (const list of index.values())
+        list.sort(
+          (a, b) =>
+            (b.lastActivityAt ?? b.createdAt ?? 0) -
+            (a.lastActivityAt ?? a.createdAt ?? 0),
+        );
     for (const note of data.noteLibrary?.notes ?? []) {
       const sources = note.origins.flatMap((origin) => {
         const source = locationForOrigin(origin);
         if (source) return [source];
         if (origin.kind !== "conversation") return [];
-        const conversation = data.conversations.find(
-          (item) =>
-            item.id === origin.conversationId && item.status !== "deleted",
-        );
+        const conversation = this.conversationsById.get(origin.conversationId);
         return conversation
           ? sourcesForConversation({
               ...conversation,
@@ -217,9 +228,7 @@ export class LearningRelations {
     }
     if (origin.kind !== "conversation")
       throw new Error("Unsupported note origin.");
-    const conversation = this.allConversations.find(
-      (item) => item.id === origin.conversationId && item.status !== "deleted",
-    );
+    const conversation = this.conversationsById.get(origin.conversationId);
     const label = conversation?.title ?? "原对话不可用";
     const message = {
       conversationId: origin.conversationId,
@@ -234,6 +243,12 @@ export class LearningRelations {
         ),
       location: null,
       message,
+    };
+  }
+  relatedToNote(note: Note) {
+    return {
+      origins: note.origins.map((origin) => this.describeOrigin(origin)),
+      conversations: this.noteConversations.get(note.id) ?? [],
     };
   }
   related(source: LearningLocation) {

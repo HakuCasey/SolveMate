@@ -4,26 +4,22 @@ import { ResourceUnavailable } from "../refresh/ResourceUnavailable";
 import { dataRefresh } from "../refresh/coordinator";
 import {
   useCallback,
-  useEffect,
   useState,
   type Dispatch,
   type SetStateAction,
   type ReactNode,
 } from "react";
-import { ArrowLeft, FileText } from "lucide-react";
-import type {
-  Material,
-  MaterialLocation,
-  LearningLocation,
-} from "@solvemate/contracts";
+import { ArrowLeft, FileText, Search } from "lucide-react";
+import type { MaterialLocation, LearningLocation } from "@solvemate/contracts";
 import type { PersonalMaterials } from "./useMaterials";
 import { makeMaterialReference } from "./reference";
 import type { ReadingPositionState, ReadingScroll } from "../reading/state";
 import { pdfPageLabel, type SelectedText } from "../reading/text-selection";
 import { PdfPage } from "./PdfPage";
 import { PdfControls } from "./PdfControls";
-import { materialApi, locationKey } from "./api";
+import { materialApi } from "./api";
 import { readingDocumentKey } from "../reading/state";
+import { useMaterialVersion } from "./useMaterialVersion";
 import styles from "./MaterialReader.module.css";
 
 export function MaterialReader({
@@ -38,11 +34,15 @@ export function MaterialReader({
   onPositionChange,
   zoom,
   onZoomChange,
-  relatedContent,
-  header,
+  referenceLinks,
+  renderHeader,
+  tabbed = false,
+  resolvedVersion,
 }: {
-  relatedContent?: ReactNode;
-  header?: ReactNode;
+  referenceLinks?: ReactNode;
+  renderHeader?: (actions?: ReactNode) => ReactNode;
+  tabbed?: boolean;
+  resolvedVersion?: ReturnType<typeof useMaterialVersion>;
   library: PersonalMaterials;
   location: MaterialLocation | null;
   onBack: () => void;
@@ -57,45 +57,20 @@ export function MaterialReader({
 }) {
   const materialId = location?.materialId ?? "";
   const contentVersion = location?.contentVersion ?? "";
+  const documentKey = location ? readingDocumentKey(location) : "";
+  const [findDocument, setFindDocument] = useState("");
+  const findOpen = !!documentKey && findDocument === documentKey;
   const loadPdf = useCallback(
     (retry: boolean) =>
       materialApi.reader({ materialId, contentVersion }, retry),
     [materialId, contentVersion],
   );
-  const current = library.items.find(
-    (item) => item.id === location?.materialId,
+  const fallbackVersion = useMaterialVersion(
+    library.items,
+    resolvedVersion ? null : location,
   );
-  const [historical, setHistorical] = useState<Material | null>(null);
-  const [versionError, setVersionError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    if (current && current.currentVersion !== contentVersion) {
-      void materialApi
-        .version(materialId, contentVersion)
-        .then((record) => {
-          if (alive) {
-            setHistorical(record);
-            setVersionError("");
-          }
-        })
-        .catch((error: unknown) => {
-          if (alive)
-            setVersionError(
-              error instanceof Error ? error.message : "版本读取失败。",
-            );
-        });
-    }
-    return () => {
-      alive = false;
-    };
-  }, [materialId, contentVersion, current]);
-  const selected =
-    current?.currentVersion === contentVersion
-      ? current
-      : historical?.id === materialId &&
-          historical.version.contentVersion === contentVersion
-        ? historical
-        : undefined;
+  const { material: selected, error: versionError } =
+    resolvedVersion ?? fallbackVersion;
   const ready =
     selected?.version.status === "ready" &&
     selected.availability?.readerAvailable !== false;
@@ -123,10 +98,23 @@ export function MaterialReader({
         onBack={onBack}
         position={position}
         onPositionChange={onPositionChange}
-        header={header}
-        relatedContent={relatedContent}
+        header={renderHeader?.()}
+        referenceLinks={referenceLinks}
       />
     );
+
+  const findButton = ready && location && (
+    <button
+      className={styles.searchTrigger}
+      type="button"
+      aria-label="在资料中查找"
+      title="在资料中查找"
+      aria-pressed={findOpen}
+      onClick={() => setFindDocument(findOpen ? "" : documentKey)}
+    >
+      <Search aria-hidden="true" />
+    </button>
+  );
 
   return (
     <section
@@ -134,7 +122,7 @@ export function MaterialReader({
       aria-label="学习资料阅读栏"
       data-study-area="reading"
     >
-      {header ?? (
+      {renderHeader?.(findButton) ?? (
         <header className={styles.toolbar}>
           <SidebarToggle />
           <button
@@ -150,7 +138,7 @@ export function MaterialReader({
           <span className={styles.documentTitle} title={selected?.title}>
             {selected?.title ?? "资料不可用"}
           </span>
-          {relatedContent}
+          {findButton}
         </header>
       )}
       {!selected ? (
@@ -201,8 +189,10 @@ export function MaterialReader({
               <p role="alert">{selected.availability.error}</p>
             )}
             <PdfPage
-              documentKey={readingDocumentKey(location)}
-              positionKey={locationKey(location)}
+              documentKey={documentKey}
+              annotationTarget={{ materialId, contentVersion }}
+              findOpen={findOpen}
+              onFindChange={(open) => setFindDocument(open ? documentKey : "")}
               pageNumber={location.pageNumber!}
               load={loadPdf}
               zoom={zoom}
@@ -217,6 +207,8 @@ export function MaterialReader({
               }
             />
             <PdfControls
+              compact={tabbed}
+              referenceLinks={referenceLinks}
               pageNumber={location.pageNumber!}
               pageCount={pageCount}
               continuous={continuous}

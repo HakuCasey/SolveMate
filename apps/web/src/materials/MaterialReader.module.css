@@ -15,8 +15,7 @@
   gap: 8px;
   font-size: 12px;
 }
-.toolbar button,
-.navigation button {
+.toolbar button {
   display: inline-flex;
   gap: 4px;
   align-items: center;
@@ -88,25 +87,82 @@
   min-width: 0;
   min-height: 0;
   position: relative;
+  background: var(--sm-ground);
 }
 .pdfViewport {
   position: absolute;
-  inset: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  inset: var(--reader-inset);
+  background: var(--sm-ground);
+  --epdf-text-selection: var(--sm-selection);
+}
+.pdfStage {
+  width: 100%;
+  height: 100%;
+}
+.pdfFind {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  padding: 4px 6px;
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-paper);
+  box-shadow: 0 3px 12px var(--sm-shadow-color);
+  font-size: 12px;
+}
+.pdfFind input {
+  width: 130px;
+  min-width: 0;
+  padding: 4px;
+  color: inherit;
+  border: 1px solid var(--sm-line);
+  border-radius: 4px;
   background: var(--sm-ground);
 }
-.pdfPages :global(.page) {
-  /* PDF.js 的页宽高只包含正文；边框不能挤小画布，否则文字层会逐渐偏离图像。 */
-  box-sizing: content-box;
+.pdfFind output {
+  white-space: nowrap;
+  color: var(--sm-soft);
+}
+.pdfFind button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+}
+.pdfFind button:disabled {
+  opacity: 0.45;
+}
+.pdfFind svg {
+  width: 15px;
+  height: 15px;
+}
+.pdfMarkupNotice {
+  position: absolute;
+  z-index: 6;
+  right: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+  background: var(--sm-paper);
+  color: var(--sm-soft);
+  font-size: 12px;
+}
+.pdfMarkupNotice button {
+  color: var(--sm-accent);
+}
+.pdfPaper {
+  position: absolute;
+  inset: 0;
   background: var(--sm-original-paper);
-  margin: 16px auto;
   box-shadow: 0 1px 9px var(--sm-shadow-color);
   color-scheme: light;
-}
-.pdfPages :global(.textLayer ::selection) {
-  background: var(--sm-selection);
 }
 .pdfStatus {
   position: absolute;
@@ -137,17 +193,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 左右两列等宽，翻页始终位于整个阅读栏中央。 */
-.navigation {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  padding: 1px 12px;
-  flex-shrink: 0;
-  border-top: 1px solid var(--sm-line);
-  font-size: 12px;
-  gap: 6px;
-}
 .pageNavigation,
 .zoomControls {
   display: flex;
@@ -155,25 +200,21 @@
   gap: 4px;
   white-space: nowrap;
 }
-.navigation button {
-  justify-content: center;
-}
-.pageNavigation {
-  justify-self: center;
-}
-.zoomControls {
-  justify-self: end;
-}
-.navigation .displaySettingsTrigger {
-  justify-self: start;
+.reader .searchTrigger {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: 6px;
   color: var(--sm-soft);
 }
-.navigation .displaySettingsTrigger[data-state="open"] {
+.reader .searchTrigger[aria-pressed="true"] {
   color: var(--sm-accent);
   background: var(--sm-active);
 }
-.navigation button:focus-visible,
-.navigation input:focus-visible,
 .continuousSwitch:focus-visible {
   outline: 2px solid var(--sm-accent);
   outline-offset: 2px;
@@ -182,15 +223,15 @@
   min-width: 48px;
   font-variant-numeric: tabular-nums;
 }
-.navigation form {
+.pageNavigation form {
   display: flex;
   gap: 6px;
   align-items: center;
   color: var(--sm-soft);
 }
-.navigation input {
+.pageNavigation input {
   width: 48px;
-  height: 24px;
+  height: var(--pane-footer-control-height);
   padding: 1px 4px;
   border: 1px solid var(--sm-line);
   border-radius: 5px;
@@ -226,21 +267,8 @@
   .toolbar {
     padding-inline: 12px;
   }
-  .navigation {
-    padding-inline: 8px;
-  }
-  .navigation input {
+  .pageNavigation input {
     width: 40px;
-  }
-}
-
-@media (pointer: coarse) {
-  .navigation button,
-  .navigation input {
-    min-height: 44px;
-  }
-  .navigation button {
-    min-width: 44px;
   }
 }
 
@@ -250,6 +278,21 @@
   justify-content: space-between;
   gap: 16px;
   min-height: 32px;
+}
+.displaySetting + .displaySetting {
+  margin-top: 6px;
+}
+.displaySetting .zoomControls button {
+  min-height: 26px;
+  padding: 4px;
+  border-radius: 6px;
+}
+.displaySetting .zoomControls button:hover {
+  background: var(--sm-active);
+}
+.displaySetting .zoomControls svg {
+  width: 15px;
+  height: 15px;
 }
 .continuousSwitch {
   display: inline-flex;
@@ -281,12 +324,6 @@
   background: var(--sm-on);
 }
 @container material-reader (max-width: 420px) {
-  .navigation {
-    gap: 4px;
-  }
-  .navigation button {
-    padding-inline: 4px;
-  }
   .pageNavigation,
   .zoomControls {
     gap: 2px;
@@ -294,7 +331,7 @@
   .zoomControls button:nth-child(2) {
     min-width: 40px;
   }
-  .navigation input {
+  .pageNavigation input {
     width: 36px;
   }
 }

@@ -831,6 +831,49 @@ def test_linked_page_snapshot_and_followup_keep_one_native_session(tmp_path):
         )
 
 
+def test_switching_notes_and_sending_explicit_snapshots_keep_one_native_session(
+    tmp_path,
+):
+    def note(ident, body):
+        return {
+            "title": ident,
+            "content": body,
+            "selection": None,
+            "quoteKind": "selection",
+            "note": {"noteId": ident, "revision": 1},
+        }
+
+    note_a = note("note-a", "发送时的 A 正文")
+    note_b = note("note-b", "发送时的 B 正文")
+    with client_for(tmp_path) as client:
+        connect(client)
+        first = payload("讨论笔记 A")
+        first["readingContext"] = note_a
+        next_note = payload("换成笔记 B", first["conversationId"])
+        next_note["readingContext"] = note_b
+        explicit = payload("再看 A 的选段", first["conversationId"])
+        explicit["references"] = [note_a]
+        sessions = set()
+        for turn in (first, next_note, explicit):
+            assert client.post("/local-api/v1/turns", json=turn).status_code == 202
+            result = settled(client, turn["id"])
+            assert result["status"] == "completed"
+            assert result.get("readingContext") == turn.get("readingContext")
+            if turn.get("references"):
+                assert result["references"] == turn["references"]
+            sessions.add(result["externalSessionId"])
+        assert len(sessions) == 1 and None not in sessions
+        prompts = [
+            params["prompt"][0]["text"]
+            for method, params in FakeAcp.calls
+            if method == "session/prompt"
+        ]
+        assert note_a["content"] in prompts[0]
+        assert note_b["content"] in prompts[1]
+        assert "本轮指定的笔记内容" in prompts[2]
+        assert note_b["content"] not in prompts[2]
+
+
 def test_unsupported_reading_mode_is_reported_before_any_harness_request(tmp_path):
     with client_for(tmp_path) as client:
         connect(client)

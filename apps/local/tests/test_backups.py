@@ -129,6 +129,63 @@ def test_roundtrip_files_records_native_binding_and_stale_window(tmp_path, monke
         assert client.post(f"{BASE}/{token}/restore", json={}).status_code == 410
 
 
+def test_pdf_annotation_restore_rejects_stale_window_and_keeps_pdf(tmp_path):
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        material = finished(client, upload(client).json()["id"])
+        version = (
+            f"/local-api/v1/materials/{material['id']}/{material['currentVersion']}"
+        )
+        collection = f"{version}/annotations"
+        resource = f"{collection}/{uuid4()}"
+        store = client.get(collection).json()["storeId"]
+        quad = {
+            "upperLeft": {"x": 20, "y": 20},
+            "upperRight": {"x": 40, "y": 20},
+            "lowerLeft": {"x": 20, "y": 30},
+            "lowerRight": {"x": 40, "y": 30},
+        }
+        comment = {
+            "kind": "comment",
+            "text": "初始批注",
+            "pages": [{"pageNumber": 1, "quads": [quad]}],
+        }
+        create = {"expectedStoreId": store, "expectedRevision": 0, "content": comment}
+        bad_page = deepcopy(create)
+        bad_page["content"]["pages"][0]["pageNumber"] = 10000
+        assert client.put(resource, json=bad_page).status_code == 422
+        created = client.put(resource, json=create)
+        assert created.status_code == 200, created.text
+        assert client.put(resource, json=create).json() == created.json()
+        archive = exported(client)
+        edit = {
+            **create,
+            "expectedRevision": 1,
+            "content": {**comment, "text": "修改后的批注"},
+        }
+        update = client.put(resource, json=edit)
+        assert update.json()["revision"] == 2
+        stale = client.put(resource, json={**edit, "content": comment})
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "revision_conflict"
+        token = inspected(client, archive)
+        restored = client.post(f"{BASE}/{token}/restore", json={})
+        assert restored.status_code == 200, restored.text
+        current = client.get(collection).json()
+        assert current["items"] == [created.json()]
+        assert current["storeId"] != store
+        stale = client.put(resource, json=edit)
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "store_changed"
+        deleted = client.request(
+            "DELETE",
+            resource,
+            json={"expectedStoreId": current["storeId"], "expectedRevision": 1},
+        )
+        assert deleted.status_code == 204
+        assert client.get(collection).json()["items"] == []
+        assert client.get(version + "/reader").content == pdf_bytes()
+
+
 @pytest.mark.parametrize(
     "kind",
     [
@@ -324,7 +381,9 @@ def test_restore_keeps_unsent_drafts_and_study_history(tmp_path):
         ).json()
         archive = exported(client)
         changed = data()
-        changed["drafts"] = {"conversation:test": "未发送的问题"}
+        changed["drafts"] = {
+            "conversation:test": {"text": "未发送的问题", "references": []}
+        }
         client.put(STATE, json={"value": changed, "expectedRevision": 1})
         token = inspected(client, archive)
         result = client.post(f"{BASE}/{token}/restore", json={})

@@ -1,5 +1,6 @@
 import {
   aiMetadataSchema,
+  appRecordFormat,
   assertMetadata,
   conversationMetadata,
   type AppData,
@@ -14,7 +15,7 @@ export function assertAppData(value: unknown): asserts value is AppData {
     !value ||
     typeof value !== "object" ||
     !("schemaVersion" in value) ||
-    value.schemaVersion !== 3
+    value.schemaVersion !== appRecordFormat
   )
     throw new Error("Local data has an unsupported schema version.");
   const data = value as AppData;
@@ -82,6 +83,8 @@ export function assertAppData(value: unknown): asserts value is AppData {
     settings.fontSize < 12 ||
     settings.fontSize > 21 ||
     !["light", "dark"].includes(settings.appearance) ||
+    (settings.notePaper !== undefined &&
+      !["default", "grass"].includes(settings.notePaper)) ||
     typeof settings.globalModel !== "string" ||
     (settings.readingPaneRatio !== undefined &&
       (!Number.isFinite(settings.readingPaneRatio) ||

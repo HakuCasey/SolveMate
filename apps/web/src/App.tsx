@@ -10,6 +10,14 @@ import {
   aiStudyEvent,
 } from "./study/policy";
 import { recordQuestion } from "./state/questions";
+import {
+  consumeConversationDraft,
+  conversationDraft,
+  conversationDraftKey,
+  hasConversationDraft,
+  storeConversationDraft,
+} from "./state/conversation-drafts";
+import { dataEqual } from "./refresh/merge";
 import { ConversationLimitDialog } from "./components/ConversationLimitDialog";
 import {
   isConversationLimitError,
@@ -33,44 +41,46 @@ import {
 } from "react";
 import { OfficialLibrary } from "./content/library";
 import { OfficialLibraryService } from "./content/library-service";
-import { NotebookPen, SquarePen } from "lucide-react";
+import { BookOpen, NotebookPen } from "lucide-react";
 import { conversationMetadata, truncateNoteTitle } from "@solvemate/contracts";
 import type {
   AppData,
   Subject,
   Conversation,
+  ConversationDraft,
   ReadingSelection,
   Robot,
   MaterialLocation,
   ReadingReference,
   SessionBinding,
   LearningLocation,
-  Note,
   MessageSource,
 } from "@solvemate/contracts";
 import {
+  addNotebook,
   applyNoteAction,
   noteTags,
   customNoteTagIds,
   notePreview,
   createNote,
   editNote,
+  unclassifiedNotebookId,
+  validateNoteDestination,
+  type NoteDestination,
 } from "./state/notes";
-import {
-  LearningRelations,
-  LearningMaterial,
-  sourceForNote,
-} from "./reading/relations";
+import { LearningRelations, LearningMaterial } from "./reading/relations";
 import { RelatedLearning } from "./components/RelatedLearning";
 import {
   NoteEditorDialog,
   type NoteEditorTarget,
 } from "./components/NoteEditorDialog";
+import { NoteCreationDialog } from "./components/NoteCreationDialog";
+import { NoteExitDialog } from "./components/NoteExitDialog";
 import { isRobotModified } from "./state/robots";
 import {
   resolveConversationAi,
   resolveDefaults,
-  defaultsForConversation,
+  initialConversationAi,
   type RobotAiConfig,
 } from "./ai/robot-config";
 import { useAiService } from "./ai/useAiService";
@@ -84,18 +94,14 @@ import { ContentManager } from "./components/ContentManager";
 import { useLocalData } from "./storage/useLocalData";
 import {
   createConversation,
+  saveUnsentConversation,
   replaceRobots,
-  latestConversation,
-  conversationsForSource,
-  preferredConversation,
-  conversationForMaterial,
   updateConversation,
   type ConversationChange,
   deleteConversation,
   applyRobotAi,
 } from "./state/conversations";
 import { NotebookList } from "./components/NotebookList";
-import { PaneHeader } from "./components/PaneHeader";
 import { ConversationList } from "./components/ConversationList";
 import { SidebarLayout } from "./components/SidebarLayout";
 import { Sidebar } from "./components/Sidebar";
@@ -108,9 +114,21 @@ import {
   createSubjectDirectory,
 } from "./state/subjects";
 import { SubjectContentList } from "./components/SubjectContentList";
+import { ContentPickerDialog } from "./components/ContentPickerDialog";
+import { ContentPickerPage } from "./components/ContentPickerPage";
+import { ContentTabs } from "./components/ContentTabs";
+import { useOpenTabs } from "./components/useOpenTabs";
+import {
+  useConversationTabs,
+  availableConversationTabs,
+  emptyConversationTabs,
+  type ConversationScope,
+} from "./components/useConversationTabs";
+import { NoteReader } from "./components/NoteReader";
+import { useMaterialVersion } from "./materials/useMaterialVersion";
 import { scopeForMaterial, type LibraryScope } from "./reading/library";
-import { Markdown } from "./components/Markdown";
 import { ChatPanel } from "./components/ChatPanel";
+import { RobotAiPicker, type RobotAiTarget } from "./components/RobotAiPicker";
 import { ResizableColumns } from "./components/ResizableColumns";
 import {
   ConversationSwitchDialog,
@@ -129,6 +147,8 @@ import { materialApi } from "./materials/api";
 import { locationKey } from "./materials/api";
 import {
   appendReference,
+  noteReference,
+  isPageReferenceFor,
   readingKey,
   validateReferenceCount,
   messageReferences,
@@ -136,6 +156,7 @@ import {
   isSupportedReadingLocation,
   UNSUPPORTED_READING_REFERENCE,
 } from "./reading/reference";
+import { mergePageSelection } from "./reading/page-selection";
 import { useReadingState } from "./reading/useReadingState";
 import {
   emptyReadingPosition,
@@ -149,13 +170,12 @@ import type { SetStateAction } from "react";
 import { applyTheme } from "./theme/theme";
 import { findTheme } from "./theme/presets";
 import { useTeachingTools } from "./research/useTeachingTools";
-import { QuestionResearchPanel } from "./research/QuestionResearchPanel";
+import { ResearchToolPicker } from "./research/ResearchToolPicker";
 import {
   researchWorkspace,
   toolContext,
   changeResearch,
   restoreResearch,
-  researchConversation,
 } from "./research/state";
 import styles from "./App.module.css";
 import { clientRuntime } from "./version";
@@ -174,6 +194,8 @@ import {
 import { logError } from "./logger";
 import { useSaveFeedback } from "./components/SaveFeedback";
 import { useUserStorageStatus } from "./storage/UserStorageGate";
+import { isRecordUpgradeFailure } from "./storage/local-client";
+import { useNoteDraft } from "./components/useNoteDraft";
 
 type View =
   | "reading"
@@ -184,6 +206,12 @@ type View =
   | "content"
   | "materials"
   | "library";
+
+const noteTabKey = (id: string) => id;
+
+function questionChatScope(location: LearningLocation): ConversationScope {
+  return `question:${"materialId" in location ? locationKey(location) : readingKey(location)}`;
+}
 
 export function App() {
   return <LocalWorkspace />;
@@ -198,14 +226,24 @@ function Workspace({ content }: { content: OfficialContent }) {
   const storageStatus = useUserStorageStatus();
   const showSaved = useSaveFeedback();
   const [reloadCheckpoint] = useState(loadReloadCheckpoint);
-  const [chatDrafts, setChatDrafts] = useState<Record<string, string>>(
-    reloadCheckpoint.value?.drafts ?? {},
-  );
+  const [chatDraftEdits, setChatDraftEdits] = useState<
+    NonNullable<AppData["drafts"]>
+  >(() => {
+    const saved = reloadCheckpoint.value;
+    const drafts = { ...saved?.drafts };
+    // 旧更新快照把选段单独放在阅读状态中，读入后合到对应的输入。
+    for (const [key, references] of Object.entries(
+      saved?.reading.references ?? {},
+    )) {
+      if (references.length)
+        drafts[key] = { ...conversationDraft(drafts[key]), references };
+    }
+    return drafts;
+  });
   const {
     state: readingState,
     updatePosition,
     updateDocument,
-    updateReferences,
     updateContextPages,
     rememberLocation,
     restoreProgress,
@@ -230,6 +268,26 @@ function Workspace({ content }: { content: OfficialContent }) {
     conflicts,
     resolveConflict,
   } = useLocalData(sourceAvailableCourses);
+  const savedChatDrafts = data?.drafts;
+  const chatDrafts = useMemo(
+    () => ({ ...savedChatDrafts, ...chatDraftEdits }),
+    [savedChatDrafts, chatDraftEdits],
+  );
+  useEffect(() => {
+    // 提交其他修改时，正在输入的草稿先留在窗口；写入工作副本后统一从工作副本读取。
+    setChatDraftEdits((current) => {
+      const confirmed = Object.keys(current).filter((key) =>
+        dataEqual(
+          conversationDraft(savedChatDrafts?.[key]),
+          conversationDraft(current[key]),
+        ),
+      );
+      if (!confirmed.length) return current;
+      const next = { ...current };
+      for (const key of confirmed) delete next[key];
+      return next;
+    });
+  }, [savedChatDrafts]);
   // 内容服务地址是运行时设置：内容接口在数据加载前就已经创建，这里把设置同步过去。
   const configuredContentServiceUrl = data?.settings.contentServiceUrl;
   useEffect(() => {
@@ -336,24 +394,10 @@ function Workspace({ content }: { content: OfficialContent }) {
     );
   }, []);
   useEffect(() => {
-    if (!data || progressRestored.current) return;
+    if (loadState !== "ready" || !data || progressRestored.current) return;
     progressRestored.current = true;
     if (data.readingProgress) restoreProgress(data.readingProgress);
-    setChatDrafts((current) => ({ ...data.drafts, ...current }));
-  }, [data, restoreProgress]);
-  const previousDrafts = useRef<Record<string, string> | undefined>(undefined);
-  useEffect(() => {
-    if (!data) return;
-    const old = previousDrafts.current;
-    previousDrafts.current = data.drafts;
-    if (!old) return;
-    setChatDrafts((current) => {
-      const next = { ...current, ...data.drafts };
-      for (const key of Object.keys(old))
-        if (!(key in (data.drafts ?? {}))) delete next[key];
-      return next;
-    });
-  }, [data?.drafts, data]);
+  }, [data, loadState, restoreProgress]);
   const hasData = !!data;
   useEffect(() => {
     if (!hasData || !progressRestored.current) return;
@@ -443,19 +487,91 @@ function Workspace({ content }: { content: OfficialContent }) {
   );
   const [view, setView] = useState<View>("conversations");
   const isResearchView = view === "teaching";
+  const isNotesView = view === "notes";
   const research = researchWorkspace(data);
   const researchSource = isResearchView ? research.source : null;
   const [libraryScope, setLibraryScope] = useState<LibraryScope>({
     courseId: "calculus",
     kind: "textbooks",
   });
-  const [activeConversationId, setActiveConversationId] = useState<
-    string | null
-  >(reloadCheckpoint.value?.conversationId ?? null);
+  const chatTabs = useConversationTabs(
+    reloadCheckpoint.value?.conversationId ?? null,
+  );
+  const documentTabs = useOpenTabs<MaterialLocation>(readingDocumentKey);
+  const researchTabs = useOpenTabs<MaterialLocation>(readingDocumentKey);
+  const noteTabs = useOpenTabs(noteTabKey);
+  const [selectedNotebookId, setSelectedNotebookId] = useState(
+    unclassifiedNotebookId,
+  );
+  const noteEdit = useNoteDraft(
+    async (draft) => {
+      const { id, title, content } = draft;
+      if (draft.kind === "new") {
+        const saved = await saveChanges((previous) =>
+          createNote(
+            previous,
+            {
+              title,
+              content,
+              notebookId: unclassifiedNotebookId,
+              destination: draft.destination,
+            },
+            null,
+            null,
+            id,
+          ),
+        );
+        setSelectedNotebookId(
+          saved.noteLibrary!.notes.find((note) => note.id === id)!.notebookId,
+        );
+      } else {
+        const revision = readData()?.noteLibrary?.notes.find(
+          (item) => item.id === id,
+        )?.revision;
+        draft.guard.check(revision);
+        await saveChanges((previous) =>
+          editNote(previous, id, { title, content }, revision!),
+        );
+      }
+      showSaved("笔记已保存");
+    },
+    (id) => {
+      noteTabs.close(id);
+    },
+  );
+  const [editNotebookDestination, setEditNotebookDestination] = useState(false);
+  const [subjectQuestion, setSubjectQuestion] =
+    useState<LearningLocation | null>(null);
+  const [notePositions] = useState(() => new Map<string, number>());
+  const [researchSubject, setResearchSubject] = useState<string | null>(
+    "calculus",
+  );
+  const [notePickerOpen, setNotePickerOpen] = useState(false);
+  const [pdfDraftKey, setPdfDraftKey] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSubject, setPickerSubject] = useState<string | null>(null);
   const [activeRobotId, setActiveRobotId] = useState<string | null>(null);
+  // 切换当前对话会重建聊天栏，下拉列表的展开状态留在工作区。
+  const [chatTabMenu, setChatTabMenu] = useState<{
+    view: View;
+    scope: ConversationScope;
+  } | null>(null);
+  const chatTabMenuList = useRef<HTMLDivElement>(null);
+  const [robotAiPicker, setRobotAiPicker] = useState<{
+    view: View;
+    scope: ConversationScope;
+    tabId: string | null;
+    target: RobotAiTarget | null;
+  } | null>(null);
   const [robotDrafts, setRobotDrafts] = useState<Record<string, Robot>>({});
   useUnsavedForm("robot-configurations", Object.keys(robotDrafts).length > 0);
   const submitting = useRef(false);
+  const savingConversationAi = useRef(new Set<string>());
+  const sending = useRef<{ id: string; result: Promise<void> } | null>(null);
+  const closing = useRef(new Set<string>());
+  const [closingTabs, setClosingTabs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // 本窗口尚在保存或发送的请求由 start 接管，此时恢复接口可能还查不到它。
   const launchingTurns = useRef(new Set<string>());
   function reportFailure(label: string, error: unknown) {
@@ -472,10 +588,6 @@ function Workspace({ content }: { content: OfficialContent }) {
     setData((previous) => (previous ? change(previous) : previous)),
   );
   const refreshAiSettings = ai.refresh;
-  useEffect(() => {
-    // 页面和对话切换、打开配置时读取共享记录，不逐个通知使用配置的组件。
-    void refreshAiSettings();
-  }, [view, activeConversationId, refreshAiSettings]);
   const restoreAiConversation = ai.restore;
   const rawSelection = data?.selection;
   const resolvedSelection = rawSelection;
@@ -543,54 +655,104 @@ function Workspace({ content }: { content: OfficialContent }) {
     researchSource,
   ]);
 
-  const inReader = view === "materials" || view === "reading";
+  const subjectMaterial = view === "materials" ? data?.materialSelection : null;
+  const inReader = view === "reading" || !!subjectMaterial;
+  const subjectList =
+    view === "library" || (view === "materials" && !subjectMaterial);
+  const pdfWorkspace = subjectMaterial?.pageNumber !== undefined;
+  // 关闭最后一份资料后，列表仍可显示该阅读工作区的对话和草稿。
+  const pdfDiscussionDraftKey =
+    pdfWorkspace || subjectList
+      ? (pdfDraftKey ?? (pdfWorkspace ? documentKey : null))
+      : null;
+  const activePdf = pdfWorkspace ? subjectMaterial : null;
+  const workspaceMaterial = researchSource
+    ? toMaterialLocation(researchSource)
+    : activePdf;
+  const pdfVersion = useMaterialVersion(materials.items, workspaceMaterial);
+  const { open: rememberResearchTab } = researchTabs;
+  useEffect(() => {
+    if (researchSource) rememberResearchTab(toMaterialLocation(researchSource));
+  }, [researchSource, rememberResearchTab]);
+  const tabbedMaterials = pdfWorkspace || isResearchView;
   const readingSource =
     view === "materials" ? data?.materialSelection : data?.selection;
   const storedConversations = data?.conversations;
-  const readerTabs = useMemo(
+  const chatScope: ConversationScope = isResearchView
+    ? "research"
+    : isNotesView
+      ? "notes"
+      : pdfWorkspace || subjectList
+        ? "pdf"
+        : inReader && readingSource
+          ? questionChatScope(readingSource)
+          : "conversations";
+  const chatTabSet = chatTabs.state[chatScope] ?? emptyConversationTabs;
+  const pendingTabs = chatTabs.pending;
+  const { items: conversationTabs, active: currentTab } = useMemo(
     () =>
-      storedConversations && inReader && readingSource
-        ? conversationsForSource(storedConversations, readingSource)
-        : [],
-    [storedConversations, inReader, readingSource],
+      availableConversationTabs(
+        chatTabSet,
+        storedConversations ?? [],
+        pendingTabs,
+      ),
+    [chatTabSet, storedConversations, pendingTabs],
   );
-  const currentConversation = data
-    ? isResearchView
-      ? researchConversation(data)
-      : view === "library"
-        ? undefined
-        : inReader
-          ? preferredConversation(readerTabs, activeConversationId)
-          : (data.conversations.find(
-              (item) =>
-                item.status !== "deleted" && item.id === activeConversationId,
-            ) ??
-            (view === "conversations" && activeConversationId === null
-              ? latestConversation(data.conversations)
-              : undefined))
-    : undefined;
-  const legacyReferenceKey = isResearchView
+  const chatTabMenuOpen =
+    conversationTabs.length > 0 &&
+    chatTabMenu?.view === view &&
+    chatTabMenu.scope === chatScope;
+  useEffect(() => {
+    if (chatTabMenu && !chatTabMenuOpen) setChatTabMenu(null);
+  }, [chatTabMenu, chatTabMenuOpen]);
+  const activeCandidate = currentTab ? pendingTabs[currentTab.id] : undefined;
+  const currentPending =
+    activeCandidate?.conversation === currentTab ? activeCandidate : undefined;
+  const currentConversation = currentPending ? undefined : currentTab;
+  const currentConversationId = currentConversation?.id ?? null;
+  useEffect(() => {
+    // 页面和对话切换时读取共享配置，生成仍由应用层的订阅管理。
+    void refreshAiSettings();
+  }, [view, currentConversationId, refreshAiSettings]);
+  const emptyReferenceKey = isResearchView
     ? "question-research"
-    : currentConversation?.material
-      ? readingDocumentKey(currentConversation.material)
-      : currentConversation?.selection
-        ? currentConversation.selection.kind === "textbooks"
-          ? readingDocumentKey(currentConversation.selection)
-          : readingKey(currentConversation.selection)
-        : view === "materials" ||
-            (view === "reading" && data?.selection.kind === "textbooks")
-          ? documentKey
-          : quoteKey;
-  const conversationReferenceKey = currentConversation
-    ? `conversation:${currentConversation.id}`
-    : legacyReferenceKey;
-  // 旧版未发送选段继续使用原位置，发送或移除后改用对话编号；两栏始终读取同一份引用。
-  const referenceDraftKey =
-    !readingState.references[conversationReferenceKey]?.length &&
-    readingState.references[legacyReferenceKey]?.length
-      ? legacyReferenceKey
-      : conversationReferenceKey;
-  const draftReferences = readingState.references[referenceDraftKey] ?? [];
+    : isNotesView
+      ? "notes"
+      : view === "materials" ||
+          (view === "reading" && data?.selection.kind === "textbooks")
+        ? documentKey
+        : quoteKey;
+  const emptyDraftKey =
+    isResearchView || isNotesView
+      ? emptyReferenceKey
+      : (pdfDiscussionDraftKey ??
+        (inReader ? emptyReferenceKey : "ordinary-chat"));
+  const chatDraftKey = currentTab
+    ? conversationDraftKey(currentTab.id)
+    : emptyDraftKey;
+  const draft =
+    currentPending?.draft ?? conversationDraft(chatDrafts[chatDraftKey]);
+  const draftReferences = draft.references;
+
+  function editChatDraft(next: ConversationDraft) {
+    if (
+      currentTab &&
+      (closing.current.has(currentTab.id) ||
+        sending.current?.id === currentTab.id)
+    )
+      return;
+    if (currentPending) {
+      chatTabs.edit(currentPending.conversation.id, {
+        draft: next,
+        conversation: currentComposerContext(currentPending.conversation),
+      });
+      return;
+    }
+    setChatDraftEdits((previous) => ({ ...previous, [chatDraftKey]: next }));
+    updateData((previous) =>
+      storeConversationDraft(previous, chatDraftKey, next),
+    );
+  }
   function addReference(reference: ReadingReference) {
     if (currentConversation?.status === "archived")
       throw new Error("请先将对话移回进行中，再添加引用。");
@@ -599,7 +761,7 @@ function Workspace({ content }: { content: OfficialContent }) {
       reference,
       crypto.randomUUID(),
     );
-    updateReferences(referenceDraftKey, references);
+    if (references !== draftReferences) editChatDraft({ ...draft, references });
   }
   const restoreConversationId = currentConversation?.id ?? null;
   const pendingAiIds =
@@ -626,7 +788,6 @@ function Workspace({ content }: { content: OfficialContent }) {
     !!recordLoadError ||
     !!content.loadError ||
     conflict;
-  const [noteId, setNoteId] = useState<string | null>(null);
   const [recommendationsExpanded, setRecommendationsExpanded] = useState(false);
 
   const appearance = data?.settings.appearance;
@@ -642,38 +803,102 @@ function Workspace({ content }: { content: OfficialContent }) {
   if (!data) return null;
 
   const selection = resolvedSelection!;
-  const resizable =
-    view === "reading" ||
-    view === "conversations" ||
-    view === "notes" ||
-    view === "materials" ||
-    view === "library" ||
-    isResearchView;
   const currentRobotId =
-    currentConversation?.robotId ?? activeRobotId ?? data.defaultRobotId;
+    currentTab?.robotId ?? activeRobotId ?? data.defaultRobotId;
   const currentRobot =
     data.robots.find((item) => item.id === currentRobotId) ??
-    (currentConversation
+    (currentTab
       ? undefined
       : data.robots.find((item) => item.id === data.defaultRobotId));
-  const chatDefaults = defaultsForConversation(
-    currentConversation,
-    currentRobot,
-  );
+  const pickerTabId = currentTab?.id ?? null;
+  const visibleRobotPicker =
+    robotAiPicker?.view === view &&
+    robotAiPicker.scope === chatScope &&
+    robotAiPicker.tabId === pickerTabId
+      ? robotAiPicker
+      : null;
+  const robotAiTarget = visibleRobotPicker?.target ?? null;
+  let canApplyRobotAi = false;
+  if (
+    robotAiTarget?.action === "use" &&
+    currentTab &&
+    currentRobot?.id === robotAiTarget.robotId
+  ) {
+    const currentAi = resolveConversationAi(
+      currentTab,
+      currentRobot,
+      ai.settings,
+    );
+    const robotAi = resolveDefaults(currentRobot.aiDefaults, ai.settings);
+    canApplyRobotAi =
+      currentAi.connectionId !== robotAi.connectionId ||
+      currentAi.model !== robotAi.model ||
+      currentAi.reasoningEffort !== robotAi.reasoningEffort;
+  }
   const noteLibrary = data.noteLibrary!;
-  const note =
-    noteLibrary.notes.find((item) => item.id === noteId) ??
-    noteLibrary.notes[0];
-  const noteDisplayTagIds = note ? customNoteTagIds(note) : [];
-  const noteNotebook = noteLibrary.notebooks.find(
-    (item) => item.id === note?.notebookId,
-  );
+  const openedNotes = noteTabs.items.flatMap((id) => {
+    const saved = noteLibrary.notes.find((entry) => entry.id === id);
+    if (saved) return [{ id, title: saved.title }];
+    return noteEdit.draft?.id === id
+      ? [{ id, title: noteEdit.draft.title.trim() || "未命名笔记" }]
+      : [];
+  });
+  const noteTab =
+    openedNotes.find((item) => item.id === noteTabs.activeKey) ??
+    openedNotes[0];
+  const note = noteLibrary.notes.find((item) => item.id === noteTab?.id);
+  const noteDraft =
+    noteEdit.draft?.id === noteTab?.id ? noteEdit.draft : undefined;
+  let missingNotebook = false;
+  if (noteDraft?.kind === "new" && noteDraft.error) {
+    try {
+      validateNoteDestination(noteLibrary, noteDraft.destination);
+    } catch {
+      missingNotebook = true;
+    }
+  }
   const editorMaterial = noteEditor?.source
     ? relations.material(noteEditor.source)
     : null;
-  function openNote(item: Note) {
-    setNoteId(item.id);
+  function openNote(id: string, conversationId?: string) {
+    setNotePickerOpen(false);
+    if (isNotesView && id === noteTab?.id) {
+      if (conversationId) showNote(id, conversationId);
+    } else noteEdit.requestExit("switch", () => showNote(id, conversationId));
+  }
+  function showNote(id: string, conversationId?: string) {
+    const latest = readData() ?? data!;
+    const saved = latest.noteLibrary?.notes.find((note) => note.id === id);
+    if (!saved) {
+      reportFailure("打开笔记", "笔记已删除，请选择其他笔记。");
+      return;
+    }
+    noteTabs.open(id);
+    setSelectedNotebookId(saved.notebookId);
+    if (conversationId) chatTabs.open("notes", conversationId);
     setView("notes");
+  }
+  function closeNoteTab(id: string) {
+    if (noteEdit.draft?.id === id) {
+      noteEdit.requestExit("close", (discardedId) => {
+        if (discardedId !== id) noteTabs.close(id, noteTab?.id);
+      });
+    } else noteTabs.close(id, noteTab?.id);
+  }
+  function startIndependentNote(destination: NoteDestination) {
+    setNotePickerOpen(false);
+    noteEdit.requestExit("switch", () => {
+      const id = `note-${crypto.randomUUID()}`;
+      noteEdit.beginCreation(id, destination);
+      noteTabs.open(id);
+    });
+  }
+  function leaveNoteReader(proceed: () => void) {
+    if (isNotesView) noteEdit.requestExit("leave", proceed);
+    else proceed();
+  }
+  function openNoteSource(source: LearningLocation) {
+    leaveNoteReader(() => selectMaterial(toMaterialLocation(source)));
   }
   function startNote(source: LearningLocation) {
     setNoteEditor({
@@ -681,18 +906,21 @@ function Workspace({ content }: { content: OfficialContent }) {
       source: structuredClone(source),
     });
   }
-  function relatedContent(source: LearningLocation) {
-    return (
-      <RelatedLearning
-        source={source}
-        relations={relations}
-        onConversation={(item) =>
-          openConversation(item, item.status === "active")
-        }
-        onNote={openNote}
-        onCreateNote={startNote}
-      />
-    );
+  const readerLocation =
+    workspaceMaterial ??
+    (view === "reading"
+      ? toMaterialLocation(selection)
+      : (subjectMaterial ?? null));
+
+  function openMaterialConversation(item: Conversation) {
+    // 同类对话留在当前阅读栏；教研会话只在教研室恢复工具。
+    if (
+      item.status === "active" &&
+      tabbedMaterials &&
+      !!item.research === isResearchView
+    )
+      selectConversationTab(item);
+    else openConversation(item, item.status === "active" && !isResearchView);
   }
   // 对话页与阅读页共用明确的页码，不推断旧章节位置。
   const linkedLocation = isResearchView
@@ -716,30 +944,80 @@ function Workspace({ content }: { content: OfficialContent }) {
     linkedLocation.material || linkedLocation.selection
       ? relations.material(linkedLocation.material ?? linkedLocation.selection!)
       : null;
-  const matchingTabs = inReader
-    ? readerTabs
-    : conversationsForSource(
-        data.conversations,
-        isResearchView
-          ? researchSource
-          : (currentConversation?.material ??
-              currentConversation?.selection ??
-              null),
-        isResearchView || !!currentConversation?.research,
-      );
-  const conversationTabs =
-    currentConversation &&
-    !matchingTabs.some((item) => item.id === currentConversation.id)
-      ? [...matchingTabs, currentConversation]
-      : matchingTabs;
-
   function selectConversationTab(conversation: Conversation) {
-    setActiveConversationId(conversation.id);
+    chatTabs.open(chatScope, conversation.id);
     setActiveRobotId(conversation.robotId);
-    if (isResearchView)
+    if (isResearchView && conversation.research)
       updateData((previous) =>
-        restoreResearch(previous, conversation, researchSource),
+        restoreResearch(
+          previous,
+          conversation,
+          researchSource,
+          !pendingTabs[conversation.id],
+        ),
       );
+  }
+
+  function closeConversationTabInWorkspace(id: string) {
+    const result = chatTabs.close(
+      chatScope,
+      id,
+      conversationTabs.map((item) => item.id),
+      currentTab?.id ?? null,
+    );
+    if (isResearchView && result.closedActive) {
+      const replacement = conversationTabs.find(
+        (item) => item.id === result.activeId,
+      );
+      if (replacement?.research)
+        updateData((previous) =>
+          restoreResearch(
+            previous,
+            replacement,
+            researchSource,
+            !pendingTabs[replacement.id],
+          ),
+        );
+      else
+        updateData((previous) =>
+          changeResearch(previous, { conversationId: null }),
+        );
+    }
+  }
+
+  async function dismissConversationTab(id: string) {
+    const pending = pendingTabs[id];
+    if (!pending) {
+      closeConversationTabInWorkspace(id);
+      return true;
+    }
+    if (closing.current.has(id)) return false;
+    if (savingConversationAi.current.has(id))
+      throw new Error("AI 选择正在保存，请稍后关闭对话。");
+    closing.current.add(id);
+    setClosingTabs(new Set(closing.current));
+    try {
+      const activeSend = sending.current;
+      if (activeSend?.id === id) await activeSend.result;
+      else if (hasConversationDraft(pending.draft)) {
+        const candidate =
+          id === currentTab?.id
+            ? currentComposerContext(pending.conversation)
+            : pending.conversation;
+        await saveChanges((previous) =>
+          saveUnsentConversation(previous, candidate, pending.draft),
+        );
+      }
+      closeConversationTabInWorkspace(id);
+      chatTabs.finish(id);
+      return true;
+    } catch (error) {
+      if (isConversationLimitError(error)) return false;
+      throw error;
+    } finally {
+      closing.current.delete(id);
+      setClosingTabs(new Set(closing.current));
+    }
   }
 
   const chatSelection =
@@ -750,31 +1028,31 @@ function Workspace({ content }: { content: OfficialContent }) {
     linkedReading && "materialId" in linkedReading.source
       ? linkedReading.source
       : null;
-  const selectedMaterial = materials.items.find(
-    (item) => item.id === materialLocation?.materialId,
-  );
+  const selectedMaterial = tabbedMaterials
+    ? pdfVersion.material
+    : materials.items.find((item) => item.id === materialLocation?.materialId);
   const contextDocumentKey = materialLocation
     ? readingDocumentKey(materialLocation)
     : "";
-  const customizedContextPages = contextDocumentKey
-    ? readingState.contextPages[contextDocumentKey]
-    : undefined;
+  const savedContextPages = readingState.contextPages[contextDocumentKey];
+  const customizedContextPages =
+    draftReferences.find(({ reference }) =>
+      isPageReferenceFor(reference, materialLocation ?? undefined),
+    )?.reference.pageNumbers ?? savedContextPages;
   const contextPages = materialLocation?.pageNumber
     ? (customizedContextPages ?? [materialLocation.pageNumber])
     : [];
-  const draftConversationId =
-    currentConversation?.id ??
-    (view === "conversations" ? activeConversationId : null);
-  const chatDraftKey =
-    isResearchView && !draftConversationId
-      ? "question-research"
-      : draftConversationId
-        ? `conversation:${draftConversationId}`
-        : chatSelection
-          ? readingKey(chatSelection)
-          : materialLocation
-            ? readingDocumentKey(materialLocation)
-            : "ordinary-chat";
+  const materialList = subjectList || (isResearchView && !researchSource);
+  const noteList = isNotesView && !noteTab;
+  const hasChatWork =
+    !!currentTab || hasConversationDraft(draft) || !!chatTabs.state[chatScope];
+  const supportsChat =
+    inReader ||
+    view === "conversations" ||
+    isNotesView ||
+    isResearchView ||
+    (subjectList && (!!pdfDiscussionDraftKey || !!chatTabs.state.pdf));
+  const showChat = supportsChat && (!(materialList || noteList) || hasChatWork);
   async function manageConversation(
     id: string,
     change: ConversationChange,
@@ -809,7 +1087,7 @@ function Workspace({ content }: { content: OfficialContent }) {
       if (turn.conversationId === id && turn.status === "running")
         await ai.cancel(turn.id);
     await saveChanges((previous) => deleteConversation(previous, id));
-    if (activeConversationId === id) setActiveConversationId(null);
+    chatTabs.drop(id);
   }
   function prepareReload() {
     const currentSaveState = readSaveState();
@@ -838,14 +1116,20 @@ function Workspace({ content }: { content: OfficialContent }) {
       schemaVersion: 1,
       conversationId: currentConversation?.id ?? null,
       drafts: chatDrafts,
-      reading: readingState,
+      reading: { ...readingState, references: {} },
     });
   }
-  const contextLabel = linkedReading
-    ? customizedContextPages?.length
-      ? linkedReading.readingLabelForPages(customizedContextPages)
-      : linkedReading.readingLabel
-    : null;
+  const contextLabel = isNotesView
+    ? note && !draftReferences.length
+      ? `笔记 · ${note.title}`
+      : null
+    : linkedReading
+      ? draftReferences.length
+        ? "引用页码"
+        : customizedContextPages?.length
+          ? linkedReading.readingLabelForPages(customizedContextPages)
+          : linkedReading.readingLabel
+      : null;
   const contextPageSelection =
     materialLocation?.pageNumber &&
     selectedMaterial?.kind === "textbooks" &&
@@ -855,26 +1139,125 @@ function Workspace({ content }: { content: OfficialContent }) {
           pageCount: selectedMaterial.version.pageCount,
           pages: contextPages,
           customized: !!customizedContextPages?.length,
-          onChange: (pages: number[] | null) =>
-            updateContextPages(contextDocumentKey, pages),
+          onChange: (pages: number[] | null) => {
+            if (pages) {
+              const combined = mergePageSelection(
+                customizedContextPages ?? [],
+                pages,
+              );
+              addReference(linkedReading!.contextReference("", combined));
+              if (savedContextPages)
+                updateContextPages(contextDocumentKey, null);
+            } else {
+              editChatDraft({
+                ...draft,
+                references: draftReferences.filter(
+                  ({ reference }) =>
+                    !isPageReferenceFor(reference, materialLocation),
+                ),
+              });
+              if (savedContextPages)
+                updateContextPages(contextDocumentKey, null);
+            }
+          },
         }
       : undefined;
 
-  function selectMaterial(next: MaterialLocation) {
-    const sameReader =
-      view === "materials" &&
-      data!.materialSelection?.materialId === next.materialId &&
-      data!.materialSelection.contentVersion === next.contentVersion;
-    const conversation = conversationForMaterial(
-      data!.conversations,
-      next,
-      activeConversationId,
-    );
-    updateData((previous) => ({ ...previous, materialSelection: { ...next } }));
-    setActiveConversationId(conversation?.id ?? null);
-    if (conversation || !sameReader)
-      setActiveRobotId(conversation?.robotId ?? null);
+  function openPdf(location: MaterialLocation) {
+    setPdfDraftKey((previous) => previous ?? readingDocumentKey(location));
+    setSubjectQuestion(null);
+    documentTabs.open(location);
+    updateData((previous) => ({
+      ...previous,
+      materialSelection: { ...location },
+    }));
     setView("materials");
+  }
+
+  function openResearchMaterial(location: MaterialLocation) {
+    researchTabs.open(location);
+    updateData((previous) =>
+      changeResearch(previous, { source: { ...location } }),
+    );
+  }
+
+  const materialTabs = isResearchView ? researchTabs : documentTabs;
+  const openWorkspaceMaterial = isResearchView ? openResearchMaterial : openPdf;
+
+  function openPdfPicker() {
+    setPickerSubject(
+      workspaceMaterial
+        ? (scopeForMaterial(
+            workspaceMaterial,
+            materials.items,
+            subjectDirectory,
+          )?.courseId ?? null)
+        : (subjectDirectory.active[0]?.id ?? null),
+    );
+    setPickerOpen(true);
+  }
+
+  function chooseMaterial(location: MaterialLocation) {
+    const restored = restoreReadingLocation(readingState, location);
+    if (isResearchView) openResearchMaterial(restored);
+    else selectMaterial(restored);
+    setPickerOpen(false);
+  }
+
+  function closePdf(key: string) {
+    const replacement = materialTabs.close(
+      key,
+      workspaceMaterial ? readingDocumentKey(workspaceMaterial) : null,
+    );
+    if (replacement === undefined) return;
+    const location = replacement
+      ? restoreReadingLocation(readingState, replacement)
+      : null;
+    updateData((previous) =>
+      isResearchView
+        ? changeResearch(previous, { source: location })
+        : { ...previous, materialSelection: location },
+    );
+    if (!isResearchView && !location) setView("library");
+  }
+
+  function changePdfPage(next: MaterialLocation) {
+    updateData((previous) =>
+      previous.materialSelection &&
+      readingDocumentKey(previous.materialSelection) ===
+        readingDocumentKey(next)
+        ? { ...previous, materialSelection: next }
+        : previous,
+    );
+  }
+
+  function selectMaterial(next: MaterialLocation, preferred?: Conversation) {
+    if (next.pageNumber !== undefined) {
+      if (preferred) chatTabs.open("pdf", preferred.id);
+      openPdf(next);
+    } else {
+      openQuestion(next, preferred);
+    }
+  }
+
+  function openQuestion(location: LearningLocation, preferred?: Conversation) {
+    const sameReader =
+      inReader &&
+      subjectQuestion &&
+      questionChatScope(subjectQuestion) === questionChatScope(location);
+    setSubjectQuestion(location);
+    if (preferred) chatTabs.open(questionChatScope(location), preferred.id);
+    if ("materialId" in location) {
+      updateData((previous) => ({
+        ...previous,
+        materialSelection: { ...location },
+      }));
+      setView("materials");
+    } else {
+      updateData((previous) => ({ ...previous, selection: { ...location } }));
+      setView("reading");
+    }
+    if (preferred || !sameReader) setActiveRobotId(preferred?.robotId ?? null);
   }
 
   function openMessageSource(source: MessageSource) {
@@ -894,14 +1277,34 @@ function Workspace({ content }: { content: OfficialContent }) {
       reportFailure("打开笔记的对话来源", "原对话或消息已删除，无法打开来源。");
       return;
     }
-    openConversation(original);
-    setMessageFocus({
-      id: message.id,
-      request: Date.now(),
-      conversationId: original.id,
+    leaveNoteReader(() => {
+      showConversation(original);
+      setMessageFocus({
+        id: message.id,
+        request: Date.now(),
+        conversationId: original.id,
+      });
     });
   }
   function openReference(reference: ReadingReference) {
+    if (reference.note) {
+      const target = noteLibrary.notes.find(
+        (item) => item.id === reference.note!.noteId,
+      );
+      if (target)
+        openNote(
+          target.id,
+          currentConversation?.status === "active"
+            ? currentConversation.id
+            : undefined,
+        );
+      else
+        reportFailure(
+          "打开引用笔记",
+          "这篇笔记已删除，历史消息仍保留引用的内容。",
+        );
+      return;
+    }
     if (reference.message) {
       openMessageSource(reference.message);
       return;
@@ -911,23 +1314,22 @@ function Workspace({ content }: { content: OfficialContent }) {
       reportFailure("打开引用资料", UNSUPPORTED_READING_REFERENCE);
       return;
     }
-    if (isResearchView) {
-      updateData((previous) => changeResearch(previous, { source: location }));
-      return;
-    }
-    if (reference.material) {
-      updateData((previous) => ({
-        ...previous,
-        materialSelection: { ...reference.material! },
-      }));
-      setView("materials");
-    } else if (reference.selection) {
-      updateData((previous) => ({
-        ...previous,
-        materialSelection: toMaterialLocation(reference.selection!),
-      }));
-      setView("materials");
-    }
+    leaveNoteReader(() => {
+      if (isResearchView) {
+        openResearchMaterial(toMaterialLocation(location));
+        return;
+      }
+      const material =
+        reference.material ??
+        (reference.selection && toMaterialLocation(reference.selection));
+      if (material && material.pageNumber !== undefined) {
+        if (!pdfWorkspace && currentConversation)
+          chatTabs.open("pdf", currentConversation.id);
+        openPdf(material);
+        return;
+      }
+      selectMaterial(toMaterialLocation(location), currentConversation);
+    });
   }
 
   function selectContent(next: ReadingSelection) {
@@ -969,6 +1371,7 @@ function Workspace({ content }: { content: OfficialContent }) {
   }
 
   function returnToList() {
+    setSubjectQuestion(null);
     const scope =
       view === "materials" && data!.materialSelection
         ? scopeForMaterial(
@@ -985,25 +1388,24 @@ function Workspace({ content }: { content: OfficialContent }) {
     setView("library");
   }
 
-  const sidebarScope =
-    view === "library"
-      ? libraryScope
-      : view === "reading"
-        ? officialLibrary.scopeForSelection(selection)
-        : view === "materials" && data.materialSelection
-          ? scopeForMaterial(
-              data.materialSelection,
-              materials.items,
-              subjectDirectory,
-            )
-          : null;
-
   function openConversation(
     conversation: Conversation,
     returnToReading = false,
   ) {
+    if (returnToReading && conversation.noteId) {
+      showConversation(conversation, true);
+      return;
+    }
+    leaveNoteReader(() => showConversation(conversation, returnToReading));
+  }
+
+  function showConversation(
+    conversation: Conversation,
+    returnToReading = false,
+  ) {
     // 用原编号重新读取当前记录，页面切换不复制或重建原会话。
-    const saved = data!.conversations.find(
+    const latest = readData() ?? data!;
+    const saved = latest.conversations.find(
       (item) => item.id === conversation.id,
     );
     if (
@@ -1020,101 +1422,182 @@ function Workspace({ content }: { content: OfficialContent }) {
       return;
     }
     conversation = saved;
+    if (returnToReading && conversation.noteId) {
+      if (
+        !latest.noteLibrary?.notes.some(
+          (item) => item.id === conversation.noteId,
+        )
+      ) {
+        reportFailure("返回笔记", "原笔记已删除，仍可查看对话记录。");
+        return;
+      }
+      openNote(conversation.noteId, conversation.id);
+      return;
+    }
     if (returnToReading && conversation.research) {
       const location = readingLocationForConversation(
         readingState,
         conversation,
       );
+      const source = location.material ?? location.selection ?? null;
+      if (source) researchTabs.open(toMaterialLocation(source));
       updateData((previous) =>
-        restoreResearch(
-          previous,
-          conversation,
-          location.material ?? location.selection ?? null,
-        ),
+        previous.questionResearch?.conversationId === conversation.id
+          ? changeResearch(previous, { source })
+          : restoreResearch(previous, conversation, source),
       );
-      setActiveConversationId(conversation.id);
+      chatTabs.open("research", conversation.id);
       setActiveRobotId(conversation.robotId);
       setView("teaching");
       return;
     }
-    const target = returnToReading
-      ? readingLocationForConversation(readingState, conversation)
-      : conversation;
-    const nextSelection = target.selection;
-    const nextMaterial = target.material;
-    if (nextSelection || nextMaterial)
-      updateData((previous) => ({
-        ...previous,
-        ...(nextSelection ? { selection: { ...nextSelection } } : {}),
-        ...(nextMaterial ? { materialSelection: { ...nextMaterial } } : {}),
-      }));
-    setActiveConversationId(conversation.id);
+    if (returnToReading) {
+      const location = readingLocationForConversation(
+        readingState,
+        conversation,
+      );
+      const source = location.material ?? location.selection;
+      if (source) {
+        const target = toMaterialLocation(source);
+        if (target.pageNumber === undefined) openQuestion(source, conversation);
+        else selectMaterial(target, conversation);
+        return;
+      }
+    }
+    chatTabs.open("conversations", conversation.id);
     setActiveRobotId(conversation.robotId);
-    setView(
-      returnToReading && conversation.material
-        ? "materials"
-        : returnToReading && conversation.selection
-          ? "reading"
-          : "conversations",
-    );
+    setView("conversations");
   }
 
-  async function newConversation(
+  function currentComposerContext(conversation: Conversation): Conversation {
+    return {
+      ...conversation,
+      ...(materialLocation
+        ? { material: { ...materialLocation }, selection: null }
+        : {}),
+      ...(chatSelection
+        ? { selection: { ...chatSelection }, material: undefined }
+        : {}),
+      ...(isNotesView && note ? { noteId: note.id } : {}),
+      ...(isResearchView
+        ? { research: structuredClone(research.context) }
+        : {}),
+    };
+  }
+
+  function newConversation(
     robot?: Robot,
     origin: "list" | "chat" | "teacher-switch" = "list",
   ) {
     const keepContext = origin !== "list";
-    const saved = await saveChanges((previous) => {
-      const id = robot?.id ?? previous.defaultRobotId;
-      const teacher = previous.robots.find((item) => item.id === id);
-      if (!teacher) throw new Error("请先选择可用的机器人。");
-      const conversation = createConversation(
-        previous,
-        keepContext ? chatSelection : null,
-        teacher.id,
-        ai.settings,
-        origin === "teacher-switch" ? "teacher-switch" : "new",
-        origin === "teacher-switch" ? (currentConversation?.id ?? null) : null,
-        keepContext ? materialLocation : null,
+    const latest = readData() ?? data!;
+    const id = robot?.id ?? latest.defaultRobotId;
+    const selected = latest.robots.find((item) => item.id === id);
+    if (!selected) throw new Error("请先选择可用的机器人。");
+    const candidate = createConversation(
+      {
+        ...latest,
+        conversations: [
+          ...latest.conversations,
+          ...Object.values(pendingTabs).map((tab) => tab.conversation),
+        ],
+      },
+      null,
+      selected.id,
+      ai.settings,
+      origin === "teacher-switch" ? "teacher-switch" : "new",
+      origin === "teacher-switch" ? (currentConversation?.id ?? null) : null,
+    );
+    if (keepContext && currentConversation?.research)
+      candidate.research = structuredClone(currentConversation.research);
+    chatTabs.begin(
+      keepContext ? chatScope : "conversations",
+      keepContext ? currentComposerContext(candidate) : candidate,
+    );
+    if (keepContext && isResearchView && research.conversationId)
+      updateData((previous) =>
+        changeResearch(previous, { conversationId: null }),
       );
-      const toolContext = isResearchView
-        ? research.context
-        : currentConversation?.research;
-      if (keepContext && toolContext)
-        conversation.research = structuredClone(toolContext);
-      const next = {
-        ...previous,
-        conversations: [conversation, ...previous.conversations],
-      };
-      return keepContext && isResearchView
-        ? changeResearch(next, { conversationId: conversation.id })
-        : next;
-    });
-    const conversation = saved.conversations[0];
-    setActiveConversationId(conversation.id);
-    setActiveRobotId(conversation.robotId);
+    setActiveRobotId(selected.id);
     if (!keepContext) setView("conversations");
+    return candidate.id;
   }
 
-  function requestNewConversation(origin: "list" | "chat") {
-    return newConversation(
-      origin === "chat" ? currentRobot : undefined,
-      origin,
-    ).catch((error) => {
+  async function requestNewConversation(origin: "list" | "chat") {
+    try {
+      newConversation(origin === "chat" ? currentRobot : undefined, origin);
+    } catch (error) {
       if (!isConversationLimitError(error)) reportFailure("新建对话", error);
-    });
+    }
   }
 
-  function changeRobot(id: string) {
-    if (id === currentRobot?.id) return;
-    const robot = data!.robots.find((item) => item.id === id);
-    if (!robot) return;
-    if (currentConversation) {
-      setPendingSwitch({
-        kind: "teacher",
-        confirm: () => newConversation(robot, "teacher-switch"),
+  function selectChatRobot(robot: Robot) {
+    if (robot.id === currentRobot?.id) return pickerTabId;
+    if (currentConversation) return newConversation(robot, "teacher-switch");
+    if (currentPending) {
+      if (savingConversationAi.current.has(currentPending.conversation.id))
+        throw new Error("AI 选择正在保存，请稍后选择机器人。");
+      chatTabs.edit(currentPending.conversation.id, {
+        conversation: {
+          ...currentPending.conversation,
+          robotId: robot.id,
+          robotIdentity: { id: robot.id, name: robot.name, icon: robot.icon },
+          aiConfig: initialConversationAi(robot, ai.settings),
+        },
       });
-    } else setActiveRobotId(id);
+    } else setActiveRobotId(robot.id);
+    return pickerTabId;
+  }
+
+  function changeRobotPickerOpen(open: boolean) {
+    if (open) {
+      void refreshAiSettings();
+      setRobotAiPicker({
+        view,
+        scope: chatScope,
+        tabId: pickerTabId,
+        target: null,
+      });
+    } else {
+      setRobotAiPicker((previous) =>
+        previous === visibleRobotPicker ? null : previous,
+      );
+    }
+  }
+
+  function changeRobotPickerTarget(target: RobotAiTarget | null) {
+    if (!target) {
+      setRobotAiPicker((previous) =>
+        previous && previous === visibleRobotPicker
+          ? { ...previous, target: null }
+          : previous,
+      );
+      return;
+    }
+    const robot = (readData() ?? data!).robots.find(
+      ({ id }) => id === target.robotId,
+    );
+    if (!robot) return;
+    try {
+      const tabId =
+        target.action === "use" ? selectChatRobot(robot) : pickerTabId;
+      setRobotAiPicker({ view, scope: chatScope, tabId, target });
+    } catch (error) {
+      reportFailure("选择机器人", error);
+    }
+  }
+
+  function sendQuestion(text: string) {
+    const id = currentTab?.id;
+    if (id && closing.current.has(id))
+      return Promise.reject(new Error("对话正在保存，请稍后重试。"));
+    const result = saveQuestion(text);
+    if (!id || sending.current) return result;
+    const operation = { id, result };
+    sending.current = operation;
+    return result.finally(() => {
+      if (sending.current === operation) sending.current = null;
+    });
   }
 
   async function saveQuestion(
@@ -1128,6 +1611,8 @@ function Workspace({ content }: { content: OfficialContent }) {
     if (isResearchView && !researchSource && !retryMessageId)
       throw new Error("请先选择资料。");
     if (submitting.current) throw new Error("消息正在保存，请稍后重试。");
+    if (currentTab && savingConversationAi.current.has(currentTab.id))
+      throw new Error("AI 选择正在保存，请稍后提问。");
     if (currentConversation?.status === "archived")
       throw new Error("对话已归档，请先移回进行中。");
     if (currentConversation?.turns.some((turn) => turn.status === "running"))
@@ -1140,20 +1625,16 @@ function Workspace({ content }: { content: OfficialContent }) {
     try {
       const selected =
         currentConversation ??
-        createConversation(
-          data!,
-          chatSelection,
-          currentRobot.id,
-          ai.settings,
-          "new",
-          null,
-          materialLocation,
+        currentComposerContext(
+          currentPending?.conversation ??
+            createConversation(data!, null, currentRobot.id, ai.settings),
         );
       const messageId = retryMessageId ?? crypto.randomUUID(),
         createdAt = Date.now();
       const references = retryMessageId
         ? []
         : draftReferences.map((item) => item.reference);
+      const sentIds = new Set(draftReferences.map((item) => item.id));
       const original = retryMessageId
         ? currentConversation?.messages.find(
             (message) => message.id === retryMessageId,
@@ -1161,13 +1642,15 @@ function Workspace({ content }: { content: OfficialContent }) {
         : undefined;
       let readingContext = retryMessageId
         ? original?.readingContext
-        : linkedReading?.contextReference(
-            "",
-            customizedContextPages?.length ? customizedContextPages : undefined,
-          );
+        : references.length
+          ? undefined
+          : isNotesView && note
+            ? noteReference(note)
+            : linkedReading?.contextReference("", customizedContextPages);
       let contextError = "";
       if (
         readingContext &&
+        !readingContext.note &&
         !readingContext.pageNumbers?.length &&
         (!retryMessageId || !readingContext.content.trim())
       ) {
@@ -1208,6 +1691,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             references,
             createdAt,
             draftKey: chatDraftKey,
+            draftReferenceIds: sentIds,
             retry: !!retryMessageId,
             create: !currentConversation,
             readingContext,
@@ -1222,29 +1706,28 @@ function Workspace({ content }: { content: OfficialContent }) {
           : recorded;
       });
       if (!retryMessageId)
-        setChatDrafts((previous) => {
-          if (previous[chatDraftKey]?.trim() !== text.trim()) return previous;
-          const next = { ...previous };
-          delete next[chatDraftKey];
-          return next;
+        setChatDraftEdits((previous) => {
+          if (previous[chatDraftKey] === undefined) return previous;
+          return {
+            ...previous,
+            [chatDraftKey]: consumeConversationDraft(
+              conversationDraft(previous[chatDraftKey]),
+              text,
+              sentIds,
+            ),
+          };
         });
-      const sentIds = new Set(draftReferences.map((item) => item.id));
-      if (!retryMessageId && sentIds.size)
-        updateReferences(referenceDraftKey, (previous) =>
-          previous.filter((item) => !sentIds.has(item.id)),
-        );
       const conversation = saved.conversations.find(
         (item) => item.id === selected.id,
       )!;
+      if (currentPending) chatTabs.finish(conversation.id);
+      else if (!currentConversation)
+        chatTabs.open(chatScope, conversation.id, chatTabSet);
       const teacher = saved.robots.find((item) => item.id === currentRobot.id)!;
       const resolved = resolveConversationAi(
         conversation,
         teacher,
         ai.settings,
-      );
-      // 保存期间若用户已选中另一会话，后台提问不能覆盖其当前选择。
-      setActiveConversationId((current) =>
-        current === activeConversationId ? conversation.id : current,
       );
       const attempt = conversation.turns.find((item) => item.id === turnId)!;
       const question = conversation.messages.find(
@@ -1345,54 +1828,87 @@ function Workspace({ content }: { content: OfficialContent }) {
     return saveQuestion("", messageId);
   }
 
-  async function saveRobotAi(config: RobotAiConfig) {
-    if (!currentRobot) return;
-    const before = resolveConversationAi(
-        currentConversation,
-        currentRobot,
-        ai.settings,
-      ),
-      after = resolveDefaults(config, ai.settings);
+  async function saveRobotAi(target: RobotAiTarget, config: RobotAiConfig) {
+    const robot = data!.robots.find(({ id }) => id === target.robotId);
+    if (!robot) throw new Error("这个机器人已删除，请重新选择。");
+    const useInChat = target.action === "use" && currentRobot?.id === robot.id;
+    const savedConversation = useInChat ? currentConversation : undefined;
+    const pendingId = useInChat ? currentPending?.conversation.id : undefined;
+    const conversationId = savedConversation?.id ?? pendingId;
+    const after = resolveDefaults(config, ai.settings);
     if (after.error) throw new Error(after.error);
     const commit = async () => {
-      const saved = await saveChanges((previous) => {
-        const original = previous.conversations.find(
-          (item) => item.id === currentConversation?.id,
-        );
-        if (original && original.revision !== currentConversation?.revision)
-          throw new Error("当前对话已更新，请重新打开 AI 选择。");
-        const next = applyRobotAi(
-          previous,
-          currentRobot.id,
-          config,
-          ai.settings,
-          currentRobot.revision,
-          currentConversation?.id,
-        );
-        return next;
-      });
-      setRobotDrafts((previous) => {
-        const next = { ...previous },
-          draft = next[currentRobot.id],
-          robot = saved.robots.find((item) => item.id === currentRobot.id)!;
-        if (draft) {
+      if (conversationId) {
+        if (
+          submitting.current ||
+          closing.current.has(conversationId) ||
+          savingConversationAi.current.has(conversationId)
+        )
+          throw new Error("对话正在保存，请稍后重试。");
+        savingConversationAi.current.add(conversationId);
+      }
+      try {
+        const saved = await saveChanges((previous) => {
+          if (savedConversation) {
+            const original = previous.conversations.find(
+              ({ id }) => id === savedConversation.id,
+            );
+            if (
+              original?.status !== "active" ||
+              original.revision !== savedConversation.revision
+            )
+              throw new Error("当前对话已更新，请重新打开 AI 选择。");
+            if (original.turns.some((turn) => turn.status === "running"))
+              throw new Error("请等这条对话生成结束，再更改 AI 选择。");
+          }
+          return applyRobotAi(
+            previous,
+            robot.id,
+            config,
+            ai.settings,
+            robot.revision,
+            savedConversation?.id,
+          );
+        });
+        const updatedRobot = saved.robots.find(({ id }) => id === robot.id)!;
+        if (pendingId) {
+          chatTabs.edit(pendingId, ({ conversation }) =>
+            conversation.robotId === robot.id
+              ? {
+                  conversation: {
+                    ...conversation,
+                    aiConfig: initialConversationAi(updatedRobot, ai.settings),
+                  },
+                }
+              : null,
+          );
+        }
+        setRobotDrafts((previous) => {
+          const draft = previous[robot.id];
+          if (!draft) return previous;
+          const next = { ...previous };
           const updated = {
             ...draft,
-            aiDefaults: structuredClone(config),
-            revision: robot.revision,
+            aiDefaults: structuredClone(updatedRobot.aiDefaults),
+            revision: updatedRobot.revision,
           };
-          if (isRobotModified(robot, updated)) next[currentRobot.id] = updated;
-          else delete next[currentRobot.id];
-        }
-        return next;
-      });
-      showSaved();
+          if (isRobotModified(updatedRobot, updated)) next[robot.id] = updated;
+          else delete next[robot.id];
+          return next;
+        });
+        showSaved();
+      } finally {
+        if (conversationId) savingConversationAi.current.delete(conversationId);
+      }
     };
-    if (currentConversation && before.connectionId !== after.connectionId) {
-      const kind = serviceSwitchKind(currentConversation, after.connectionId);
-      if (kind) setPendingSwitch({ kind, confirm: commit });
-      else await commit();
-    } else await commit();
+    const kind =
+      savedConversation &&
+      resolveConversationAi(savedConversation, robot, ai.settings)
+        .connectionId !== after.connectionId
+        ? serviceSwitchKind(savedConversation, after.connectionId)
+        : null;
+    if (kind) setPendingSwitch({ kind, confirm: commit });
+    else await commit();
   }
 
   async function changeRobots(robots: Robot[], defaultId: string | null) {
@@ -1411,7 +1927,7 @@ function Workspace({ content }: { content: OfficialContent }) {
   const studyAllowed = isResearchView
     ? !!linkedReading?.available ||
       !!currentConversation?.messages.length ||
-      !!chatDrafts[chatDraftKey]?.trim()
+      !!draft.text.trim()
     : studyActivities({
         view,
         readingKind: selection.kind,
@@ -1434,12 +1950,183 @@ function Workspace({ content }: { content: OfficialContent }) {
           selectedMaterial.version.status === "ready" &&
           selectedMaterial.availability?.readerAvailable !== false,
         conversationAvailable: !!currentConversation?.messages.length,
-        questionDraft:
-          !!chatDrafts[chatDraftKey]?.trim() || draftReferences.length > 0,
+        questionDraft: hasConversationDraft(draft),
         noteAvailable: !!note,
-        noteEditing: !!noteEditor || !!selectionNote,
+        noteEditing: !!noteEditor || !!selectionNote || !!noteDraft,
         generating: !!generationId,
       }).length > 0;
+
+  const researchToolsAction = isResearchView && (
+    <ResearchToolPicker
+      selectedToolId={research.selectedToolId}
+      tools={teachingTools}
+      onOfficial={() => setView("content")}
+    />
+  );
+  function materialChoices(inDialog: boolean) {
+    const scope: LibraryScope = inDialog
+      ? { courseId: pickerSubject, kind: "textbooks" }
+      : isResearchView
+        ? { courseId: researchSubject, kind: "textbooks" }
+        : libraryScope;
+    const courseId =
+      scope.courseId === null ||
+      subjectDirectory.active.some((subject) => subject.id === scope.courseId)
+        ? scope.courseId
+        : (subjectDirectory.active[0]?.id ?? null);
+    const changeSubject = inDialog
+      ? setPickerSubject
+      : isResearchView
+        ? setResearchSubject
+        : (id: string | null) =>
+            setLibraryScope((current) => ({ ...current, courseId: id }));
+    return (
+      <SubjectContentList
+        scope={{ ...scope, courseId }}
+        directory={subjectDirectory}
+        onCreateSubject={createSubject}
+        onUploaded={(id) => {
+          if (inDialog || isResearchView) changeSubject(id);
+          else setLibraryScope({ courseId: id, kind: "textbooks" });
+        }}
+        onUploadedMaterials={
+          inDialog || isResearchView
+            ? (uploaded) => {
+                const locations = uploaded.map((item) => ({
+                  materialId: item.id,
+                  contentVersion: item.currentVersion,
+                  pageNumber: 1,
+                }));
+                const last = locations.at(-1);
+                if (!last) return;
+                locations.slice(0, -1).forEach(materialTabs.open);
+                chooseMaterial(last);
+              }
+            : undefined
+        }
+        library={materials}
+        materialSelection={
+          isResearchView
+            ? (workspaceMaterial ?? null)
+            : (data!.materialSelection ?? null)
+        }
+        subjectPicker={{
+          onChange: changeSubject,
+          onKindChange:
+            inDialog || isResearchView
+              ? undefined
+              : (kind) => setLibraryScope((current) => ({ ...current, kind })),
+          onSubjectAction: setSubjectAction,
+        }}
+        onOpenMaterial={chooseMaterial}
+      />
+    );
+  }
+  const noteChoices = (
+    <NotebookList
+      library={noteLibrary}
+      relations={relations}
+      directory={subjectDirectory}
+      activeNoteId={note?.id ?? null}
+      selectedNotebookId={selectedNotebookId}
+      onNotebookChange={setSelectedNotebookId}
+      onSelect={openNote}
+      onCreateNotebook={async (title) => {
+        const id = `notebook-${crypto.randomUUID()}`;
+        await saveChanges((previous) => addNotebook(previous, id, title));
+        return id;
+      }}
+      onCreateNote={startIndependentNote}
+      onMessage={(source) => {
+        setNotePickerOpen(false);
+        openMessageSource(source);
+      }}
+      onLocation={(source) => {
+        setNotePickerOpen(false);
+        openNoteSource(source);
+      }}
+      onAction={async (action) => {
+        await saveChanges((previous) =>
+          applyNoteAction(
+            previous,
+            createSubjectDirectory(sourceCourses, previous.subjects),
+            action,
+          ),
+        );
+      }}
+    />
+  );
+
+  const upgradeFailure = isRecordUpgradeFailure(recordLoadError)
+    ? recordLoadError
+    : null;
+  const backupDialog = backupOpen && (
+    <BackupDialog
+      needsAttention={needsAttention && !upgradeFailure}
+      onClose={() => setBackupOpen(false)}
+      onRefresh={() => dataRefresh.refresh(undefined, false, true)}
+    >
+      <RefreshControls
+        loadFailure={recordLoadError}
+        refreshing={refresh.refreshing}
+        readError={content.loadError}
+        onReload={reload}
+        conflict={conflict}
+        needsAttention={needsAttention}
+        onRefresh={() => dataRefresh.refresh(undefined, false, true)}
+        onRetry={retrySave}
+        data={data}
+        conflicts={conflicts}
+        onResolve={(index, choice) => {
+          const item = conflicts[index];
+          resolveConflict(index, choice);
+          const key = item?.path[1];
+          if (choice === "remote" && item?.path[0] === "drafts" && key) {
+            setChatDraftEdits((previous) => {
+              const next = { ...previous };
+              delete next[key];
+              return next;
+            });
+          }
+        }}
+      />
+    </BackupDialog>
+  );
+
+  if (loadState === "loading" || storageStatus.upgrading || upgradeFailure) {
+    return (
+      <main className={styles.startup}>
+        <div>
+          {upgradeFailure &&
+          !storageStatus.upgrading &&
+          loadState !== "loading" ? (
+            <>
+              <h1>无法打开本地数据</h1>
+              <p role="alert">{upgradeFailure.message}</p>
+              <div className={styles.startupActions}>
+                <button
+                  type="button"
+                  onClick={() => void retrySave().catch(() => undefined)}
+                >
+                  重试
+                </button>
+                <button type="button" onClick={() => setBackupOpen(true)}>
+                  备份与恢复
+                </button>
+              </div>
+            </>
+          ) : (
+            <p role="status">
+              {storageStatus.upgrading
+                ? "正在更新本地数据…"
+                : "正在读取本地数据…"}
+            </p>
+          )}
+        </div>
+        {backupDialog}
+      </main>
+    );
+  }
 
   return (
     <SelectionActionsProvider
@@ -1468,46 +2155,11 @@ function Workspace({ content }: { content: OfficialContent }) {
           pending={pendingSwitch}
           onClose={() => setPendingSwitch(null)}
         />
-        {backupOpen && (
-          <BackupDialog
-            needsAttention={needsAttention}
-            onClose={() => setBackupOpen(false)}
-            onRefresh={() => dataRefresh.refresh(undefined, false, true)}
-          >
-            <RefreshControls
-              loadFailure={recordLoadError}
-              refreshing={refresh.refreshing}
-              readError={content.loadError}
-              onReload={reload}
-              conflict={conflict}
-              needsAttention={needsAttention}
-              onRefresh={() => dataRefresh.refresh(undefined, false, true)}
-              onRetry={retrySave}
-              data={data}
-              conflicts={conflicts}
-              onResolve={(index, choice) => {
-                const item = conflicts[index];
-                resolveConflict(index, choice);
-                if (choice === "remote" && item?.path[0] === "drafts") {
-                  setChatDrafts((previous) => {
-                    const next = { ...previous };
-                    const key = item.path[1];
-                    if (key) {
-                      if (typeof item.remote === "string")
-                        next[key] = item.remote;
-                      else delete next[key];
-                    }
-                    return next;
-                  });
-                }
-              }}
-            />
-          </BackupDialog>
-        )}
+        {backupDialog}
         <SidebarLayout className={styles.shell}>
           <StudyProvider
             allowed={studyAllowed}
-            sceneKey={`${view}:${documentKey}:${currentConversation?.id ?? ""}:${note?.id ?? ""}:${noteEditor?.id ?? ""}:${selectionNote?.id ?? ""}`}
+            sceneKey={`${view}:${documentKey}:${currentConversation?.id ?? ""}:${noteTab?.id ?? ""}:${noteEditor?.id ?? ""}:${selectionNote?.id ?? ""}`}
             aiEvent={aiStudyEvent(ai.turns, Date.now())}
           >
             <Sidebar
@@ -1517,34 +2169,29 @@ function Workspace({ content }: { content: OfficialContent }) {
               view={view}
               settings={data.settings}
               onNavigate={(next) => {
-                if (next === "library") {
-                  const requested = sidebarScope ?? libraryScope;
-                  const courseId =
-                    requested.courseId === null ||
-                    subjectDirectory.active.some(
-                      (subject) => subject.id === requested.courseId,
-                    )
-                      ? requested.courseId
-                      : (subjectDirectory.active[0]?.id ?? null);
-                  setLibraryScope({ ...requested, courseId });
-                  setView("library");
-                  return;
-                }
-                if (next === "conversations") {
-                  const conversation =
-                    currentConversation ??
-                    data.conversations.find(
-                      (item) =>
-                        item.id === activeConversationId &&
-                        item.status !== "deleted",
-                    ) ??
-                    latestConversation(data.conversations);
-                  if (conversation) {
-                    openConversation(conversation);
+                const navigate = () => {
+                  if (next === "library") {
+                    if (inReader) return;
+                    if (subjectQuestion) {
+                      openQuestion(subjectQuestion);
+                      return;
+                    }
+                    if (documentTabs.active) {
+                      openPdf(
+                        restoreReadingLocation(
+                          readingState,
+                          documentTabs.active,
+                        ),
+                      );
+                      return;
+                    }
+                    setView("library");
                     return;
                   }
-                }
-                setView(next);
+                  setView(next);
+                };
+                if (next === "notes") navigate();
+                else leaveNoteReader(navigate);
               }}
               onSaveProfile={(changes) =>
                 saveChanges((previous) => ({
@@ -1579,7 +2226,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                   conversations={data.conversations}
                   turns={ai.turns}
                   connectionErrors={ai.connectionErrors}
-                  activeId={currentConversation?.id ?? activeConversationId}
+                  activeId={currentConversationId}
                   onOpen={(conversation) =>
                     openConversation(
                       conversation,
@@ -1600,16 +2247,16 @@ function Workspace({ content }: { content: OfficialContent }) {
             }
           >
             <ResizableColumns
-              key={resizable ? "split" : "static"}
-              className={styles.columns}
+              key={showChat ? "split" : "static"}
+              className={showChat ? styles.columns : styles.singleColumn}
               hidden={view === "robots" || view === "content"}
-              enabled={resizable}
+              enabled={showChat}
               separatorLabel={
-                view === "notes" ? "调整笔记列表与正文宽度" : undefined
+                view === "notes" ? "调整笔记与对话宽度" : undefined
               }
               ratio={
                 data.settings.readingPaneRatio ??
-                (view === "notes" || view === "conversations" ? 0.5 : 0.618)
+                (view === "conversations" ? 0.5 : 0.618)
               }
               onRatioChange={(readingPaneRatio) =>
                 updateData((previous) => {
@@ -1621,81 +2268,78 @@ function Workspace({ content }: { content: OfficialContent }) {
                 })
               }
             >
-              {isResearchView && (
-                <QuestionResearchPanel
-                  workspace={research}
-                  directory={subjectDirectory}
-                  sourceTitle={linkedReading?.title ?? ""}
-                  subjectId={linkedReading?.subjectId ?? null}
-                  onChange={(patch) =>
-                    updateData((previous) => changeResearch(previous, patch))
-                  }
-                  tools={teachingTools}
-                  onOfficial={() => setView("content")}
-                  renderSourceList={(courseId, open, uploaded) => (
-                    <SubjectContentList
-                      scope={{ courseId, kind: "textbooks" }}
-                      directory={subjectDirectory}
-                      onCreateSubject={createSubject}
-                      onUploaded={uploaded}
-                      library={materials}
-                      materialSelection={null}
-                      subjectPicker={{
-                        onChange: uploaded,
-                        onSubjectAction: setSubjectAction,
-                      }}
-                      onOpenMaterial={(location) =>
-                        open(restoreReadingLocation(readingState, location))
-                      }
-                    />
-                  )}
-                  renderReader={(header) =>
-                    researchSource ? (
-                      <Suspense
-                        fallback={<p role="status">正在打开资料阅读器…</p>}
-                      >
-                        <MaterialReader
-                          onPositionChange={setReadingPosition}
-                          header={header}
-                          library={materials}
-                          location={
-                            "materialId" in researchSource
-                              ? researchSource
-                              : toMaterialLocation(researchSource)
-                          }
-                          onChange={(source) =>
-                            updateData((previous) =>
-                              changeResearch(previous, { source }),
-                            )
-                          }
-                          onBack={() => {}}
-                          position={readingPosition}
-                          onPageScroll={savePdfScroll}
-                          continuous={
-                            readingState.documents[documentKey]?.continuous ??
-                            true
-                          }
-                          onContinuousChange={setReadingContinuous}
-                          zoom={readingState.documents[documentKey]?.zoom ?? 1}
-                          onZoomChange={setReadingZoom}
-                        />
-                      </Suspense>
-                    ) : null
-                  }
-                />
-              )}
-              {(view === "materials" || view === "reading") && (
+              {(inReader || (isResearchView && researchSource)) && (
                 <Suspense fallback={<p role="status">正在打开资料阅读器…</p>}>
                   <MaterialReader
                     library={materials}
-                    onPositionChange={setReadingPosition}
-                    location={
-                      view === "reading"
-                        ? toMaterialLocation(selection)
-                        : (data.materialSelection ?? null)
+                    tabbed={tabbedMaterials}
+                    resolvedVersion={tabbedMaterials ? pdfVersion : undefined}
+                    renderHeader={
+                      tabbedMaterials
+                        ? (readingActions) => (
+                            <ContentTabs
+                              tabs={materialTabs.items.map((location) => ({
+                                key: readingDocumentKey(location),
+                                title: relations.material(location).title,
+                              }))}
+                              activeKey={
+                                workspaceMaterial
+                                  ? readingDocumentKey(workspaceMaterial)
+                                  : null
+                              }
+                              onSelect={(key) => {
+                                const location = materialTabs.items.find(
+                                  (item) => readingDocumentKey(item) === key,
+                                );
+                                if (
+                                  location &&
+                                  (!workspaceMaterial ||
+                                    key !==
+                                      readingDocumentKey(workspaceMaterial))
+                                )
+                                  openWorkspaceMaterial(
+                                    restoreReadingLocation(
+                                      readingState,
+                                      location,
+                                    ),
+                                  );
+                              }}
+                              onClose={closePdf}
+                              onOpen={openPdfPicker}
+                              actions={
+                                isResearchView ? (
+                                  <>
+                                    {researchToolsAction}
+                                    {readingActions}
+                                  </>
+                                ) : (
+                                  readingActions
+                                )
+                              }
+                            />
+                          )
+                        : undefined
                     }
-                    onChange={selectMaterial}
-                    onBack={returnToList}
+                    onPositionChange={setReadingPosition}
+                    location={readerLocation}
+                    onChange={
+                      isResearchView
+                        ? (source) =>
+                            updateData((previous) => {
+                              const current =
+                                researchWorkspace(previous).source;
+                              return current &&
+                                readingDocumentKey(
+                                  toMaterialLocation(current),
+                                ) === readingDocumentKey(source)
+                                ? changeResearch(previous, { source })
+                                : previous;
+                            })
+                        : pdfWorkspace
+                          ? changePdfPage
+                          : selectMaterial
+                    }
+                    onBack={tabbedMaterials ? openPdfPicker : returnToList}
                     position={readingPosition}
                     onPageScroll={savePdfScroll}
                     continuous={
@@ -1704,54 +2348,37 @@ function Workspace({ content }: { content: OfficialContent }) {
                     onContinuousChange={setReadingContinuous}
                     zoom={readingState.documents[documentKey]?.zoom ?? 1}
                     onZoomChange={setReadingZoom}
-                    relatedContent={
-                      data.materialSelection
-                        ? relatedContent(data.materialSelection)
-                        : undefined
+                    referenceLinks={
+                      readerLocation && (
+                        <RelatedLearning
+                          key={readingDocumentKey(readerLocation)}
+                          relations={relations}
+                          target={{
+                            kind: "material",
+                            source: readerLocation,
+                            onNote: (item) => openNote(item.id),
+                            onCreateNote: startNote,
+                          }}
+                          onConversation={openMaterialConversation}
+                        />
+                      )
                     }
                   />
                 </Suspense>
               )}
-              {view === "library" && (
-                <SubjectContentList
-                  pickerTitle="资料选择"
-                  scope={libraryScope}
-                  directory={subjectDirectory}
-                  onCreateSubject={createSubject}
-                  onUploaded={(courseId) =>
-                    setLibraryScope({ courseId, kind: "textbooks" })
-                  }
-                  library={materials}
-                  materialSelection={data.materialSelection ?? null}
-                  subjectPicker={{
-                    onChange: (courseId) =>
-                      setLibraryScope((current) => ({
-                        ...current,
-                        courseId,
-                      })),
-                    onKindChange: (kind) =>
-                      setLibraryScope((current) => ({ ...current, kind })),
-                    onSubjectAction: setSubjectAction,
-                  }}
-                  onOpenMaterial={(location) =>
-                    selectMaterial(
-                      restoreReadingLocation(readingState, location),
-                    )
-                  }
-                />
-              )}
-              {view === "library" && (
-                <section
-                  className={styles.libraryWelcome}
-                  aria-label="学习讨论提示"
+              {materialList && (
+                <ContentPickerPage
+                  title="资料选择"
+                  icon={BookOpen}
+                  actions={researchToolsAction}
                 >
-                  <NotebookPen aria-hidden="true" />
-                  <h2>
-                    {libraryScope.kind === "textbooks"
-                      ? "打开学习资料，开始讨论"
-                      : "选择题目，开始讨论"}
-                  </h2>
-                </section>
+                  {materialChoices(false)}
+                </ContentPickerPage>
+              )}
+              {noteList && (
+                <ContentPickerPage title="笔记选择" icon={NotebookPen}>
+                  {noteChoices}
+                </ContentPickerPage>
               )}
               {view === "conversations" && (
                 <ConversationList
@@ -1760,6 +2387,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                     (item) => item.status !== "deleted",
                   )}
                   robots={data.robots}
+                  drafts={data.drafts}
                   activeId={currentConversation?.id ?? null}
                   onOpen={openConversation}
                   onReturn={(conversation) =>
@@ -1770,97 +2398,91 @@ function Workspace({ content }: { content: OfficialContent }) {
                   onDelete={removeConversation}
                 />
               )}
-              {view === "notes" && (
-                <NotebookList
-                  library={noteLibrary}
-                  relations={relations}
-                  directory={subjectDirectory}
-                  activeNoteId={note?.id ?? null}
-                  onSelect={setNoteId}
-                  onMessage={openMessageSource}
-                  onLocation={(source) => {
-                    if ("materialId" in source) selectMaterial({ ...source });
-                    else selectContent({ ...source });
+              {isNotesView && noteTab && (
+                <NoteReader
+                  key={noteTab.id}
+                  id={noteTab.id}
+                  note={note}
+                  positions={notePositions}
+                  tags={
+                    note
+                      ? customNoteTagIds(note).map(
+                          (id) =>
+                            noteTags(noteLibrary, subjectDirectory).find(
+                              (tag) => tag.id === id,
+                            )?.title ?? "标签不可用",
+                        )
+                      : []
+                  }
+                  header={(actions) => (
+                    <ContentTabs
+                      label="笔记"
+                      actions={actions}
+                      tabs={openedNotes.map((item) => ({
+                        key: item.id,
+                        title: item.title,
+                      }))}
+                      activeKey={noteTab.id}
+                      onSelect={openNote}
+                      onClose={closeNoteTab}
+                      onOpen={() => {
+                        if (!noteDraft?.saving) setNotePickerOpen(true);
+                      }}
+                    />
+                  )}
+                  referenceLinks={
+                    note && (
+                      <RelatedLearning
+                        key={note.id}
+                        relations={relations}
+                        target={{
+                          kind: "note",
+                          note,
+                          onLocation: openNoteSource,
+                          onMessage: openMessageSource,
+                        }}
+                        onConversation={(item) => {
+                          if (
+                            item.status === "active" &&
+                            item.noteId === note.id &&
+                            !item.research
+                          )
+                            openNote(note.id, item.id);
+                          else openConversation(item);
+                        }}
+                      />
+                    )
+                  }
+                  draft={noteDraft}
+                  paper={data.settings.notePaper ?? "default"}
+                  onPaper={(notePaper) =>
+                    updateData((previous) => ({
+                      ...previous,
+                      settings: { ...previous.settings, notePaper },
+                    }))
+                  }
+                  onMode={(mode) => {
+                    if (noteDraft)
+                      noteEdit.update(noteDraft.id, { mode, error: "" });
+                    else if (note && mode === "markdown")
+                      noteEdit.begin(note, mode);
                   }}
-                  onAction={async (action) => {
-                    await saveChanges((previous) =>
-                      applyNoteAction(
-                        previous,
-                        createSubjectDirectory(
-                          sourceCourses,
-                          previous.subjects,
-                        ),
-                        action,
-                      ),
-                    );
+                  onDraftChange={(change) =>
+                    noteEdit.update(noteTab.id, change)
+                  }
+                  onEdit={() => {
+                    if (note) noteEdit.begin(note);
                   }}
+                  onCancel={() => noteEdit.requestExit("cancel")}
+                  onSave={() => void noteEdit.commit()}
+                  onChooseNotebook={
+                    missingNotebook
+                      ? () => setEditNotebookDestination(true)
+                      : undefined
+                  }
                 />
               )}
-              {view === "notes" && (
-                <section
-                  className={styles.note}
-                  aria-label="笔记阅读区"
-                  data-study-area="note"
-                  key={note?.id ?? "empty"}
-                >
-                  <PaneHeader
-                    icon={NotebookPen}
-                    title={noteNotebook?.title ?? "笔记"}
-                    actions={
-                      note && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNoteEditor({
-                              id: note.id,
-                              note: structuredClone(note),
-                              source: sourceForNote(note),
-                            })
-                          }
-                        >
-                          <SquarePen aria-hidden="true" />
-                          编辑笔记
-                        </button>
-                      )
-                    }
-                  />
-                  <div className={styles.noteViewport}>
-                    {note ? (
-                      <article
-                        className={styles.notePaper}
-                        aria-label="笔记正文"
-                      >
-                        <header className={styles.noteHeading}>
-                          <h1>{note.title}</h1>
-                        </header>
-                        {noteDisplayTagIds.length > 0 && (
-                          <div className={styles.noteTags}>
-                            {noteDisplayTagIds.map((id) => (
-                              <span key={id}>
-                                {noteTags(noteLibrary, subjectDirectory).find(
-                                  (tag) => tag.id === id,
-                                )?.title ?? "标签不可用"}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <div className={styles.noteBody}>
-                          <Markdown>{note.content}</Markdown>
-                        </div>
-                      </article>
-                    ) : (
-                      <div className={styles.noteEmpty}>
-                        <NotebookPen aria-hidden="true" />
-                        <h2>暂无笔记</h2>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-              {(view === "reading" ||
-                view === "conversations" ||
-                view === "materials" ||
-                isResearchView) && (
+              {showChat && (
                 <ChatPanel
                   key={`chat:${chatDraftKey}`}
                   researchMode={
@@ -1889,22 +2511,31 @@ function Workspace({ content }: { content: OfficialContent }) {
                         ])
                       : undefined
                   }
-                  draft={chatDrafts[chatDraftKey] ?? ""}
-                  onDraftChange={(draft) => {
-                    setChatDrafts((previous) => ({
-                      ...previous,
-                      [chatDraftKey]: draft,
-                    }));
-                    updateData((previous) => ({
-                      ...previous,
-                      drafts: { ...previous.drafts, [chatDraftKey]: draft },
-                    }));
-                  }}
+                  draft={draft.text}
+                  onDraftChange={(text) => editChatDraft({ ...draft, text })}
                   robots={data.robots}
                   robotId={currentRobot?.id ?? null}
                   conversation={currentConversation}
                   tabs={conversationTabs}
+                  activeTabId={currentTab?.id ?? null}
+                  pendingTabs={
+                    new Set(
+                      conversationTabs
+                        .filter(
+                          (tab) => pendingTabs[tab.id]?.conversation === tab,
+                        )
+                        .map((tab) => tab.id),
+                    )
+                  }
+                  closingTabs={closingTabs}
+                  tabMenu={{
+                    open: chatTabMenuOpen,
+                    listRef: chatTabMenuList,
+                    onOpenChange: (open) =>
+                      setChatTabMenu(open ? { view, scope: chatScope } : null),
+                  }}
                   onSelectTab={selectConversationTab}
+                  onCloseTab={dismissConversationTab}
                   focusMessage={messageFocus}
                   conversations={data.conversations}
                   onUpdate={manageConversation}
@@ -1915,23 +2546,60 @@ function Workspace({ content }: { content: OfficialContent }) {
                   }
                   contextLabel={contextLabel}
                   pageSelection={contextPageSelection}
-                  onRobotChange={changeRobot}
+                  pageSelectionKey={contextDocumentKey}
+                  pageSelectionTitle={
+                    tabbedMaterials ? linkedReading?.title : undefined
+                  }
+                  robotPicker={(canUse) => (
+                    <RobotAiPicker
+                      robots={data.robots}
+                      activeRobotId={currentRobot?.id ?? null}
+                      unavailableName={currentTab?.robotIdentity?.name}
+                      canUse={canUse}
+                      open={!!visibleRobotPicker}
+                      target={robotAiTarget}
+                      canApply={canApplyRobotAi}
+                      settings={ai.settings}
+                      onOpenChange={changeRobotPickerOpen}
+                      onTargetChange={changeRobotPickerTarget}
+                      onSave={saveRobotAi}
+                    />
+                  )}
                   onNew={() => requestNewConversation("chat")}
-                  onSend={saveQuestion}
+                  onSend={sendQuestion}
                   onRetryMessage={retryQuestion}
                   onOpenReference={openReference}
                   references={draftReferences}
                   onRemoveReference={(id) =>
-                    updateReferences(referenceDraftKey, (previous) =>
-                      previous.filter((item) => item.id !== id),
-                    )
+                    editChatDraft({
+                      ...draft,
+                      references: draftReferences.filter(
+                        (item) => item.id !== id,
+                      ),
+                    })
                   }
                   ai={ai}
-                  aiSelection={chatDefaults}
-                  onAiSelectionSave={saveRobotAi}
                 />
               )}
             </ResizableColumns>
+            {tabbedMaterials && !materialList && pickerOpen && (
+              <ContentPickerDialog
+                open={pickerOpen}
+                onOpenChange={setPickerOpen}
+              >
+                {materialChoices(true)}
+              </ContentPickerDialog>
+            )}
+            {isNotesView && noteTab && notePickerOpen && (
+              <ContentPickerDialog
+                open={notePickerOpen}
+                onOpenChange={setNotePickerOpen}
+                title="笔记选择"
+                icon={NotebookPen}
+              >
+                {noteChoices}
+              </ContentPickerDialog>
+            )}
             {view === "content" && (
               <ContentManager
                 content={content}
@@ -1960,7 +2628,9 @@ function Workspace({ content }: { content: OfficialContent }) {
                   );
                   return saved.robots.find((item) => item.id === id)!;
                 }}
-                onUse={newConversation}
+                onUse={async (robot) => {
+                  newConversation(robot);
+                }}
                 aiSettings={ai.settings}
                 drafts={robotDrafts}
                 onDraftsChange={setRobotDrafts}
@@ -1975,7 +2645,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             reference={selectionNote.reference}
             library={noteLibrary}
             onClose={() => setSelectionNote(null)}
-            onSave={async (destination) => {
+            onSave={async (destination, content) => {
               const { reference, id } = selectionNote;
               const source = reference.material ?? reference.selection;
               await saveChanges((previous) => {
@@ -1998,9 +2668,8 @@ function Workspace({ content }: { content: OfficialContent }) {
                   previous,
                   {
                     title:
-                      truncateNoteTitle(notePreview(reference.content)) ||
-                      "选段笔记",
-                    content: reference.content,
+                      truncateNoteTitle(notePreview(content)) || "选段笔记",
+                    content,
                     notebookId:
                       destination.kind === "existing"
                         ? destination.notebookId
@@ -2013,7 +2682,8 @@ function Workspace({ content }: { content: OfficialContent }) {
                   reference,
                 );
               });
-              setNoteId(id);
+              if (isNotesView) openNote(id);
+              else noteTabs.open(id);
               showSaved("已添加到笔记");
             }}
           />
@@ -2029,11 +2699,9 @@ function Workspace({ content }: { content: OfficialContent }) {
                 : ""
             }
             onClose={() => setNoteEditor(null)}
-            onSave={async (value, revision) => {
+            onSave={async (value) => {
               const target = noteEditor;
               await saveChanges((previous) => {
-                if (target.note)
-                  return editNote(previous, target.id, value, revision);
                 const official = new OfficialLibrary(readSnapshot(), previous);
                 const material = target.source
                   ? new LearningMaterial(
@@ -2051,10 +2719,30 @@ function Workspace({ content }: { content: OfficialContent }) {
                   target.id,
                 );
               });
-              setNoteId(target.id);
-              setView("notes");
+              openNote(target.id);
               showSaved("笔记已保存");
             }}
+          />
+        )}
+        {noteEdit.exit && noteEdit.draft && (
+          <NoteExitDialog
+            draft={noteEdit.draft}
+            kind={noteEdit.exit.kind}
+            onContinue={noteEdit.continueEditing}
+            onDiscard={noteEdit.discard}
+            onSave={() => void noteEdit.commit()}
+          />
+        )}
+        {editNotebookDestination && noteDraft?.kind === "new" && (
+          <NoteCreationDialog
+            kind="note"
+            library={noteLibrary}
+            initial={noteDraft.destination}
+            changeDestination
+            onClose={() => setEditNotebookDestination(false)}
+            onConfirm={(destination) =>
+              noteEdit.setDestination(noteDraft.id, destination)
+            }
           />
         )}
       </main>

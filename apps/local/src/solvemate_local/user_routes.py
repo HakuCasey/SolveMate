@@ -66,6 +66,12 @@ def state(request: Request):
     return result
 
 
+@router.post("/state/upgrade")
+def upgrade_state(request: Request):
+    request.app.state.user.upgrade()
+    return state(request)
+
+
 @router.put("/state")
 def save(body: StateWrite, request: Request):
     if (

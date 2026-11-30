@@ -1,8 +1,9 @@
-import type { ReadingSelection, MaterialLocation } from "@solvemate/contracts";
+import type { LearningLocation, MaterialLocation } from "@solvemate/contracts";
 /** 发布目录中的课程位置转换为资料位置；运行中的引用不依赖课程归属。 */
 export function materialLocation(
-  selection: ReadingSelection,
+  selection: LearningLocation,
 ): MaterialLocation {
+  if ("materialId" in selection) return selection;
   if (
     !selection.version ||
     (selection.kind === "textbooks" && !selection.pageNumber)

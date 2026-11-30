@@ -45,7 +45,7 @@ function setup() {
   const value: ReloadCheckpoint = {
     schemaVersion: 1,
     conversationId: "chat",
-    drafts: { chat: "尚未发送的问题" },
+    drafts: { chat: { text: "尚未发送的问题", references: [] } },
     reading,
   };
   return { values, storage, value, key };
@@ -58,6 +58,16 @@ describe("application reload checkpoint", () => {
     expect(loadReloadCheckpoint(storage).value).toEqual(value);
     clearReloadCheckpoint(storage);
     expect(loadReloadCheckpoint(storage).value).toBeNull();
+  });
+  it("restores text drafts left by the previous release", () => {
+    const { storage, values, value } = setup();
+    saveReloadCheckpoint(value, storage);
+    const [storedKey] = values.keys();
+    values.set(
+      storedKey,
+      JSON.stringify({ ...value, drafts: { chat: "尚未发送的问题" } }),
+    );
+    expect(loadReloadCheckpoint(storage)).toEqual({ value, error: "" });
   });
   it("retains invalid snapshots for diagnosis while reporting a visible error", () => {
     const { storage, values, value, key } = setup();
@@ -92,9 +102,9 @@ describe("application reload checkpoint", () => {
   it("rejects invalid source references and input lengths before saving", () => {
     const { storage, value, key, values } = setup();
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    value.drafts.chat = "x".repeat(10001);
+    value.drafts.chat.text = "x".repeat(10001);
     expect(() => saveReloadCheckpoint(value, storage)).toThrow("无法保存");
-    value.drafts.chat = "问题";
+    value.drafts.chat.text = "问题";
     value.reading.references[key][0].reference.material!.pageNumber = 0;
     expect(() => saveReloadCheckpoint(value, storage)).toThrow("无法保存");
     expect(values.size).toBe(0);

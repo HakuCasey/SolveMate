@@ -23,7 +23,7 @@ from solvemate_local.user_data import UserData, UserDataError, migrate_uploads
 
 def data():
     return {
-        "schemaVersion": 3,
+        "schemaVersion": 4,
         "robots": [],
         "defaultRobotId": None,
         "conversations": [],
@@ -727,6 +727,65 @@ def test_robot_count_limit_allows_editing_nine_but_rejects_an_addition(tmp_path)
             len(client.get("/local-api/v1/user/state").json()["value"]["robots"])
             == user_data.MAX_ROBOTS
         )
+
+
+def test_note_discussion_reopens_the_saved_snapshot_after_edit_and_restart(tmp_path):
+    fixtures = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "packages/contracts/fixtures/ai-metadata.json"
+        ).read_text(encoding="utf-8")
+    )
+    context = {
+        "title": "笔记",
+        "content": "原笔记",
+        "selection": None,
+        "quoteKind": "selection",
+        "note": {"noteId": "note-original", "revision": 1},
+    }
+    original = data()
+    original["conversations"] = [
+        {
+            **next(
+                item["value"]
+                for item in fixtures
+                if item["name"] == "ConversationMetadata"
+            ),
+            "noteId": "note-original",
+            "selection": None,
+            "robotId": None,
+            "robotIdentity": None,
+            "binding": None,
+            "turns": [],
+            "messages": [
+                {
+                    "id": "question-one",
+                    "role": "user",
+                    "content": "请解释",
+                    "readingContext": context,
+                }
+            ],
+            "example": False,
+        }
+    ]
+    route = "/local-api/v1/user/state"
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        first = client.put(route, json={"value": original, "expectedRevision": 0})
+        assert first.status_code == 200, first.text
+        updated = first.json()["value"]
+        updated["noteLibrary"]["notes"][0].update(
+            {"content": "新版正文", "revision": 2}
+        )
+        second = client.put(
+            route, json={"value": updated, "expectedRevision": first.json()["revision"]}
+        )
+        assert second.status_code == 200, second.text
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        value = client.get(route).json()["value"]
+        assert value["noteLibrary"]["notes"][0]["content"] == "新版正文"
+        saved = value["conversations"][0]
+        assert saved["noteId"] == "note-original"
+        assert saved["messages"][0]["readingContext"] == context
 
 
 def test_conversation_group_limits_preserve_records_and_allow_cleanup(tmp_path):

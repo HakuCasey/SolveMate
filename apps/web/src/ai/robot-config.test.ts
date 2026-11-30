@@ -9,7 +9,6 @@ import {
   robotAiConfig,
   isRobotAiModified,
   robotAiError,
-  defaultsForConversation,
 } from "./robot-config";
 import { aiSettings } from "./fixtures.test-support";
 
@@ -176,7 +175,6 @@ describe("shared robot and conversation AI metadata", () => {
       aiDefaults: { connectionId: "deepseek-local", modelId: "b" },
     };
     expect(resolveConversationAi(session, robot, aiSettings()).model).toBe("a");
-    expect(defaultsForConversation(session, robot)).toEqual(session.aiConfig);
   });
   it("updates only the selected active conversation and robot defaults, preserving other history", () => {
     const data = createInitialData(),

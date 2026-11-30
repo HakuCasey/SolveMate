@@ -8,6 +8,7 @@ import {
   addSubject,
 } from "./subjects";
 import {
+  addNotebook,
   applyNoteAction,
   createNote,
   editNote,
@@ -25,6 +26,40 @@ import {
 } from "./notes";
 
 describe("notebook and note metadata", () => {
+  it("creates a notebook with a stable id and shares validation with note creation", () => {
+    const initial = createStudyFixture();
+    const saved = addNotebook(initial, "notebook-new", "  Review  ");
+    expect(saved.noteLibrary!.notebooks.at(-1)).toEqual({
+      id: "notebook-new",
+      title: "Review",
+      revision: 1,
+    });
+    expect(saved.noteLibrary!.notes).toEqual(initial.noteLibrary!.notes);
+    expect(() => addNotebook(saved, "notebook-other", "review")).toThrow(
+      "同名",
+    );
+    expect(() => addNotebook(saved, "notebook-new", "Other")).toThrow(
+      "编号重复",
+    );
+    expect(() =>
+      createNote(
+        saved,
+        {
+          title: "新笔记",
+          content: "",
+          notebookId: unclassifiedNotebookId,
+          destination: { kind: "new", title: "草稿笔记本" },
+        },
+        null,
+        null,
+        "note-draft",
+      ),
+    ).toThrow("笔记正文");
+    expect(
+      saved.noteLibrary!.notebooks.some((book) => book.title === "草稿笔记本"),
+    ).toBe(false);
+  });
+
   it("truncates generated, edited and renamed note titles to 24 Unicode characters without changing the body", () => {
     const original = "字".repeat(24) + "其余标题";
     let data = createNote(

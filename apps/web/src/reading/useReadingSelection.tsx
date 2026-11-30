@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquarePlus, NotebookPen } from "lucide-react";
+import { SelectionActionButtons } from "./SelectionActionButtons";
 import { captureSelectedText, type SelectedText } from "./text-selection";
 import type { ReadingReference } from "@solvemate/contracts";
 import { useSelectionActions, type SelectionAction } from "./SelectionActions";
@@ -18,6 +18,7 @@ export function useReadingSelection(
   key: string,
   ready: boolean,
   makeReference: (selection: SelectedText) => ReadingReference,
+  allowNote = true,
 ) {
   const actions = useSelectionActions();
   const [pending, setPending] = useState<{
@@ -113,23 +114,11 @@ export function useReadingSelection(
       pending && ready
         ? createPortal(
             <div ref={menuRef} className={styles.action}>
-              <button
-                type="button"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => add("chat")}
-              >
-                <MessageSquarePlus aria-hidden="true" />
-                添加到侧边对话
-              </button>
-              <button
-                type="button"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => add("note")}
-              >
-                <NotebookPen aria-hidden="true" />
-                添加到笔记
-              </button>
-              {error && <p role="alert">{error}</p>}
+              <SelectionActionButtons
+                onAdd={add}
+                allowNote={allowNote}
+                error={error}
+              />
             </div>,
             root.current!.ownerDocument.body,
           )

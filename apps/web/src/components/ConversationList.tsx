@@ -7,10 +7,15 @@ import {
 } from "lucide-react";
 import {
   conversationLimits,
+  type AppData,
   type Conversation,
   type Robot,
 } from "@solvemate/contracts";
 import type { LearningRelations } from "../reading/relations";
+import {
+  conversationDraft,
+  conversationDraftKey,
+} from "../state/conversation-drafts";
 import { PaneHeader } from "./PaneHeader";
 import styles from "./ConversationList.module.css";
 import {
@@ -21,6 +26,7 @@ import {
 interface Props extends ConversationActionsProps {
   relations: LearningRelations;
   robots: Robot[];
+  drafts: AppData["drafts"];
   activeId: string | null;
   onOpen: (conversation: Conversation) => void;
   onReturn: (conversation: Conversation) => void;
@@ -31,6 +37,7 @@ export function ConversationList({
   relations,
   conversations,
   robots,
+  drafts,
   activeId,
   onOpen,
   onReturn,
@@ -44,14 +51,21 @@ export function ConversationList({
     const source = conversation.material ?? conversation.selection;
     const destination = conversation.research
       ? "返回教研室"
-      : source
-        ? "返回阅读"
-        : null;
+      : conversation.noteId
+        ? "返回笔记"
+        : source
+          ? "返回阅读"
+          : null;
     const context = source ? relations.material(source).context : "普通对话";
     // 直接显示最近一次提问的原文，省略只由样式处理，不生成或保存摘要。
+    const draft = conversationDraft(
+      drafts?.[conversationDraftKey(conversation.id)],
+    );
     const lastQuestion =
-      conversation.messages.filter((item) => item.role === "user").at(-1)
-        ?.content ?? "还没有提问";
+      conversation.messages.findLast((item) => item.role === "user")?.content ??
+      (draft.text.trim() ||
+        draft.references[0]?.reference.title ||
+        "还没有提问");
     const label = conversation.label || "无标签";
     return (
       <ConversationActions

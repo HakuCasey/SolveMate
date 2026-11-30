@@ -57,7 +57,7 @@ describe("operation results", () => {
     expect(
       recordOperation(before, {
         ...before,
-        drafts: { conversation: "还没发送" },
+        drafts: { conversation: { text: "还没发送", references: [] } },
         readingProgress: { positions: {}, documents: {} },
       }),
     ).toBeNull();

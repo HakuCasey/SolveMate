@@ -88,6 +88,7 @@ export function PwaControls({
         )
       }
       titleDetail={
+        desktop &&
         !view.detail && (
           <span className={styles.appVersion} title="当前版本">
             v{appVersion}

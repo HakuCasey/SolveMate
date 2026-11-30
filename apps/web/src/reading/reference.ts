@@ -6,6 +6,8 @@ import type {
   ReadingReference,
   ReadingSelection,
   LearningLocation,
+  Note,
+  DraftReference,
 } from "@solvemate/contracts";
 export const UNSUPPORTED_READING_REFERENCE = "当前版本已不支持该引用方式";
 
@@ -44,6 +46,20 @@ export function validateQuoteText(text: string) {
   if (text.length > 100000)
     throw new Error("引用内容过长，请选择较短的段落后提问。");
 }
+
+export function noteReference(
+  note: Note,
+  content = note.content,
+): ReadingReference {
+  validateQuoteText(content);
+  return {
+    title: note.title,
+    content,
+    selection: null,
+    quoteKind: "selection",
+    note: { noteId: note.id, revision: note.revision },
+  };
+}
 export function makeReadingReference(
   selection: ReadingSelection,
   content: Pick<CurrentContent, "topic" | "title" | "content">,
@@ -61,10 +77,7 @@ export function makeReadingReference(
   };
 }
 
-export interface DraftReference {
-  id: string;
-  reference: ReadingReference;
-}
+export type { DraftReference } from "@solvemate/contracts";
 export function referencePreview(content: string) {
   const characters = Array.from(content.replace(/\s+/g, " ").trim());
   return characters.slice(0, 15).join("") + (characters.length > 15 ? "…" : "");
@@ -104,22 +117,40 @@ export function appendReference(
   reference: ReadingReference,
   id: string,
 ): DraftReference[] {
-  validateQuoteText(reference.content);
+  if (!reference.pageNumbers?.length) validateQuoteText(reference.content);
   if (
     previous.some(
       (item) => JSON.stringify(item.reference) === JSON.stringify(reference),
     )
   )
     return previous;
-  validateReferenceCount({ length: previous.length + 1 });
+  const existing = reference.pageNumbers
+    ? previous.findIndex(({ reference: item }) =>
+        isPageReferenceFor(item, reference.material),
+      )
+    : -1;
+  const next = [...previous];
+  if (existing === -1) next.push({ id, reference });
+  else next[existing] = { id, reference };
+  validateReferenceCount(next);
   if (
-    previous.reduce(
-      (size, item) => size + item.reference.content.length,
-      reference.content.length,
-    ) > 100000
+    next.reduce((size, item) => size + item.reference.content.length, 0) >
+    100000
   )
     throw new Error("引用内容总长度过长，请先移除部分引用。");
-  return [...previous, { id, reference }];
+  return next;
+}
+
+export function isPageReferenceFor(
+  reference: ReadingReference,
+  location: ReadingReference["material"],
+) {
+  return (
+    !!reference.pageNumbers?.length &&
+    !!location &&
+    reference.material?.materialId === location.materialId &&
+    reference.material?.contentVersion === location.contentVersion
+  );
 }
 
 /** 引用对话保存原始消息编号与选段快照，不伪装为资料页。 */

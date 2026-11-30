@@ -12,18 +12,21 @@ export function NotebookDestinationSelect({
   onChange,
   disabled = false,
   label = "笔记本",
+  className,
 }: {
   library: NoteLibrary;
   value: NoteDestination;
   onChange: (value: NoteDestination) => void;
   disabled?: boolean;
   label?: string;
+  className?: string;
 }) {
   const selected = value.kind === "new" ? createOption : value.notebookId;
   return (
     <>
       <SettingsSelect
         label={label}
+        className={className}
         value={selected}
         disabled={disabled}
         options={[

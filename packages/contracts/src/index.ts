@@ -3,6 +3,7 @@ import robotLimits from "../robot-limits.json";
 
 export const conversationLimits = limits;
 export const maxRobots = robotLimits.maxCount;
+export const appRecordFormat = 4;
 
 export type CourseId = string;
 
@@ -130,6 +131,16 @@ export interface Conversation extends ConversationMetadata {
   example: boolean;
 }
 
+export interface DraftReference {
+  id: string;
+  reference: ReadingReference;
+}
+
+export interface ConversationDraft {
+  text: string;
+  references: DraftReference[];
+}
+
 export interface Notebook {
   id: string;
   title: string;
@@ -190,6 +201,8 @@ export interface NoteLibrary {
   customTags: NoteTag[];
 }
 
+export type NotePaper = "default" | "grass";
+
 export interface Settings {
   userName?: string;
   profileAvatar?: string | null;
@@ -201,6 +214,7 @@ export interface Settings {
   chatFontSize?: number;
   appearance: "light" | "dark";
   themeId?: string;
+  notePaper?: NotePaper;
   globalModel: string;
   readingPaneRatio?: number;
   /** 社区内容服务地址；留空时使用当前构建的默认地址。 */
@@ -219,7 +233,7 @@ export interface QuestionResearchWorkspace {
 
 export interface AppData {
   questionResearch?: QuestionResearchWorkspace;
-  schemaVersion: 3;
+  schemaVersion: typeof appRecordFormat;
   robotCatalogVersion?: 1;
   robots: Robot[];
   defaultRobotId: string | null;
@@ -230,7 +244,7 @@ export interface AppData {
   subjects?: Subject[];
   noteLibrary?: NoteLibrary;
   readingProgress?: ReadingProgress;
-  drafts?: Record<string, string>;
+  drafts?: Record<string, ConversationDraft>;
 }
 
 /** 跨浏览器保存的阅读位置；选区、弹窗和当前页面由窗口自己管理。 */

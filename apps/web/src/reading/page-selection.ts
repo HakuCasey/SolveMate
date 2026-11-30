@@ -22,6 +22,15 @@ export function pageSelectionLabel(pages: number[]) {
   return `第 ${pageRanges(pages).map(pageRangeLabel).join("、")} 页`;
 }
 
+const MAX_SELECTED_PAGES = 200;
+
+export function mergePageSelection(previous: number[], added: number[]) {
+  const pages = [...new Set([...previous, ...added])];
+  if (pages.length > MAX_SELECTED_PAGES)
+    throw new Error(`最多选择 ${MAX_SELECTED_PAGES} 页。`);
+  return pages.sort((left, right) => left - right);
+}
+
 export function addPageRange(
   pages: number[],
   start: number,
@@ -36,10 +45,11 @@ export function addPageRange(
     end > pageCount
   )
     throw new Error(`页码应在 1 到 ${pageCount} 之间，结束页不能小于起始页。`);
-  const next = new Set(pages);
-  for (let page = start; page <= end; page += 1) next.add(page);
-  if (next.size > 200) throw new Error("最多选择 200 页。");
-  return [...next].sort((left, right) => left - right);
+  const length = end - start + 1;
+  if (length > MAX_SELECTED_PAGES)
+    throw new Error(`最多选择 ${MAX_SELECTED_PAGES} 页。`);
+  const range = Array.from({ length }, (_, index) => start + index);
+  return mergePageSelection(pages, range);
 }
 
 export function parsePageList(value: string, pageCount: number) {
@@ -47,13 +57,10 @@ export function parsePageList(value: string, pageCount: number) {
   if (!text) throw new Error("请填写页码。");
   if (!/^\d+(?:\s*,\s*\d+)*$/.test(text))
     throw new Error("请使用英文逗号分隔页码，如 12,15,17。");
-  const pages = [
-    ...new Set(text.split(",").map((item) => Number(item.trim()))),
-  ];
-  if (pages.length > 200) throw new Error("最多选择 200 页。");
+  const pages = mergePageSelection([], text.split(",").map(Number));
   if (pages.some((page) => page < 1 || page > pageCount))
     throw new Error(`页码应在 1 到 ${pageCount} 之间。`);
-  return pages.sort((left, right) => left - right);
+  return pages;
 }
 
 export function removePageRange(pages: number[], range: PageRange) {

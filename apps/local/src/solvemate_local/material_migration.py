@@ -150,7 +150,9 @@ def migrate_materials(user, uploads):
     if user.db.execute("SELECT 1 FROM metadata WHERE id='unifiedMaterials'").fetchone():
         return repository
     # 学习记录无法读取时暂停转换，保留服务与备份恢复入口。
-    if user.record_error is not None:
+    try:
+        user.state(allow_legacy=True)
+    except (UserDataError, ValueError, TypeError, KeyError):
         return repository
     # 使用 SQLite backup，连同 WAL 中已提交的数据保存，迁移失败可完整恢复。
     backup = user.root / "backups" / f"materials-{time.time_ns()}.sqlite3"
@@ -188,9 +190,10 @@ def migrate_materials(user, uploads):
 
             state = unify_locations(state)
             state.pop("officialMaterials", None)
+            from .record_migration import upgrade_records
             from .user_data import validate_data
 
-            validate_data(state)
+            validate_data(upgrade_records(state))
             user.db.execute(
                 "UPDATE state SET value=?,revision=revision+1 WHERE id=1",
                 (encoded(state),),

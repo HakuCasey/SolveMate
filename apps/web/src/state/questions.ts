@@ -13,7 +13,15 @@ import {
   isSupportedReadingReference,
   UNSUPPORTED_READING_REFERENCE,
 } from "../reading/reference";
-import { uniqueConversationTitle } from "./conversation-limits";
+import {
+  requireConversationCapacity,
+  uniqueConversationTitle,
+} from "./conversation-limits";
+import {
+  consumeConversationDraft,
+  conversationDraft,
+  storeConversationDraft,
+} from "./conversation-drafts";
 
 export interface QuestionInput {
   research?: QuestionResearchContext;
@@ -25,6 +33,7 @@ export interface QuestionInput {
   references: ReadingReference[];
   createdAt: number;
   draftKey?: string;
+  draftReferenceIds?: ReadonlySet<string>;
   retry?: boolean;
   create?: boolean;
   readingContext?: ReadingReference;
@@ -42,6 +51,7 @@ export function recordQuestion(
     (item) => item.id === input.conversation.id,
   );
   if (!saved && !input.create) throw new Error("原对话已删除，请重新打开。");
+  if (!saved) requireConversationCapacity(data.conversations, "active");
   const conversation = saved ?? input.conversation;
   if (input.expectedBinding) {
     const binding = activeSessionBinding(conversation);
@@ -150,8 +160,8 @@ export function recordQuestion(
   const changed: Conversation = {
     ...conversation,
     example: false,
-    ...((original?.research ?? input.research)
-      ? { research: structuredClone((original?.research ?? input.research)!) }
+    ...(!input.retry && input.research
+      ? { research: structuredClone(input.research) }
       : {}),
     revision: conversation.revision + 1,
     ...(!input.retry && readingContext?.material
@@ -205,18 +215,19 @@ export function recordQuestion(
     lastActivityAt: input.createdAt,
   };
   // 草稿和提问一起落盘；其他窗口新写的内容仍属于草稿。
-  let drafts = data.drafts;
-  if (
-    !input.retry &&
-    input.draftKey &&
-    drafts?.[input.draftKey]?.trim() === text.trim()
-  ) {
-    drafts = { ...drafts };
-    delete drafts[input.draftKey];
+  let withDraft = data;
+  if (!input.retry && input.draftKey) {
+    const draft = conversationDraft(data.drafts?.[input.draftKey]);
+    const remaining = consumeConversationDraft(
+      draft,
+      text,
+      input.draftReferenceIds ?? new Set(),
+    );
+    if (remaining !== draft)
+      withDraft = storeConversationDraft(data, input.draftKey, remaining);
   }
   return {
-    ...data,
-    drafts,
+    ...withDraft,
     conversations: [
       changed,
       ...data.conversations.filter((item) => item.id !== changed.id),
