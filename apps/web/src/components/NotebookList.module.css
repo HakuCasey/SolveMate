@@ -45,8 +45,17 @@
   width: 16px;
   height: 16px;
 }
+.notebookRow {
+  padding-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  border-radius: 9px;
+}
 .notebookButton {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   width: 100%;
   gap: 9px;
@@ -56,8 +65,8 @@
   color: var(--sm-ink);
   text-align: left;
 }
-.notebookButton:hover,
-.notebookButton[aria-pressed="true"] {
+.notebookRow:hover,
+.notebookRow[data-active="true"] {
   background: var(--sm-active);
 }
 .notebookButton strong {
@@ -79,6 +88,7 @@
 }
 .entry {
   display: flex;
+  position: relative;
   width: 100%;
   gap: 8px;
   padding: 12px 10px;
@@ -183,7 +193,7 @@
   color: var(--sm-soft);
 }
 .entry[data-state="open"],
-.notebookButton[data-state="open"] {
+.notebookRow:has(.notebookButton[data-state="open"]) {
   background: var(--sm-active);
 }
 

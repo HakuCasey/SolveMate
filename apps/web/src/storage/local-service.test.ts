@@ -172,15 +172,13 @@ describe("local service storage and migration", () => {
     old.close();
     state = { ...state, revision: 4, value: createStudyFixture() };
     const service = await import("./local-service");
-    let required!: InstanceType<typeof service.MigrationRequired>;
-    try {
-      await service.ensureUserStorage();
-    } catch (error) {
-      required = error as typeof required;
-    }
-    expect(required).toBeInstanceOf(service.MigrationRequired);
+    const required = await service.prepareUserStorage();
+    if (!(required instanceof service.MigrationRequired))
+      throw new Error("Expected a choice for the unprocessed browser records.");
+    expect(service.userStorageStatus.snapshot().loadFailure).toBe(required);
     expect(state.value?.settings.fontSize).toBe(12);
     await service.resolveMigration(required, "keep");
+    expect(service.userStorageStatus.snapshot().loadFailure).toBeNull();
     await service.ensureUserStorage();
     expect(state.value?.settings.fontSize).toBe(12);
     expect(imported.size).toBe(0);

@@ -47,11 +47,15 @@ import {
 } from "../state/robot-transfer";
 import paneHeader from "../components/PaneHeader.module.css";
 import styles from "./RobotsPage.module.css";
+import { useListReorder } from "./useListReorder";
+import { ReorderError, ReorderGrip } from "./ReorderGrip";
+import type { EntryMove } from "../state/entry-order";
 
 interface RobotsPageProps {
   robots: Robot[];
   defaultRobotId: string | null;
   onChange: (robots: Robot[], defaultRobotId: string | null) => Promise<void>;
+  onReorder: (move: EntryMove) => Promise<void>;
   onUse: (robot: Robot) => Promise<void>;
   onImport: (robot: Robot) => Promise<Robot>;
   disabled?: boolean;
@@ -86,6 +90,7 @@ export function RobotsPage({
   robots,
   defaultRobotId,
   onChange,
+  onReorder,
   onUse,
   onImport,
   disabled = false,
@@ -125,6 +130,10 @@ export function RobotsPage({
   const removed =
     !!selected && !robots.some((robot) => robot.id === selected.id);
   const draft = selected ? (drafts[selected.id] ?? selected) : undefined;
+  const reorder = useListReorder((_scope, move) => {
+    if (selected && selectedId !== selected.id) setSelectedId(selected.id);
+    return onReorder(move);
+  });
   const getRevision = useEditRevision(
     draft ?? { revision: 0 },
     removed ? undefined : selected,
@@ -415,44 +424,62 @@ export function RobotsPage({
             {importError}
           </p>
         )}
-        <div className={styles.list} aria-label="机器人列表">
+        <div
+          className={styles.list}
+          aria-label="机器人列表"
+          data-reorder-scroll
+        >
+          <ReorderError reorder={reorder} />
           {robots.map((robot) => (
             <ContextMenu.Root key={robot.id}>
-              <ContextMenu.Trigger asChild disabled={disabled}>
-                <button
-                  type="button"
-                  className={styles.robotCard}
-                  aria-label={robot.name}
-                  aria-pressed={robot.id === selected?.id}
-                  disabled={disabled}
-                  onClick={() => {
-                    // 草稿按机器人分别保留，切换条目或配置页签不会丢失未保存的输入。
-                    setSelectedId(robot.id);
-                    setInvalidField(null);
-                    setStatus("");
-                  }}
-                >
-                  <span className={styles.avatar}>
-                    <RobotAvatar icon={robot.icon} />
-                  </span>
-                  <span className={styles.cardCopy}>
-                    <span className={styles.cardName}>
-                      <span>{robot.name}</span>
-                      {robot.id === defaultRobotId && (
-                        <span className={styles.defaultBadge}>默认</span>
+              <div
+                className={styles.robotRow}
+                data-active={robot.id === selected?.id}
+                {...reorder.rowProps(robot.id)}
+              >
+                <ContextMenu.Trigger asChild disabled={disabled}>
+                  <button
+                    type="button"
+                    className={styles.robotCard}
+                    aria-label={robot.name}
+                    aria-pressed={robot.id === selected?.id}
+                    disabled={disabled}
+                    onClick={() => {
+                      // 草稿按机器人分别保留，切换条目或配置页签不会丢失未保存的输入。
+                      setSelectedId(robot.id);
+                      setInvalidField(null);
+                      setStatus("");
+                    }}
+                  >
+                    <span className={styles.avatar}>
+                      <RobotAvatar icon={robot.icon} />
+                    </span>
+                    <span className={styles.cardCopy}>
+                      <span className={styles.cardName}>
+                        <span>{robot.name}</span>
+                        {robot.id === defaultRobotId && (
+                          <span className={styles.defaultBadge}>默认</span>
+                        )}
+                      </span>
+                      <span className={styles.cardDescription}>
+                        {aiSettings?.enabled
+                          ? resolveRobotAi(robot, aiSettings).label
+                          : "AI 未配置"}
+                      </span>
+                      {isRobotModified(robot, drafts[robot.id]) && (
+                        <span className={styles.draftHint}>有未保存的修改</span>
                       )}
                     </span>
-                    <span className={styles.cardDescription}>
-                      {aiSettings?.enabled
-                        ? resolveRobotAi(robot, aiSettings).label
-                        : "AI 未配置"}
-                    </span>
-                    {isRobotModified(robot, drafts[robot.id]) && (
-                      <span className={styles.draftHint}>有未保存的修改</span>
-                    )}
-                  </span>
-                </button>
-              </ContextMenu.Trigger>
+                  </button>
+                </ContextMenu.Trigger>
+                {robots.length > 1 && (
+                  <ReorderGrip
+                    name={robot.name}
+                    reorder={reorder}
+                    disabled={disabled}
+                  />
+                )}
+              </div>
               <ContextMenu.Portal container={portalContainer}>
                 <ContextMenu.Content
                   className={styles.contextMenu}

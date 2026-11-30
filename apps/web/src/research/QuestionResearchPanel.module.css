@@ -116,8 +116,13 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.toolList > button {
-  width: 100%;
+.toolRow {
+  display: flex;
+  align-items: center;
+}
+.toolRow > button:first-child {
+  flex: 1;
+  min-width: 0;
   padding: 10px;
   overflow: hidden;
   border-radius: 7px;
@@ -127,11 +132,11 @@
   white-space: nowrap;
   font-size: 13px;
 }
-.toolList > button:hover {
+.toolRow > button:first-child:hover {
   color: var(--sm-ink);
   background: var(--sm-paper);
 }
-.toolList > button[aria-current="true"] {
+.toolRow > button:first-child[aria-current="true"] {
   color: var(--sm-accent);
   background: var(--sm-active);
 }
@@ -289,9 +294,8 @@
     display: flex;
     padding: 4px 8px;
   }
-  .toolList > button {
-    width: auto;
-    flex: none;
+  .toolRow {
+    flex-shrink: 0;
     max-width: 15em;
   }
   .toolRailActions {

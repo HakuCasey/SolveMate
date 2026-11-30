@@ -13,9 +13,30 @@ import {
   removeSubject,
   subjectCatalog,
   createSubjectDirectory,
+  reorderSubjects,
 } from "./subjects";
 
 describe("subject metadata", () => {
+  it("keeps the saved order of official subjects when building other selectors", () => {
+    const data = createInitialData();
+    const saved = reorderSubjects(data, courses, {
+      id: "c-language",
+      targetId: "calculus",
+      edge: "before",
+    });
+    const current = createSubjectDirectory(
+      [...courses, { id: "physics", title: "物理" }],
+      saved.subjects,
+    );
+    expect(current.active.map((subject) => subject.id)).toEqual([
+      "c-language",
+      "calculus",
+      "physics",
+    ]);
+    expect(saved.selection).toBe(data.selection);
+    expect(saved.conversations).toBe(data.conversations);
+    assertAppData(saved);
+  });
   it("opens older data and adds newly downloaded official subjects without resurrecting deleted ones", () => {
     const data = createInitialData();
     expect(data.subjects).toBeUndefined();

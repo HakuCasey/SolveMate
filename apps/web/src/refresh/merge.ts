@@ -4,6 +4,7 @@ import {
   retainSessionBindings,
   sessionBindings,
 } from "../ai/session-bindings";
+import { orderEntries } from "../state/entry-order";
 export interface DataConflict {
   path: string[];
   local: unknown;
@@ -103,13 +104,36 @@ export function mergeData(base: AppData, local: AppData, remote: AppData) {
       const old = new Map((before ?? []).map((item) => [item.id, item]));
       const current = new Map(here.map((item) => [item.id, item]));
       const latest = new Map(there.map((item) => [item.id, item]));
-      const result: unknown[] = [];
+      const result: (typeof here)[number][] = [];
       for (const id of new Set([...latest.keys(), ...current.keys()])) {
         const value = merge(old.get(id), current.get(id), latest.get(id), [
           ...path,
           `@${id}`,
         ]);
-        if (value !== undefined) result.push(value);
+        if (value !== undefined) result.push(value as (typeof here)[number]);
+      }
+      if (
+        (path.length === 1 && (key === "robots" || key === "subjects")) ||
+        (path[0] === "questionResearch" && key === "tools") ||
+        (path[0] === "noteLibrary" && (key === "notes" || key === "notebooks"))
+      ) {
+        // 比较两边都存在的旧条目。新增、删除或正文修改不算调整顺序。
+        const shared = new Set(
+          [...old.keys()].filter((id) => current.has(id) && latest.has(id)),
+        );
+        const oldOrder = [...shared];
+        const localOrder = [...current.keys()].filter((id) => shared.has(id));
+        const remoteOrder = [...latest.keys()].filter((id) => shared.has(id));
+        if (!same(localOrder, oldOrder) && !same(localOrder, remoteOrder)) {
+          if (!same(remoteOrder, oldOrder))
+            conflicts.push({
+              path: [...path, "#order"],
+              local: localOrder,
+              remote: remoteOrder,
+              deleted: false,
+            });
+          return orderEntries(result, localOrder);
+        }
       }
       return result;
     }
@@ -209,7 +233,10 @@ export function resolveDataConflict(
         ? target.find((item: { id: string }) => item.id === part.slice(1))
         : (target as Record<string, unknown>)[part];
   const last = conflict.path.at(-1)!;
-  if (Array.isArray(target) && last.startsWith("@")) {
+  if (Array.isArray(target) && last === "#order") {
+    const ordered = orderEntries(target, conflict.remote as string[]);
+    for (const [index, item] of ordered.entries()) target[index] = item;
+  } else if (Array.isArray(target) && last.startsWith("@")) {
     const index = target.findIndex(
       (item: { id: string }) => item.id === last.slice(1),
     );
@@ -230,11 +257,13 @@ export const dataEqual = same;
 export function valueAt(data: unknown, path: string[]): unknown {
   return path.reduce<unknown>(
     (current, part) =>
-      part.startsWith("@") && Array.isArray(current)
-        ? current.find((item: { id: string }) => item.id === part.slice(1))
-        : object(current)
-          ? current[part]
-          : undefined,
+      part === "#order" && Array.isArray(current)
+        ? current.map((item: { id: string }) => item.id)
+        : part.startsWith("@") && Array.isArray(current)
+          ? current.find((item: { id: string }) => item.id === part.slice(1))
+          : object(current)
+            ? current[part]
+            : undefined,
     data,
   );
 }

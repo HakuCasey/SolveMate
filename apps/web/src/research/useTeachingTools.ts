@@ -5,9 +5,11 @@ import { contentApiBase, useContentServiceUrl } from "../content/settings";
 import { operations } from "../operations/store";
 import { userCache } from "../storage/local-client";
 import { logError } from "../logger";
+import { moveEntries, type EntryMove } from "../state/entry-order";
 import { parseTools, type RemoteTool } from "./catalog";
 import {
   installTool,
+  changeResearch,
   renameTool,
   removeTool,
   researchWorkspace,
@@ -100,6 +102,16 @@ export function useTeachingTools(
     error,
     busy,
     refresh,
+    reorder: (move: EntryMove) =>
+      run(move.id, "调整教研工具顺序", () =>
+        commit((data) => {
+          const { tools } = researchWorkspace(data);
+          const reordered = moveEntries(tools, move);
+          return reordered === tools
+            ? data
+            : changeResearch(data, { tools: reordered });
+        }),
+      ),
     save: (tool: TeachingTool) =>
       run(tool.id, "保存教研工具", () => commit((d) => saveTool(d, tool))),
     select: (id: string, expected?: TeachingTool) =>

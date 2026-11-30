@@ -30,6 +30,16 @@ export function recordOperation(
     const changed = items.find(
       (item) => !dataEqual(previous.get(item.id), item),
     );
+    if (
+      !added &&
+      !removed &&
+      !changed &&
+      (kind === "notes" ||
+        kind === "notebooks" ||
+        kind === "robots" ||
+        kind === "subjects")
+    )
+      return { key: `records:${kind}:order`, label: `调整${label}顺序` };
     const id = (added ?? removed ?? changed)?.id;
     const old = id ? previous.get(id) : undefined;
     const fields = changed as

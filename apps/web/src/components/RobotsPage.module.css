@@ -67,22 +67,29 @@
   scrollbar-width: thin;
 }
 
+.robotRow {
+  display: flex;
+  align-items: center;
+  margin: 3px 0;
+  padding-inline-end: 4px;
+  border-radius: 10px;
+}
 .robotCard {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  margin: 3px 0;
+  flex: 1;
+  min-width: 0;
   padding: 12px 8px;
   border-radius: 10px;
   text-align: left;
 }
 
-.robotCard:hover {
+.robotRow:hover {
   background: var(--sm-ground);
 }
 
-.robotCard[aria-pressed="true"] {
+.robotRow[data-active="true"] {
   background: var(--sm-active);
 }
 

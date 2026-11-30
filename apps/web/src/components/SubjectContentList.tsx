@@ -28,6 +28,10 @@ import { materialsInCourse, type LibraryScope } from "../reading/library";
 import { useSaveFeedback } from "./SaveFeedback";
 import { dataRefresh } from "../refresh/coordinator";
 import styles from "./SubjectContentList.module.css";
+import { useListReorder } from "./useListReorder";
+import { ReorderError, ReorderGrip } from "./ReorderGrip";
+import type { EntryMove } from "../state/entry-order";
+import type { ListOrders } from "../storage/useListOrders";
 
 export function SubjectContentList({
   scope,
@@ -38,6 +42,8 @@ export function SubjectContentList({
   library,
   materialSelection,
   onOpenMaterial,
+  orders,
+  onReorderSubjects,
   subjectPicker,
 }: {
   scope: LibraryScope;
@@ -48,6 +54,8 @@ export function SubjectContentList({
   library: PersonalMaterials;
   materialSelection: MaterialLocation | null;
   onOpenMaterial: (location: MaterialLocation) => void;
+  orders: ListOrders;
+  onReorderSubjects: (move: EntryMove) => Promise<void>;
   subjectPicker?: {
     onChange: (subjectId: string | null) => void;
     onKindChange?: (kind: LibraryScope["kind"]) => void;
@@ -63,14 +71,17 @@ export function SubjectContentList({
   const subject = activeSubjects.find((item) => item.id === scope.courseId);
   const questions = scope.kind === "questions";
   const scoped = materialsInCourse(library.items, scope.courseId, directory);
-  const files = questions
-    ? []
-    : scoped.filter((item) => item.kind === "textbooks");
-  const groups = questions
-    ? scoped.filter((item) => item.kind === "questions")
-    : [];
+  const materialScope = JSON.stringify([
+    "materials",
+    scope.courseId,
+    scope.kind,
+  ]);
+  const materials = scoped.filter((item) => item.kind === scope.kind);
+  const entries = orders.arranged(materialScope, materials);
+  const files = questions ? [] : entries;
+  const groups = questions ? entries : [];
   const groupKey = JSON.stringify(
-    groups.map((item) => [item.id, item.currentVersion]),
+    questions ? materials.map((item) => [item.id, item.currentVersion]) : [],
   );
   const [questionSets, setQuestionSets] = useState<{
     key: string;
@@ -108,6 +119,18 @@ export function SubjectContentList({
   }, [groupKey]);
   const questionsByMaterial =
     questionSets.key === groupKey ? questionSets.byMaterial : {};
+  const questionScope = (materialId: string) =>
+    JSON.stringify(["questions", materialId]);
+  const reorder = useListReorder((list, move) => {
+    if (list === "subjects") return onReorderSubjects(move);
+    if (list === materialScope) return orders.move(list, materials, move);
+    const material = groups.find((item) => questionScope(item.id) === list);
+    return orders.move(
+      list,
+      material ? (questionsByMaterial[material.id] ?? []) : [],
+      move,
+    );
+  });
   const count =
     files.length +
     Object.values(questionsByMaterial).reduce(
@@ -124,7 +147,9 @@ export function SubjectContentList({
     setRefreshing(true);
     setNotice("");
     try {
-      if (!(await dataRefresh.refresh(["records", "content"], true))) {
+      if (
+        !(await dataRefresh.refresh(["records", "content", "listOrders"], true))
+      ) {
         setNotice("无法刷新资料列表，请重试。");
         return;
       }
@@ -171,23 +196,37 @@ export function SubjectContentList({
     >
       {subjectPicker && (
         <nav className={styles.subjectRail} aria-label="学科">
-          <div className={styles.subjectRailItems}>
+          <ReorderError reorder={reorder} scope="subjects" />
+          <div
+            className={styles.subjectRailItems}
+            data-reorder-scroll
+            data-reorder-scope="subjects"
+            data-reorder-adaptive
+          >
             {activeSubjects.map((item) => (
               <ContextMenu.Root key={item.id}>
-                <ContextMenu.Trigger
-                  asChild
-                  disabled={!subjectPicker.onSubjectAction}
+                <div
+                  className={styles.subjectRow}
+                  {...reorder.rowProps(item.id, "subjects")}
                 >
-                  <button
-                    aria-current={
-                      item.id === scope.courseId ? "true" : undefined
-                    }
-                    onClick={() => subjectPicker.onChange(item.id)}
-                    title={item.title}
+                  <ContextMenu.Trigger
+                    asChild
+                    disabled={!subjectPicker.onSubjectAction}
                   >
-                    {item.title}
-                  </button>
-                </ContextMenu.Trigger>
+                    <button
+                      aria-current={
+                        item.id === scope.courseId ? "true" : undefined
+                      }
+                      onClick={() => subjectPicker.onChange(item.id)}
+                      title={item.title}
+                    >
+                      {item.title}
+                    </button>
+                  </ContextMenu.Trigger>
+                  {activeSubjects.length > 1 && (
+                    <ReorderGrip name={item.title} reorder={reorder} />
+                  )}
+                </div>
                 {subjectPicker.onSubjectAction && (
                   <ContextMenu.Portal>
                     <ContextMenu.Content
@@ -342,7 +381,12 @@ export function SubjectContentList({
             {notice}
           </p>
         )}
-        <div className={styles.items}>
+        <ReorderError reorder={reorder} scope={materialScope} />
+        <div
+          className={styles.items}
+          data-reorder-scroll
+          data-reorder-scope={materialScope}
+        >
           {!files.length && !groups.length && (
             <div className={styles.empty}>
               {questions ? (
@@ -364,7 +408,10 @@ export function SubjectContentList({
               directory={directory}
               library={library}
             >
-              <div className={styles.fileRow}>
+              <div
+                className={styles.fileRow}
+                {...reorder.rowProps(item.id, materialScope)}
+              >
                 <button
                   className={styles.fileOpen}
                   onClick={() => openFile(item)}
@@ -397,47 +444,80 @@ export function SubjectContentList({
                     </button>
                   )}
                 </div>
+                {files.length > 1 && (
+                  <ReorderGrip name={item.title} reorder={reorder} />
+                )}
               </div>
             </MaterialActions>
           ))}
-          {groups.map((material) => (
-            <details key={material.id} className={styles.questionSet}>
-              <MaterialActions
-                item={material}
-                library={library}
-                directory={directory}
+          {groups.map((material) => {
+            const list = questionScope(material.id);
+            const items = orders.arranged(
+              list,
+              questionsByMaterial[material.id] ?? [],
+            );
+            return (
+              <details
+                key={material.id}
+                className={styles.questionSet}
+                {...reorder.rowProps(material.id, materialScope)}
               >
-                <summary className={styles.setHeading} title="右键管理题目集">
-                  <ChevronRight aria-hidden="true" />
-                  <span>{material.title}</span>
-                </summary>
-              </MaterialActions>
-              {questionsByMaterial[material.id]?.map((item) => (
-                <button
-                  key={item.id}
-                  className={styles.courseItem}
-                  onClick={() =>
-                    onOpenMaterial({
-                      materialId: material.id,
-                      contentVersion: material.currentVersion,
-                      questionId: item.id,
-                    })
-                  }
+                <MaterialActions
+                  item={material}
+                  library={library}
+                  directory={directory}
                 >
-                  <span className={styles.icon}>
-                    <ListChecks aria-hidden="true" />
-                  </span>
-                  <span className={styles.copy}>
-                    <strong>{item.title}</strong>
-                    <small>
-                      {item.id} · {item.topic} · {item.difficulty}
-                    </small>
-                  </span>
-                  <ChevronRight aria-hidden="true" />
-                </button>
-              ))}
-            </details>
-          ))}
+                  <summary
+                    className={styles.setHeading}
+                    title="右键管理题目集"
+                    aria-label={material.title}
+                    data-reorder-anchor
+                  >
+                    <ChevronRight aria-hidden="true" />
+                    <span>{material.title}</span>
+                    {groups.length > 1 && (
+                      <ReorderGrip name={material.title} reorder={reorder} />
+                    )}
+                  </summary>
+                </MaterialActions>
+                <div data-reorder-scope={list}>
+                  <ReorderError reorder={reorder} scope={list} />
+                  {items.map((item) => (
+                    <div
+                      key={item.id}
+                      className={styles.courseItem}
+                      {...reorder.rowProps(item.id, list)}
+                    >
+                      <button
+                        className={styles.fileOpen}
+                        onClick={() =>
+                          onOpenMaterial({
+                            materialId: material.id,
+                            contentVersion: material.currentVersion,
+                            questionId: item.id,
+                          })
+                        }
+                      >
+                        <span className={styles.icon}>
+                          <ListChecks aria-hidden="true" />
+                        </span>
+                        <span className={styles.copy}>
+                          <strong>{item.title}</strong>
+                          <small>
+                            {item.id} · {item.topic} · {item.difficulty}
+                          </small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                      {items.length > 1 && (
+                        <ReorderGrip name={item.title} reorder={reorder} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            );
+          })}
         </div>
       </div>
       {pendingFiles && (

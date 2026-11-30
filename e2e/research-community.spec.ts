@@ -20,6 +20,8 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   if (await previousTab.isVisible()) await previousTab.click();
   await expect(list).toBeVisible();
   await expect(picker).toHaveCount(0);
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
   await tool.click();
   const toolPicker = page.getByRole("dialog", { name: "工具选择" });
   for (const name of ["讲义研发", "试题研发", "试题精讲"]) {
@@ -33,7 +35,22 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await toolPicker.getByRole("button", { name: "确定", exact: true }).click();
   await expect(tool).toHaveText("试题研发");
 
-  await list.getByRole("button", { name: /高等数学示例教材/ }).click();
+  const openBook = list.getByRole("button", { name: /高等数学示例教材/ });
+  const closeBook = page.getByRole("button", {
+    name: "关闭资料：高等数学示例教材",
+  });
+  const defaultCitation = chat.getByRole("button", {
+    name: /高等数学示例教材 · 第 \d+ 页/,
+  });
+  await openBook.click();
+  await expect(defaultCitation).toBeVisible();
+  await closeBook.click();
+  await expect(list).toBeVisible();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await expect(defaultCitation).toHaveCount(0);
+
+  await openBook.click();
   await pageInput.fill("4");
   await pageInput.press("Enter");
   await chat.getByRole("button", { name: "在聊天栏新建对话" }).click();
@@ -58,12 +75,22 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await expect(pageInput).toHaveValue("4");
   await expect(tool).toHaveText("试题研发");
   await expect(draft).toHaveValue("保留在教研室的草稿");
+  await defaultCitation.click();
+  await page.getByLabel("起始页").fill("2");
+  await page.getByLabel("结束页").fill("3");
+  await page.getByRole("button", { name: "确认", exact: true }).click();
+  const manualCitation = chat.getByText("高等数学示例教材 · 第 2–3 页", {
+    exact: true,
+  });
+  await expect(manualCitation).toBeVisible();
 
   await nav.getByRole("button", { name: "笔记", exact: true }).click();
   await research.click();
   await expect(pageInput).toHaveValue("4");
   await expect(tool).toHaveText("试题研发");
   await expect(draft).toHaveValue("保留在教研室的草稿");
+  await expect(manualCitation).toBeVisible();
+  await expect(defaultCitation).toHaveCount(0);
   await page.getByRole("button", { name: "打开资料", exact: true }).click();
   await picker.getByRole("button", { name: "C 语言", exact: true }).click();
   await picker.getByRole("button", { name: /C 语言示例教材/ }).click();
@@ -77,6 +104,8 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await expect(picker).toHaveCount(0);
   await expect(tool).toHaveText("试题研发");
   await expect(draft).toHaveValue("保留在教研室的草稿");
+  await expect(manualCitation).toBeVisible();
+  await expect(chat.getByRole("button", { name: "引用页码" })).toHaveCount(0);
 
   await nav.getByRole("button", { name: "对话", exact: true }).click();
   await page

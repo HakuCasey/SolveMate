@@ -1,7 +1,7 @@
 import { UserStorageRecovery } from "../storage/UserStorageGate";
 import { useState, useSyncExternalStore } from "react";
 import type { AppData } from "@solvemate/contracts";
-import type { DataConflict } from "./merge";
+import { valueAt, type DataConflict } from "./merge";
 import { operations } from "../operations/store";
 import {
   checkLocalDiagnostics,
@@ -16,6 +16,8 @@ const labels: Record<string, string> = {
   noteLibrary: "笔记",
   notes: "笔记",
   notebooks: "笔记本",
+  tools: "教研工具",
+  "#order": "顺序",
   subjects: "学科",
   settings: "显示设置",
   title: "标题",
@@ -61,7 +63,22 @@ const display = (value: unknown) =>
       ? value
       : JSON.stringify(value, null, 2);
 
-function conflictValue(path: string[], value: unknown) {
+function conflictValue(path: string[], value: unknown, data: AppData | null) {
+  if (path.at(-1) === "#order" && Array.isArray(value)) {
+    const items = valueAt(data, path.slice(0, -1)) as
+      { id: string; title?: string; name?: string }[] | undefined;
+    const titles = new Map(
+      items?.map((item) => [item.id, item.title ?? item.name]),
+    );
+    return (
+      <textarea
+        readOnly
+        value={value
+          .map((id: string) => titles.get(id) ?? "已删除的条目")
+          .join("\n")}
+      />
+    );
+  }
   if (path.at(-1) === "profileAvatar")
     return typeof value === "string" &&
       value.startsWith("data:image/png;base64,") ? (
@@ -139,11 +156,11 @@ export function RefreshControls({
           <h3>{titleOf(item.path, data)}</h3>
           <label>
             本页修改
-            {conflictValue(item.path, item.local)}
+            {conflictValue(item.path, item.local, data)}
           </label>
           <label>
             最新记录
-            {conflictValue(item.path, item.remote)}
+            {conflictValue(item.path, item.remote, data)}
           </label>
           <div className={styles.actions}>
             {!item.deleted && (

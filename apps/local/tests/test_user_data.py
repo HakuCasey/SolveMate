@@ -180,6 +180,43 @@ def test_two_clients_share_state_and_reject_stale_writes(tmp_path):
         )
 
 
+def test_list_orders_survive_reopening_and_reject_stale_writes(tmp_path):
+    path = "/local-api/v1/user/list-orders"
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        state = client.get("/local-api/v1/user/state").json()
+        store_id = state["storeId"]
+        assert client.get(path).json() == {"storeId": store_id, "orders": {}}
+        change = {
+            "scope": "conversations:active",
+            "ids": ["second", "first"],
+            "expected": None,
+            "storeId": store_id,
+        }
+        assert client.put(path, json=change).status_code == 200
+        assert client.put(path, json=change).status_code == 200
+        assert (
+            client.put(path, json={**change, "ids": ["first", "second"]}).status_code
+            == 409
+        )
+        assert (
+            client.put(
+                path,
+                json={**change, "scope": "conversations:archived", "ids": ["a", "b"]},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.put(path, json={**change, "storeId": "different-folder"}).status_code
+            == 409
+        )
+        assert client.get("/local-api/v1/user/state").json() == state
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as reopened:
+        assert reopened.get(path).json()["orders"] == {
+            "conversations:active": ["second", "first"],
+            "conversations:archived": ["a", "b"],
+        }
+
+
 def test_retry_after_lost_response_is_idempotent(tmp_path):
     store = UserData(tmp_path)
     first = store.save(data(), 0)
@@ -211,6 +248,42 @@ def test_migration_backs_up_raw_envelope_and_is_repeatable(tmp_path):
     assert json.loads(backups[0].read_text(encoding="utf-8")) == body["payload"]
     assert store.db.execute("SELECT COUNT(*) FROM migrations").fetchone()[0] == 1
     store.close()
+
+
+def test_browser_receipt_remains_valid_after_record_format_upgrade(tmp_path):
+    store = UserData(tmp_path)
+    try:
+        old = data()
+        old["schemaVersion"] = 3
+        body = migration(old)
+        source = body["sourceId"]
+        archived = user_data.encoded(body["payload"]).encode("utf-8")
+        old_digest = hashlib.sha256(archived).hexdigest()
+        backup_dir = tmp_path / "backups"
+        backup_dir.mkdir()
+        (backup_dir / f"browser-{source}-{old_digest}.json").write_bytes(archived)
+        with store.db:
+            store.db.execute(
+                "INSERT INTO migrations VALUES (?,?)", (source, old_digest)
+            )
+
+        current = data()
+        current["settings"]["fontSize"] = 20
+        saved = store.save(current, 0)
+        body["payload"]["value"] = data()
+        body["expectedRevision"] = saved["revision"]
+        assert store.migrate(body) == saved
+        assert list(backup_dir.glob("browser-*.json")) == [
+            backup_dir / f"browser-{source}-{old_digest}.json"
+        ]
+
+        # 浏览器原记录确实有变化时，仍然需要用户确认。
+        body["payload"]["legacyState"]["value"]["settings"]["fontSize"] = 19
+        with pytest.raises(UserDataError, match="都有记录"):
+            store.migrate(body)
+        assert store.state() == saved
+    finally:
+        store.close()
 
 
 def test_second_browser_requires_choice_and_preserves_both_copies(tmp_path):

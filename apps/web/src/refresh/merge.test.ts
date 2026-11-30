@@ -12,6 +12,38 @@ const copies = () => {
   return { base, local: structuredClone(base), remote: structuredClone(base) };
 };
 describe("three-way record refresh", () => {
+  it("preserves a local notebook sort alongside a remote title change", () => {
+    const { base, local, remote } = copies();
+    local.noteLibrary!.notebooks.reverse();
+    remote.noteLibrary!.notebooks[0].title = "调整过的标题";
+    const { data, conflicts } = mergeData(base, local, remote);
+    expect(conflicts).toEqual([]);
+    expect(data.noteLibrary!.notebooks.map((book) => book.id)).toEqual(
+      local.noteLibrary!.notebooks.map((book) => book.id),
+    );
+    expect(data.noteLibrary!.notebooks.at(-1)?.title).toBe("调整过的标题");
+  });
+
+  it("resolves competing sort orders without reverting a merged note edit", () => {
+    const { base, local, remote } = copies();
+    const [first, second, third, fourth] = remote.noteLibrary!.notes;
+    local.noteLibrary!.notes.reverse();
+    first.title = "另一窗口改过的标题";
+    remote.noteLibrary!.notes = [second, first, third, fourth];
+    const { data, conflicts } = mergeData(base, local, remote);
+    expect(conflicts.map((conflict) => conflict.path)).toEqual([
+      ["noteLibrary", "notes", "#order"],
+    ]);
+    const resolved = resolveDataConflict(data, conflicts[0], "remote");
+    expect(resolved.noteLibrary!.notes.map((note) => note.id)).toEqual([
+      second.id,
+      first.id,
+      third.id,
+      fourth.id,
+    ]);
+    expect(resolved.noteLibrary!.notes[1].title).toBe(first.title);
+  });
+
   it("keeps independent edits, newly created records and this window's reading selection", () => {
     const { base, local, remote } = copies();
     local.settings.fontSize = 21;

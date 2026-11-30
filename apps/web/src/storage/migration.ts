@@ -11,9 +11,11 @@ import {
   envelope,
   cachedEnvelope,
   isRecordUpgradeFailure,
+  publishStorageStatus,
   readStartupState,
   remember,
   toBase64,
+  userStorageStatus,
   type StateEnvelope,
 } from "./local-client";
 
@@ -41,6 +43,12 @@ const legacy = new DexieStorage();
 const legacyContent = new ContentStorage();
 let bootstrap: Promise<void> | undefined;
 let initialEnvelope: StateEnvelope | undefined;
+
+function fingerprintOf({ legacyState, versions, heads }: MigrationPayload) {
+  return sha256(
+    new TextEncoder().encode(JSON.stringify({ legacyState, versions, heads })),
+  );
+}
 
 async function migrate(
   request: MigrationRequest,
@@ -86,9 +94,11 @@ export async function resolveMigration(
   };
   await migrate(
     request,
-    await sha256(new TextEncoder().encode(JSON.stringify(request.payload))),
+    await fingerprintOf(request.payload),
     required.pendingId,
   );
+  if (userStorageStatus.snapshot().loadFailure === required)
+    publishStorageStatus({ loadFailure: null });
   bootstrap = undefined;
 }
 async function initialize() {
@@ -158,9 +168,7 @@ async function initialize() {
     };
     // 迁移只校验记录结构，资料是否可定位在使用时判断；失效引用不能阻止读取其他记录。
     // 请求结构不发送解析后的 Course，也不改变旧数据和任何第三方会话编号。
-    const fingerprint = await sha256(
-      new TextEncoder().encode(JSON.stringify(payload)),
-    );
+    const fingerprint = await fingerprintOf(payload);
     const receipt = await userCache.get<{
       storeId: string;
       fingerprint: string;

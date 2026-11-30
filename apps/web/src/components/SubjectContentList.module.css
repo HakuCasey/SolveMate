@@ -39,7 +39,17 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.subjectRail button {
+.subjectRow {
+  display: flex;
+  align-items: center;
+}
+.subjectRow > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.subjectRow > button:first-child,
+.subjectRailItems > button,
+.subjectRail .createSubject {
   display: block;
   width: 100%;
   padding: 9px 10px;
@@ -237,9 +247,7 @@
   margin: 8px 0;
   text-align: left;
 }
-.courseItem {
-  padding: 16px 14px;
-}
+.courseItem,
 .fileRow {
   padding-right: 8px;
 }
@@ -354,7 +362,12 @@
     min-width: 0;
     overflow: auto;
   }
-  .subjectRail button {
+  .subjectRow {
+    flex-shrink: 0;
+  }
+  .subjectRow > button:first-child,
+  .subjectRailItems > button,
+  .subjectRail .createSubject {
     width: auto;
     flex: none;
     max-width: 13em;
@@ -411,6 +424,10 @@
   height: 16px;
   flex: none;
 }
-.questionSet[open] > .setHeading svg {
+.setHeading > span {
+  flex: 1;
+  min-width: 0;
+}
+.questionSet[open] > .setHeading > svg {
   transform: rotate(90deg);
 }

@@ -59,6 +59,16 @@ def encoded(value):
     )
 
 
+def migration_source_digest(payload):
+    # 转换后的 value 会随应用版本变化，来源以原浏览器记录和课程包为准。
+    source = (
+        {key: value for key, value in payload.items() if key != "value"}
+        if payload.get("legacyState") is not None
+        else payload
+    )
+    return hashlib.sha256(encoded(source).encode("utf-8")).hexdigest()
+
+
 def validate_data(value):
     # 旧社区归属仅用于迁移；正式记录不再保存该字段。
     checked = (
@@ -226,6 +236,49 @@ class UserData:
 
     def close(self):
         self.db.close()
+
+    def list_orders(self):
+        prefix = "list-order:"
+        with self.lock:
+            orders = {
+                row["id"][len(prefix) :]: json.loads(row["value"])
+                for row in self.db.execute(
+                    "SELECT id, value FROM metadata WHERE id LIKE 'list-order:%'"
+                )
+            }
+        return {"storeId": self.store_id, "orders": orders}
+
+    def save_list_order(self, scope, ids, expected, store_id):
+        if store_id != self.store_id:
+            raise UserDataError(
+                "本机数据目录已变化，请重新拖动。", "revision_conflict", 409
+            )
+        if len(set(ids)) != len(ids):
+            raise UserDataError("排序包含重复条目，请重新拖动。", "invalid_order")
+        key = f"list-order:{scope}"
+        value = encoded(ids)
+        # 按列表比较和写入。另一窗口调整其他列表时可各自保存。
+        with self.lock, self.db:
+            if expected is None:
+                written = self.db.execute(
+                    "INSERT OR IGNORE INTO metadata VALUES (?, ?)", (key, value)
+                )
+            else:
+                written = self.db.execute(
+                    "UPDATE metadata SET value=? WHERE id=? AND value=?",
+                    (value, key, encoded(expected)),
+                )
+            if written.rowcount != 1:
+                current = self.db.execute(
+                    "SELECT value FROM metadata WHERE id=?", (key,)
+                ).fetchone()
+                if current is None or current["value"] != value:
+                    raise UserDataError(
+                        "另一窗口已调整顺序，请按最新顺序再拖动一次。",
+                        "revision_conflict",
+                        409,
+                    )
+        return {"storeId": self.store_id, "ids": ids}
 
     def _record(self):
         row = self.db.execute("SELECT * FROM state WHERE id=1").fetchone()
@@ -526,21 +579,41 @@ class UserData:
 
                     index_packages(MaterialRepository(self))
 
+    def _received_migration(self, source, digest, backup_dir):
+        receipts = self.db.execute(
+            "SELECT digest FROM migrations WHERE source=?", (source,)
+        ).fetchall()
+        if any(row["digest"] == digest for row in receipts):
+            return True
+        # 旧回执按完整请求计算，使用已确认请求的备份核对原浏览器记录。
+        for row in receipts:
+            archive = backup_dir / f"browser-{source}-{row['digest']}.json"
+            try:
+                original = archive.read_bytes()
+                if (
+                    hashlib.sha256(original).hexdigest() == row["digest"]
+                    and migration_source_digest(json.loads(original)) == digest
+                ):
+                    return True
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, AttributeError):
+                logger.warning("Could not read a previous browser migration backup.")
+        return False
+
     def migrate(self, body):
         source = body["sourceId"]
         if not re.fullmatch(r"[a-f0-9-]{36}", source):
             raise UserDataError("浏览器迁移来源无效。")
         payload = body["payload"]
-        serialized = encoded(payload)
-        digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        digest = migration_source_digest(payload)
         with self.lock:
-            backup = self.root / "backups" / f"browser-{source}-{digest}.json"
-            if not backup.exists():
-                atomic_write(backup, serialized.encode("utf-8"))
-            if self.db.execute(
-                "SELECT 1 FROM migrations WHERE source=? AND digest=?", (source, digest)
-            ).fetchone():
+            backup_dir = self.root / "backups"
+            if self._received_migration(source, digest, backup_dir):
                 return self.state()
+            backup = backup_dir / f"browser-{source}-{digest}.json"
+            if not backup.exists():
+                atomic_write(backup, encoded(payload).encode("utf-8"))
             original = payload.get("value")
             from .material_locations import unify_locations
 

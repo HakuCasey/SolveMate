@@ -149,6 +149,7 @@ test("后台刷新失败沿系统设置提示，重试成功后清除标记", as
     .getByRole("button", { name: /备份与恢复.*有操作需要处理/ })
     .click();
   const backup = page.getByRole("dialog", { name: "备份与恢复" });
+  await expect(backup).toBeInViewport({ ratio: 1 });
   await expect(
     backup.getByText("资料列表测试故障", { exact: false }),
   ).toBeVisible();

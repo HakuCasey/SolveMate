@@ -18,6 +18,9 @@ import {
 } from "../state/conversation-drafts";
 import { PaneHeader } from "./PaneHeader";
 import styles from "./ConversationList.module.css";
+import { useListReorder } from "./useListReorder";
+import { ReorderError, ReorderGrip } from "./ReorderGrip";
+import type { ListOrders } from "../storage/useListOrders";
 import {
   ConversationActions,
   type ConversationActionsProps,
@@ -31,7 +34,11 @@ interface Props extends ConversationActionsProps {
   onOpen: (conversation: Conversation) => void;
   onReturn: (conversation: Conversation) => void;
   onNew: () => void;
+  orders: ListOrders;
 }
+
+const activeScope = "conversations:active";
+const archivedScope = "conversations:archived";
 
 export function ConversationList({
   relations,
@@ -44,10 +51,24 @@ export function ConversationList({
   onNew,
   onUpdate,
   onDelete,
+  orders,
 }: Props) {
   const [activeOpen, setActiveOpen] = useState(true);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const active = conversations
+    .filter((item) => item.status === "active")
+    .toSorted(
+      (a, b) =>
+        (b.lastActivityAt ?? b.createdAt ?? 0) -
+        (a.lastActivityAt ?? a.createdAt ?? 0),
+    );
+  const archived = conversations.filter((item) => item.status === "archived");
+  const reorder = useListReorder((scope, move) =>
+    orders.move(scope, scope === activeScope ? active : archived, move),
+  );
   function renderItem(conversation: Conversation) {
+    const isActive = conversation.status === "active";
+    const scope = isActive ? activeScope : archivedScope;
     const source = conversation.material ?? conversation.selection;
     const destination = conversation.research
       ? "返回教研室"
@@ -75,7 +96,11 @@ export function ConversationList({
         onUpdate={onUpdate}
         onDelete={onDelete}
       >
-        <div className={styles.item} data-active={conversation.id === activeId}>
+        <div
+          className={styles.item}
+          data-active={conversation.id === activeId}
+          {...reorder.rowProps(conversation.id, scope)}
+        >
           <button
             className={styles.openItem}
             aria-label={conversation.title}
@@ -115,19 +140,14 @@ export function ConversationList({
               {destination}
             </button>
           )}
+          {(isActive ? active : archived).length > 1 && (
+            <ReorderGrip name={conversation.title} reorder={reorder} />
+          )}
         </div>
       </ConversationActions>
     );
   }
 
-  const active = conversations
-    .filter((item) => item.status === "active")
-    .toSorted(
-      (a, b) =>
-        (b.lastActivityAt ?? b.createdAt ?? 0) -
-        (a.lastActivityAt ?? a.createdAt ?? 0),
-    );
-  const archived = conversations.filter((item) => item.status === "archived");
   return (
     <section className={styles.library} aria-label="会话列表">
       <PaneHeader
@@ -164,9 +184,12 @@ export function ConversationList({
             className={styles.list}
             id="active-conversations"
             hidden={!activeOpen}
+            data-reorder-scroll
+            data-reorder-scope={activeScope}
           >
+            <ReorderError reorder={reorder} scope={activeScope} />
             {active.length ? (
-              active.map(renderItem)
+              orders.arranged(activeScope, active).map(renderItem)
             ) : (
               <p className={styles.empty}>暂无进行中的对话</p>
             )}
@@ -190,9 +213,12 @@ export function ConversationList({
             className={styles.list}
             id="archived-conversations"
             hidden={!archivedOpen}
+            data-reorder-scroll
+            data-reorder-scope={archivedScope}
           >
+            <ReorderError reorder={reorder} scope={archivedScope} />
             {archived.length ? (
-              archived.map(renderItem)
+              orders.arranged(archivedScope, archived).map(renderItem)
             ) : (
               <p className={styles.empty}>暂无已归档的对话</p>
             )}

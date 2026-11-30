@@ -26,6 +26,8 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
     list.getByRole("button", { name: "未分类", exact: true }),
   ).toBeVisible();
   await expect(picker).toHaveCount(0);
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
 
   await nav.getByRole("button", { name: "学科", exact: true }).click();
   await page.getByRole("button", { name: /高等数学示例教材/ }).click();
@@ -44,6 +46,29 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
 
   const reader = page.getByRole("region", { name: "笔记阅读区" });
   const chat = page.getByRole("region", { name: "聊天栏" });
+  const firstNote = "页签测试笔记甲";
+  const secondNote = "页签测试笔记乙";
+  const closeNote = (title: string) =>
+    page
+      .getByRole("button", { name: `关闭笔记：${title}`, exact: true })
+      .click();
+  await expect(
+    chat.getByText(`笔记 · ${secondNote}`, { exact: true }),
+  ).toBeVisible();
+  await closeNote(secondNote);
+  await expect(
+    chat.getByText(`笔记 · ${firstNote}`, { exact: true }),
+  ).toBeVisible();
+  await closeNote(firstNote);
+  await expect(list).toBeVisible();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await expect(chat.getByRole("tab")).toHaveCount(0);
+  await expect(chat.getByText(/^笔记 · /)).toHaveCount(0);
+
+  await list.getByRole("button", { name: firstNote, exact: true }).click();
+  await page.getByRole("button", { name: "打开笔记", exact: true }).click();
+  await picker.getByRole("button", { name: secondNote, exact: true }).click();
   await chat.getByRole("button", { name: "在聊天栏新建对话" }).click();
   await expect(chat.getByRole("tab", { selected: true })).toHaveText(/^新对话/);
   await draft.fill("保留在笔记的草稿");
@@ -92,14 +117,15 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await page.getByRole("button", { name: "关闭笔记：页签测试笔记乙" }).click();
+  await closeNote(secondNote);
   await expect(
     page.getByRole("heading", { name: "页签测试笔记甲" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "关闭笔记：页签测试笔记甲" }).click();
+  await closeNote(firstNote);
   await expect(list).toBeVisible();
   await expect(picker).toHaveCount(0);
   await expect(draft).toHaveValue("保留在笔记的草稿");
+  await expect(chat.getByText(/^笔记 · /)).toHaveCount(0);
 });
 
 test("独立新建笔记并在离开编辑时处理未保存的内容", async ({ page }) => {
@@ -240,10 +266,103 @@ test("独立新建笔记并在离开编辑时处理未保存的内容", async ({
     .getByRole("navigation", { name: "功能菜单" })
     .getByRole("button", { name: "笔记", exact: true })
     .click();
-  await list.getByRole("button", { name: pendingBook, exact: true }).click();
+  await expect(
+    list.getByRole("button", { name: pendingBook, exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     list.getByRole("button", { name: "保存后关闭的笔记", exact: true }),
   ).toBeVisible();
+});
+
+test("上下拖动笔记本和笔记后，刷新保留顺序", async ({ page }) => {
+  await page.goto("/");
+  const notes = page.getByRole("button", { name: "笔记", exact: true });
+  await notes.click();
+  const books = page.getByRole("navigation", { name: "笔记本" });
+  const book = `排序验收 ${Date.now()}`;
+  await books.getByRole("button", { name: "新建笔记本" }).click();
+  const createBook = page.getByRole("dialog", { name: "新建笔记本" });
+  await createBook.getByRole("textbox", { name: "名称" }).fill(book);
+  await createBook.getByRole("button", { name: "创建", exact: true }).click();
+  const bookButton = books.getByRole("button", { name: book, exact: true });
+  await expect(bookButton).toHaveAttribute("aria-pressed", "true");
+  const list = page.getByRole("group", { name: `${book}条目`, exact: true });
+  const reader = page.getByRole("region", { name: "笔记阅读区" });
+  for (const title of ["排序甲", "排序乙"]) {
+    await list.getByRole("button", { name: "新建笔记" }).click();
+    await page
+      .getByRole("dialog", { name: "新建笔记" })
+      .getByRole("button", { name: "开始编辑" })
+      .click();
+    await reader.getByRole("textbox", { name: "笔记标题" }).fill(title);
+    await reader
+      .locator('[contenteditable="true"][aria-label="笔记正文"]')
+      .fill("测试正文");
+    await reader.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      reader.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    await reader
+      .getByRole("button", { name: `关闭笔记：${title}`, exact: true })
+      .click();
+  }
+  const handle = (title: string) =>
+    page.getByRole("button", { name: `调整顺序：${title}`, exact: true });
+  async function drag(
+    source: string,
+    target: string,
+    edge: "before" | "after",
+  ) {
+    const from = await handle(source).boundingBox();
+    const to = await handle(target).boundingBox();
+    if (!from || !to) throw new Error("未找到拖动把手");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    const targetY = edge === "before" ? to.y + 3 : to.y + to.height - 3;
+    await page.mouse.move(to.x + to.width / 2, targetY, { steps: 12 });
+    await expect(handle(target).locator("..")).toHaveAttribute(
+      "data-drop-edge",
+      edge,
+    );
+    await page.mouse.up();
+  }
+  const firstBook = await books
+    .locator("[data-reorder-id] > button")
+    .first()
+    .getAttribute("aria-label");
+  await drag(book, firstBook!, "before");
+  await expect(
+    books.locator("[data-reorder-id] > button").first(),
+  ).toHaveAttribute("aria-label", book);
+  await expect(bookButton).toHaveAttribute("aria-pressed", "true");
+  await drag("排序甲", "排序乙", "before");
+  const noteButtons = list.locator("[data-reorder-id] > button:first-child");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
+  await drag("排序甲", "排序乙", "after");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序乙");
+  await handle("排序甲").press("ArrowUp");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
+
+  const from = await handle("排序甲").boundingBox();
+  const otherColumn = await handle(firstBook!).boundingBox();
+  if (!from || !otherColumn) throw new Error("未找到拖动把手");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    otherColumn.x + otherColumn.width / 2,
+    otherColumn.y + otherColumn.height / 2,
+    { steps: 10 },
+  );
+  await page.mouse.up();
+  await expect(noteButtons).toHaveCount(2);
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
+  await page.reload();
+  await notes.click();
+  await expect(
+    books.locator("[data-reorder-id] > button").first(),
+  ).toHaveAttribute("aria-label", book);
+  await expect(bookButton).toHaveAttribute("aria-pressed", "true");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
 });
 
 test("显示设置可切换夜间模式", async ({ page }) => {
@@ -277,7 +396,7 @@ test("聊天栏即时预览并保存对话字号，题目字号保持原值", as
   await expect(set).toBeVisible();
   await expect(set).toHaveJSProperty("open", false);
   await set.locator("summary").click();
-  await set.getByRole("button", { name: /平方根函数的极限/ }).click();
+  await set.getByRole("button", { name: /^平方根函数的极限 M001/ }).click();
   await expect(
     page
       .getByRole("region", { name: "题目阅读栏" })

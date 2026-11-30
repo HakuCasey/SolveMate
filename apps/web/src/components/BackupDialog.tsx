@@ -19,7 +19,7 @@ import {
 } from "../backups/client";
 import { DataDirectorySettings } from "./DataDirectorySettings";
 import { ExportDialog } from "./ExportDialog";
-import picker from "../research/QuestionResearchPanel.module.css";
+import picker from "./ContentPickerDialog.module.css";
 import library from "./SubjectContentList.module.css";
 import styles from "./ExportDialog.module.css";
 import backupStyles from "./BackupDialog.module.css";
@@ -195,7 +195,7 @@ export function BackupDialog({
             }
           }}
         >
-          <header className={picker.pickerHeader}>
+          <header className={picker.header}>
             <Dialog.Title>
               <ArchiveRestore />
               备份与恢复

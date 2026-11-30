@@ -5,7 +5,13 @@ import {
 } from "../operations/store";
 import { isStaleData } from "./errors";
 export type DataScope =
-  "records" | "materials" | "annotations" | "content" | "ai" | "study";
+  | "records"
+  | "materials"
+  | "annotations"
+  | "content"
+  | "ai"
+  | "study"
+  | "listOrders";
 const resourceNames: Record<DataScope, string> = {
   records: "对话、笔记和配置",
   materials: "资料列表",
@@ -13,6 +19,7 @@ const resourceNames: Record<DataScope, string> = {
   content: "社区内容记录",
   ai: "AI 配置",
   study: "学习时长",
+  listOrders: "条目顺序",
 };
 interface Resource {
   read: () => Promise<unknown>;

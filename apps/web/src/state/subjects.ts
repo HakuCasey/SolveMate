@@ -1,5 +1,6 @@
 import { DataRequestError } from "../refresh/errors";
 import type { AppData, Subject } from "@solvemate/contracts";
+import { moveEntries, type EntryMove } from "./entry-order";
 
 type OfficialSubject = { id: string; title: string };
 
@@ -48,8 +49,18 @@ export function subjectCatalog(
       { id: item.id, title: item.title, deleted: false },
     ]),
   );
-  saved.forEach((item) => catalog.set(item.id, item));
-  return [...catalog.values()];
+  for (const item of saved) catalog.delete(item.id);
+  return [...saved, ...catalog.values()];
+}
+
+export function reorderSubjects(
+  data: AppData,
+  official: OfficialSubject[],
+  move: EntryMove,
+): AppData {
+  const { records, active } = createSubjectDirectory(official, data.subjects);
+  const subjects = moveEntries(records, move, active);
+  return subjects === records ? data : { ...data, subjects };
 }
 
 function subjectTitle(value: string, catalog: Subject[], ownId?: string) {

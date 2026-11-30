@@ -39,6 +39,8 @@ import {
 import styles from "./NotebookList.module.css";
 import management from "./NoteManagement.module.css";
 import { NoteSources } from "./NoteSources";
+import { useListReorder } from "./useListReorder";
+import { ReorderError, ReorderGrip } from "./ReorderGrip";
 
 const NotebookExportDialog = lazy(() =>
   import("./NotebookExportDialog").then((module) => ({
@@ -72,7 +74,7 @@ export function NotebookList({
   relations: LearningRelations;
   directory: SubjectDirectory;
   activeNoteId: string | null;
-  selectedNotebookId: string;
+  selectedNotebookId: string | null;
   onNotebookChange: (id: string) => void;
   onSelect: (id: string) => void;
   onCreateNotebook: (title: string) => Promise<string>;
@@ -84,6 +86,19 @@ export function NotebookList({
   const { notebooks, notes } = library;
   const activeNotebook =
     notebooks.find((book) => book.id === selectedNotebookId) ?? notebooks[0];
+  const reorder = useListReorder((notebookId, move) => {
+    if (
+      !notebookId &&
+      activeNotebook &&
+      selectedNotebookId !== activeNotebook.id
+    )
+      onNotebookChange(activeNotebook.id);
+    return onAction(
+      notebookId
+        ? { kind: "reorderNote", notebookId, ...move }
+        : { kind: "reorderNotebook", ...move },
+    );
+  });
   const [selection, setSelection] = useState<{
     notebookId: string;
     notes: { id: string; revision: number }[];
@@ -101,23 +116,32 @@ export function NotebookList({
     const active = notebook.id === activeNotebook?.id;
     return (
       <ContextMenu.Root key={notebook.id}>
-        <ContextMenu.Trigger asChild>
-          <button
-            className={styles.notebookButton}
-            aria-label={notebook.title}
-            aria-pressed={active}
-            onClick={() => {
-              onNotebookChange(notebook.id);
-              setSelection(null);
-            }}
-          >
-            <NotebookPen className={styles.bookIcon} aria-hidden="true" />
-            <strong>{notebook.title}</strong>
-            <span>
-              {notes.filter((note) => note.notebookId === notebook.id).length}
-            </span>
-          </button>
-        </ContextMenu.Trigger>
+        <div
+          className={styles.notebookRow}
+          data-active={active}
+          {...reorder.rowProps(notebook.id)}
+        >
+          <ContextMenu.Trigger asChild>
+            <button
+              className={styles.notebookButton}
+              aria-label={notebook.title}
+              aria-pressed={active}
+              onClick={() => {
+                onNotebookChange(notebook.id);
+                setSelection(null);
+              }}
+            >
+              <NotebookPen className={styles.bookIcon} aria-hidden="true" />
+              <strong>{notebook.title}</strong>
+              <span>
+                {notes.filter((note) => note.notebookId === notebook.id).length}
+              </span>
+            </button>
+          </ContextMenu.Trigger>
+          {notebooks.length > 1 && (
+            <ReorderGrip name={notebook.title} reorder={reorder} />
+          )}
+        </div>
         <ContextMenu.Portal>
           <ContextMenu.Content
             className={management.menu}
@@ -160,10 +184,11 @@ export function NotebookList({
     const selecting = selection?.notebookId === notebook.id;
     return (
       <div
-        className={styles.entries}
         role="group"
         aria-label={`${notebook.title}条目`}
+        data-reorder-scope={notebook.id}
       >
+        <ReorderError reorder={reorder} scope={notebook.id} />
         {!selecting && (
           <div className={styles.entryActions}>
             {items.length > 1 && (
@@ -222,6 +247,7 @@ export function NotebookList({
               <ContextMenu.Trigger asChild disabled={selecting}>
                 <div
                   className={styles.entry}
+                  {...reorder.rowProps(note.id, notebook.id)}
                   data-active={
                     selecting
                       ? selection.notes.some((item) => item.id === note.id)
@@ -314,6 +340,9 @@ export function NotebookList({
                       onMessage={onMessage}
                     />
                   )}
+                  {!selecting && items.length > 1 && (
+                    <ReorderGrip name={note.title} reorder={reorder} />
+                  )}
                 </div>
               </ContextMenu.Trigger>
               <ContextMenu.Portal>
@@ -366,7 +395,7 @@ export function NotebookList({
   }
   return (
     <section className={styles.library} aria-label="笔记列表">
-      <nav className={styles.list} aria-label="笔记本">
+      <nav className={styles.list} aria-label="笔记本" data-reorder-scroll>
         <div className={styles.bookActions}>
           <span>笔记本</span>
           <button
@@ -378,9 +407,10 @@ export function NotebookList({
             <NotebookPlus aria-hidden="true" />
           </button>
         </div>
+        <ReorderError reorder={reorder} />
         {notebooks.map(renderNotebook)}
       </nav>
-      <div className={styles.list}>
+      <div className={styles.list} data-reorder-scroll>
         {activeNotebook && renderEntries(activeNotebook)}
       </div>
       {creation?.kind === "notebook" && (

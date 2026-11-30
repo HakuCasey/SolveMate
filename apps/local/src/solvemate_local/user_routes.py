@@ -1,6 +1,6 @@
 """本机用户记录接口；所有写入沿用本机来源与客户端标识检查。"""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
@@ -16,6 +16,19 @@ class StateWrite(RequestModel):
     value: dict
     expectedRevision: int = Field(ge=0)
     expectedStoreId: str | None = None
+
+
+OrderIds = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=512)]],
+    Field(min_length=2, max_length=30000),
+]
+
+
+class ListOrderWrite(RequestModel):
+    scope: str = Field(min_length=1, max_length=1024)
+    ids: OrderIds
+    expected: OrderIds | None
+    storeId: str = Field(min_length=1, max_length=100)
 
 
 class PackageRecord(RequestModel):
@@ -87,6 +100,18 @@ def save(body: StateWrite, request: Request):
 @router.post("/migrate")
 def migrate(body: MigrationWrite, request: Request):
     return request.app.state.user.migrate(body.model_dump())
+
+
+@router.get("/list-orders")
+def list_orders(request: Request):
+    return request.app.state.user.list_orders()
+
+
+@router.put("/list-orders")
+def save_list_order(body: ListOrderWrite, request: Request):
+    return request.app.state.user.save_list_order(
+        body.scope, body.ids, body.expected, body.storeId
+    )
 
 
 @router.get("/content")

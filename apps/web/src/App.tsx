@@ -1,4 +1,6 @@
 import { useDataRefresh } from "./refresh/useDataRefresh";
+import { useListOrders } from "./storage/useListOrders";
+import { moveEntries } from "./state/entry-order";
 import { useOperationAttention } from "./operations/useOperationAttention";
 import { operations } from "./operations/store";
 import { materialLocation as toMaterialLocation } from "./materials/location";
@@ -102,6 +104,7 @@ import {
   applyRobotAi,
 } from "./state/conversations";
 import { NotebookList } from "./components/NotebookList";
+import { useNotebookSelection } from "./components/useNotebookSelection";
 import { ConversationList } from "./components/ConversationList";
 import { SidebarLayout } from "./components/SidebarLayout";
 import { Sidebar } from "./components/Sidebar";
@@ -111,6 +114,7 @@ import {
   addSubject,
   renameSubject,
   removeSubject,
+  reorderSubjects,
   createSubjectDirectory,
 } from "./state/subjects";
 import { SubjectContentList } from "./components/SubjectContentList";
@@ -208,6 +212,7 @@ type View =
   | "library";
 
 const noteTabKey = (id: string) => id;
+const subjectListDraftKey = "pdf";
 
 function questionChatScope(location: LearningLocation): ConversationScope {
   return `question:${"materialId" in location ? locationKey(location) : readingKey(location)}`;
@@ -224,6 +229,7 @@ function LocalWorkspace() {
 
 function Workspace({ content }: { content: OfficialContent }) {
   const storageStatus = useUserStorageStatus();
+  const listOrders = useListOrders();
   const showSaved = useSaveFeedback();
   const [reloadCheckpoint] = useState(loadReloadCheckpoint);
   const [chatDraftEdits, setChatDraftEdits] = useState<
@@ -500,9 +506,7 @@ function Workspace({ content }: { content: OfficialContent }) {
   const documentTabs = useOpenTabs<MaterialLocation>(readingDocumentKey);
   const researchTabs = useOpenTabs<MaterialLocation>(readingDocumentKey);
   const noteTabs = useOpenTabs(noteTabKey);
-  const [selectedNotebookId, setSelectedNotebookId] = useState(
-    unclassifiedNotebookId,
-  );
+  const [selectedNotebookId, setSelectedNotebookId] = useNotebookSelection();
   const noteEdit = useNoteDraft(
     async (draft) => {
       const { id, title, content } = draft;
@@ -660,11 +664,12 @@ function Workspace({ content }: { content: OfficialContent }) {
   const subjectList =
     view === "library" || (view === "materials" && !subjectMaterial);
   const pdfWorkspace = subjectMaterial?.pageNumber !== undefined;
-  // 关闭最后一份资料后，列表仍可显示该阅读工作区的对话和草稿。
-  const pdfDiscussionDraftKey =
-    pdfWorkspace || subjectList
-      ? (pdfDraftKey ?? (pdfWorkspace ? documentKey : null))
-      : null;
+  // 从列表打开资料时继续当前草稿，也能找回早期按资料保存的草稿。
+  const activePdfDraftKey =
+    pdfDraftKey ??
+    (hasConversationDraft(conversationDraft(chatDrafts[subjectListDraftKey]))
+      ? subjectListDraftKey
+      : null);
   const activePdf = pdfWorkspace ? subjectMaterial : null;
   const workspaceMaterial = researchSource
     ? toMaterialLocation(researchSource)
@@ -723,10 +728,12 @@ function Workspace({ content }: { content: OfficialContent }) {
         ? documentKey
         : quoteKey;
   const emptyDraftKey =
-    isResearchView || isNotesView
-      ? emptyReferenceKey
-      : (pdfDiscussionDraftKey ??
-        (inReader ? emptyReferenceKey : "ordinary-chat"));
+    chatScope === "pdf"
+      ? (activePdfDraftKey ??
+        (pdfWorkspace ? documentKey : subjectListDraftKey))
+      : isResearchView || isNotesView || inReader
+        ? emptyReferenceKey
+        : "ordinary-chat";
   const chatDraftKey = currentTab
     ? conversationDraftKey(currentTab.id)
     : emptyDraftKey;
@@ -1044,15 +1051,7 @@ function Workspace({ content }: { content: OfficialContent }) {
     : [];
   const materialList = subjectList || (isResearchView && !researchSource);
   const noteList = isNotesView && !noteTab;
-  const hasChatWork =
-    !!currentTab || hasConversationDraft(draft) || !!chatTabs.state[chatScope];
-  const supportsChat =
-    inReader ||
-    view === "conversations" ||
-    isNotesView ||
-    isResearchView ||
-    (subjectList && (!!pdfDiscussionDraftKey || !!chatTabs.state.pdf));
-  const showChat = supportsChat && (!(materialList || noteList) || hasChatWork);
+  const showChat = view !== "robots" && view !== "content";
   async function manageConversation(
     id: string,
     change: ConversationChange,
@@ -1164,7 +1163,10 @@ function Workspace({ content }: { content: OfficialContent }) {
       : undefined;
 
   function openPdf(location: MaterialLocation) {
-    setPdfDraftKey((previous) => previous ?? readingDocumentKey(location));
+    setPdfDraftKey(
+      (previous) =>
+        previous ?? activePdfDraftKey ?? readingDocumentKey(location),
+    );
     setSubjectQuestion(null);
     documentTabs.open(location);
     updateData((previous) => ({
@@ -1984,6 +1986,12 @@ function Workspace({ content }: { content: OfficialContent }) {
       <SubjectContentList
         scope={{ ...scope, courseId }}
         directory={subjectDirectory}
+        orders={listOrders}
+        onReorderSubjects={async (move) => {
+          await saveChanges((previous) =>
+            reorderSubjects(previous, sourceCourses, move),
+          );
+        }}
         onCreateSubject={createSubject}
         onUploaded={(id) => {
           if (inDialog || isResearchView) changeSubject(id);
@@ -2249,7 +2257,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             <ResizableColumns
               key={showChat ? "split" : "static"}
               className={showChat ? styles.columns : styles.singleColumn}
-              hidden={view === "robots" || view === "content"}
+              hidden={!showChat}
               enabled={showChat}
               separatorLabel={
                 view === "notes" ? "调整笔记与对话宽度" : undefined
@@ -2383,6 +2391,7 @@ function Workspace({ content }: { content: OfficialContent }) {
               {view === "conversations" && (
                 <ConversationList
                   relations={relations}
+                  orders={listOrders}
                   conversations={data.conversations.filter(
                     (item) => item.status !== "deleted",
                   )}
@@ -2621,6 +2630,12 @@ function Workspace({ content }: { content: OfficialContent }) {
                 robots={data.robots}
                 defaultRobotId={data.defaultRobotId}
                 onChange={changeRobots}
+                onReorder={async (move) => {
+                  await saveChanges((previous) => ({
+                    ...previous,
+                    robots: moveEntries(previous.robots, move),
+                  }));
+                }}
                 onImport={async (robot) => {
                   const id = crypto.randomUUID();
                   const saved = await saveChanges(

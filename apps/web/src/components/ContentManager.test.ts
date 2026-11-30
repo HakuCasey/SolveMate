@@ -47,6 +47,7 @@ function render(
           error: "",
           busy: null,
           refresh: async () => {},
+          reorder: async () => createInitialData(),
           save: async () => createInitialData(),
           select: async () => createInitialData(),
           rename: async () => createInitialData(),

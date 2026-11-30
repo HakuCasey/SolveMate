@@ -26,6 +26,45 @@ import {
 } from "./notes";
 
 describe("notebook and note metadata", () => {
+  it("reorders books and notes without changing metadata or other books' notes", () => {
+    const initial = createStudyFixture();
+    const library = initial.noteLibrary!;
+    const [first, second, third, fourth] = library.notes;
+    library.notes = [first, third, second, fourth];
+    const directory = createSubjectDirectory(courses, initial.subjects);
+    const changed = applyNoteAction(initial, directory, {
+      kind: "reorderNote",
+      notebookId: first.notebookId,
+      id: first.id,
+      targetId: second.id,
+      edge: "after",
+    });
+    expect(changed.noteLibrary!.notes).toEqual([second, third, first, fourth]);
+    expect(changed.noteLibrary!.notes[2]).toBe(first);
+    const [firstBook, secondBook, unclassified] = library.notebooks;
+    const sorted = applyNoteAction(changed, directory, {
+      kind: "reorderNotebook",
+      id: unclassified.id,
+      targetId: firstBook.id,
+      edge: "before",
+    });
+    expect(sorted.noteLibrary!.notebooks).toEqual([
+      unclassified,
+      firstBook,
+      secondBook,
+    ]);
+    expect(sorted.noteLibrary!.notes).toBe(changed.noteLibrary!.notes);
+    expect(() =>
+      applyNoteAction(changed, directory, {
+        kind: "reorderNote",
+        notebookId: first.notebookId,
+        id: first.id,
+        targetId: third.id,
+        edge: "before",
+      }),
+    ).toThrow("条目已变化");
+  });
+
   it("creates a notebook with a stable id and shares validation with note creation", () => {
     const initial = createStudyFixture();
     const saved = addNotebook(initial, "notebook-new", "  Review  ");

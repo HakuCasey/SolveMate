@@ -7,7 +7,10 @@ import { useSaveFeedback } from "../components/SaveFeedback";
 import { TeachingToolActions } from "./TeachingToolActions";
 import { customTool, readToolText, toolTitle } from "./state";
 import type { TeachingTools } from "./useTeachingTools";
+import picker from "../components/ContentPickerDialog.module.css";
 import styles from "./QuestionResearchPanel.module.css";
+import { ReorderError, ReorderGrip } from "../components/ReorderGrip";
+import { useListReorder } from "../components/useListReorder";
 
 type ImportTarget = "skill" | "template";
 
@@ -42,6 +45,9 @@ export function ToolChoiceDialog({
   const release = useUnsavedForm("teaching-tool-editor", dirty);
   const feedback = useSaveFeedback();
   const busy = !!tools.busy || importing;
+  const reorder = useListReorder(async (_scope, move) => {
+    await tools.reorder(move);
+  });
 
   function load(tool?: TeachingTool) {
     const saved = tool ? structuredClone(tool) : undefined;
@@ -100,7 +106,7 @@ export function ToolChoiceDialog({
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className={styles.overlay} />
+          <Dialog.Overlay className={picker.overlay} />
           <Dialog.Content
             className={styles.toolDialog}
             onInteractOutside={(event) => event.preventDefault()}
@@ -108,7 +114,7 @@ export function ToolChoiceDialog({
               if (busy) event.preventDefault();
             }}
           >
-            <header className={styles.pickerHeader}>
+            <header className={picker.header}>
               <Dialog.Title>
                 <Wrench />
                 工具选择
@@ -122,7 +128,12 @@ export function ToolChoiceDialog({
             </Dialog.Description>
             <div className={styles.toolWorkspace}>
               <aside className={styles.toolRail} aria-label="工具列表">
-                <div className={styles.toolList}>
+                <ReorderError reorder={reorder} />
+                <div
+                  className={styles.toolList}
+                  data-reorder-scroll
+                  data-reorder-adaptive
+                >
                   {tools.items.map((tool) => (
                     <TeachingToolActions
                       key={tool.id}
@@ -138,16 +149,28 @@ export function ToolChoiceDialog({
                         else load();
                       }}
                     >
-                      <button
-                        aria-current={
-                          original?.id === tool.id ? "true" : undefined
-                        }
-                        disabled={busy}
-                        onClick={() => requestLoad(tool)}
-                        title={toolTitle(tool)}
+                      <div
+                        className={styles.toolRow}
+                        {...reorder.rowProps(tool.id)}
                       >
-                        {toolTitle(tool)}
-                      </button>
+                        <button
+                          aria-current={
+                            original?.id === tool.id ? "true" : undefined
+                          }
+                          disabled={busy}
+                          onClick={() => requestLoad(tool)}
+                          title={toolTitle(tool)}
+                        >
+                          {toolTitle(tool)}
+                        </button>
+                        {tools.items.length > 1 && (
+                          <ReorderGrip
+                            name={toolTitle(tool)}
+                            reorder={reorder}
+                            disabled={busy}
+                          />
+                        )}
+                      </div>
                     </TeachingToolActions>
                   ))}
                   {!tools.items.length && (

@@ -46,8 +46,14 @@ export {
 export async function prepareUserStorage(
   force = false,
 ): Promise<unknown | null> {
+  const previousFailure = userStorageStatus.snapshot().loadFailure;
   try {
     await ensureUserStorage(force);
+    if (
+      previousFailure instanceof MigrationRequired &&
+      userStorageStatus.snapshot().loadFailure === previousFailure
+    )
+      publishStorageStatus({ loadFailure: null });
     return null;
   } catch (error) {
     const failure = error ?? new Error("浏览器记录未能读取，原记录已保留。");

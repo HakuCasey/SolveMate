@@ -7,6 +7,8 @@ test("备份与恢复对话框展示导出/恢复与数据路径", async ({ page
   await page.getByRole("button", { name: "系统设置", exact: true }).click();
   await page.getByRole("button", { name: "备份与恢复", exact: true }).click();
 
+  const dialog = page.getByRole("dialog", { name: "备份与恢复", exact: true });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("导出备份")).toBeVisible();
   await expect(page.getByText("恢复备份")).toBeVisible();
   await expect(

@@ -22,8 +22,26 @@ test("学科恢复资料页签，关完回列表并保留对话草稿与引用",
   await subject.click();
   await expect(list).toBeVisible();
   await expect(picker).toHaveCount(0);
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await draft.fill("保留在学科的草稿");
   await list.getByRole("button", { name: "C 语言", exact: true }).click();
   await list.getByRole("button", { name: new RegExp(cBook) }).click();
+  const defaultCitation = chat.getByRole("button", {
+    name: /C 语言示例教材 · 第 \d+ 页/,
+  });
+  await expect(defaultCitation).toBeVisible();
+  await expect(draft).toHaveValue("保留在学科的草稿");
+  await draft.fill("");
+  await close(cBook).click();
+  await expect(list).toBeVisible();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await expect(defaultCitation).toHaveCount(0);
+
+  await draft.fill("保留在学科的草稿");
+  await list.getByRole("button", { name: new RegExp(cBook) }).click();
+  await expect(draft).toHaveValue("保留在学科的草稿");
   await pageInput.fill("7");
   await pageInput.press("Enter");
   await expect(pageInput).toHaveValue("7");
@@ -33,7 +51,6 @@ test("学科恢复资料页签，关完回列表并保留对话草稿与引用",
   await page.getByLabel("结束页").fill("4");
   await page.getByRole("button", { name: "确认", exact: true }).click();
   await expect(chat.getByText(/C 语言示例教材 · 第 2–4 页/)).toBeVisible();
-  await draft.fill("保留在学科的草稿");
 
   await openAnother.click();
   await expect(picker).toBeVisible();

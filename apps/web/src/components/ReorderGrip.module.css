@@ -1,0 +1,63 @@
+button.handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-self: center;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--sm-soft);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+button.handle:hover,
+button.handle:focus-visible {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+button.handle[aria-disabled="true"] {
+  cursor: wait;
+}
+button.handle svg {
+  width: 14px;
+  height: 14px;
+}
+:global([data-reorder-id]) {
+  position: relative;
+}
+:global([data-reorder-id][data-dragging="true"]) {
+  opacity: 0.55;
+}
+:global([data-reorder-id][data-drop-edge])::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sm-accent);
+  pointer-events: none;
+}
+:global([data-reorder-id][data-drop-edge="before"])::after {
+  inset-block-start: 0;
+}
+:global([data-reorder-id][data-drop-edge="after"])::after {
+  inset-block-end: 0;
+}
+:global([data-reorder-id][data-drop-horizontal])::after {
+  inset: 4px auto 4px 0;
+  width: 2px;
+  height: auto;
+}
+:global(
+  [data-reorder-id][data-drop-horizontal][data-drop-edge="after"]
+)::after {
+  inset-inline: auto 0;
+}
+.error {
+  color: var(--sm-danger);
+  font-size: 12px;
+  margin: 6px 4px;
+}

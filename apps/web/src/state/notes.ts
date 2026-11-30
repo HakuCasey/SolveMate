@@ -16,6 +16,7 @@ import {
 } from "@solvemate/contracts";
 import type { SubjectDirectory } from "./subjects";
 import { DataRequestError, requireCurrentRecord } from "../refresh/errors";
+import { moveEntries, type EntryMove } from "./entry-order";
 
 export const unclassifiedNotebookId = "notebook-unclassified";
 const systemNotebook: Notebook = {
@@ -28,6 +29,8 @@ export type NoteDestination =
   { kind: "existing"; notebookId: string } | { kind: "new"; title: string };
 
 export type NoteAction =
+  | ({ kind: "reorderNotebook" } & EntryMove)
+  | ({ kind: "reorderNote"; notebookId: string } & EntryMove)
   | {
       kind: "mergeNotes";
       notebookId: string;
@@ -66,6 +69,9 @@ export function applyNoteAction(
   action: NoteAction,
 ): AppData {
   switch (action.kind) {
+    case "reorderNotebook":
+    case "reorderNote":
+      return reorderNoteLibrary(data, action);
     case "mergeNotes":
       return mergeNotes(data, action.notebookId, action.notes);
     case "renameNotebook":
@@ -93,6 +99,30 @@ export function applyNoteAction(
         action.revision,
       );
   }
+}
+
+function reorderNoteLibrary(
+  data: AppData,
+  action: Extract<NoteAction, { kind: "reorderNotebook" | "reorderNote" }>,
+): AppData {
+  const library = libraryOf(data);
+  const notebooks =
+    action.kind === "reorderNotebook"
+      ? moveEntries(library.notebooks, action)
+      : library.notebooks;
+  const notes =
+    action.kind === "reorderNote"
+      ? moveEntries(
+          library.notes,
+          action,
+          library.notes.filter((note) => note.notebookId === action.notebookId),
+        )
+      : library.notes;
+  if (notebooks === library.notebooks && notes === library.notes) return data;
+  return {
+    ...data,
+    noteLibrary: { ...library, notes, notebooks },
+  };
 }
 
 /** 首次使用或旧记录缺少笔记库时，建立空的“未分类”笔记本。 */
