@@ -8,7 +8,7 @@ export async function packageFixture(
   options: {
     badReference?: boolean;
     extraFile?: boolean;
-    invalidQuestions?: boolean;
+    invalidMemory?: boolean;
     pdf?: boolean;
     badPdfIndex?: boolean;
   } = {},
@@ -17,7 +17,6 @@ export async function packageFixture(
   const descriptors: ContentFile[] = [];
   const declarations: [string, ContentFile["kind"], string][] = [
     ["B001", "textbook", "textbooks/primer.md"],
-    ["calculus-questions", "questions", "questions/questions.json"],
     [
       "calculus-learning-points",
       "learning-points",
@@ -40,16 +39,16 @@ export async function packageFixture(
         new URL(`../../../../data/calculus/${path}`, import.meta.url),
       ),
     );
-    if (kind === "questions" && marker) {
+    if (kind === "learning-points" && marker) {
       const data = JSON.parse(new TextDecoder().decode(bytes));
-      data.questions[0].question += `\n${marker}`;
+      data.points[0].title += marker;
       bytes = new TextEncoder().encode(JSON.stringify(data));
     }
-    if (kind === "questions" && options.invalidQuestions)
-      bytes = new TextEncoder().encode('{"course":"高等数学","questions":[]}');
+    if (kind === "discussion-points" && options.invalidMemory)
+      bytes = new TextEncoder().encode('{"course":"高等数学","points":[]}');
     if (kind === "learning-points" && options.badReference) {
       const data = JSON.parse(new TextDecoder().decode(bytes));
-      data.points[0].source.question_ids = ["M999"];
+      data.points[0].source.textbook = "../textbooks/primer.md#missing";
       bytes = new TextEncoder().encode(JSON.stringify(data));
     }
     if (kind === "textbook-pages" && options.badPdfIndex) {

@@ -60,6 +60,7 @@ class MaterialRename(RequestModel):
 
 class MaterialDelete(RequestModel):
     expectedRevision: int = Field(ge=1)
+    deleteCopies: bool = False
 
 
 class ConnectionState(RequestModel):
@@ -148,7 +149,16 @@ class ReadingReference(RequestModel):
         self._resource_path = str(path)
 
 
+class ChatFile(RequestModel):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    name: str = Field(min_length=1, max_length=255)
+    size: int = Field(ge=0, le=104857600)
+
+
 class HistoryMessage(RequestModel):
+    files: list[ChatFile] = Field(
+        default_factory=list, max_length=10, exclude_if=lambda v: not v
+    )
     research: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     id: str | None = Field(
         default=None, max_length=200, exclude_if=lambda value: value is None
@@ -164,6 +174,9 @@ class HistoryMessage(RequestModel):
 
 
 class TurnRequest(RequestModel):
+    files: list[ChatFile] = Field(
+        default_factory=list, max_length=10, exclude_if=lambda v: not v
+    )
     research: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     _legacy_conversation_snapshot: dict | None = PrivateAttr(default=None)
     conversationSnapshot: dict | None = None
@@ -179,7 +192,10 @@ class TurnRequest(RequestModel):
     id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,100}$")
     conversationId: str = Field(pattern=r"^[a-zA-Z0-9-]{1,100}$")
     userMessageId: str = Field(min_length=1, max_length=200)
-    text: str = Field(min_length=1, max_length=10000)
+    text: str = Field(max_length=10000)
+    imageIds: list[str] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     teacher: Teacher
     model: str = Field(default="", max_length=1000)
     reasoningEffort: str = Field(default="", max_length=100)
@@ -195,6 +211,10 @@ class TurnRequest(RequestModel):
 
     @model_validator(mode="after")
     def shared_contract(self):
+        if len({f.id for f in self.files}) != len(self.files):
+            raise ValueError("附件编号不能重复。")
+        if not self.text.strip() and not self.imageIds and not self.files:
+            raise ValueError("请输入消息或添加附件。")
         if self.conversationSnapshot:
             if self.conversationSnapshot.get("schemaVersion") == 2:
                 self._legacy_conversation_snapshot = self.conversationSnapshot

@@ -18,6 +18,10 @@ def invalid(message):
     return UserDataError(message, "invalid_data_directory", 422)
 
 
+def location_file(default):
+    return default.parent / f".{default.name}-location.json"
+
+
 def existing_store(path):
     database = path / "app.sqlite3"
     if not database.is_file():
@@ -34,7 +38,7 @@ def existing_store(path):
 class DataLocation:
     def __init__(self, default, configurable=True):
         self.default = Path(default).resolve()
-        self.file = self.default.parent / f".{self.default.name}-location.json"
+        self.file = location_file(self.default)
         self.configurable = configurable
         self.current = self.default
         self.pending = None
@@ -44,7 +48,14 @@ class DataLocation:
             self.current = Path(config["current"])
             self.pending = config.get("pending")
             self.error = config.get("error", "")
-            if not self.current.is_absolute() or not existing_store(self.current):
+            initialize = (
+                config.get("initialize") is True
+                and self.current.is_dir()
+                and self.current.resolve() == self.current
+            )
+            if not self.current.is_absolute() or not (
+                existing_store(self.current) or initialize
+            ):
                 self.error = f"无法读取 {self.current}。本次使用默认目录，请重新连接磁盘后重启，或另选目录。"
                 self.current = self.default
                 self.pending = None
@@ -73,10 +84,15 @@ class DataLocation:
         self.current, self.pending, self.error = current, pending, error
 
     def target(self, raw, migrate):
-        path = Path(raw.strip()).expanduser()
-        if not path.is_absolute():
-            raise invalid("请输入完整的文件夹路径。")
-        path = path.resolve()
+        if any(ord(character) < 32 or ord(character) == 127 for character in raw):
+            raise invalid("文件夹路径不能包含控制字符，请重新输入。")
+        try:
+            path = Path(raw.strip()).expanduser()
+            if not path.is_absolute():
+                raise invalid("请输入完整的文件夹路径。")
+            path = path.resolve()
+        except (ValueError, OSError, RuntimeError) as error:
+            raise invalid("无法读取文件夹路径，请检查路径和访问权限。") from error
         if path == self.current:
             return path
         if any(
@@ -92,7 +108,7 @@ class DataLocation:
             and (migrate or not existing_store(path))
         ):
             raise invalid(
-                "迁移需要空文件夹。若要使用已有学习记录，请关闭迁移并选择其数据目录。"
+                "迁移需要空文件夹。若要使用已有用户数据，请关闭迁移并选择其数据目录。"
             )
         return path
 

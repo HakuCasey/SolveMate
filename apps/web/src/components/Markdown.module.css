@@ -14,6 +14,20 @@
   margin-bottom: 0;
 }
 
+.content [data-note-image] {
+  display: inline-block;
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+.content p:has(> [data-note-image] ~ [data-note-image]) > [data-note-image] {
+  max-inline-size: max(min(100%, 152px), calc((100% - 12px) / 2));
+}
+
+.content [data-note-image] ~ [data-note-image] {
+  margin-inline-start: 8px;
+}
+
 .content h1,
 .content h2,
 .content h3,
@@ -73,37 +87,6 @@
   white-space: pre;
 }
 
-.content :global(.katex) {
-  display: inline-block;
-  max-width: 100%;
-  padding-block: 2px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  vertical-align: middle;
-  font-size: 1.1em;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-
-.content :global(.katex-display) {
-  display: block;
-  max-width: 100%;
-  margin: 16px 0;
-  padding: 12px 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overflow-wrap: normal;
-}
-
-.content :global(.katex-display > .katex) {
-  display: block;
-  width: max-content;
-  min-width: 100%;
-  max-width: none;
-  overflow: visible;
-  text-align: center;
-}
-
 .content a {
   color: var(--sm-accent);
   text-underline-offset: 3px;
@@ -128,4 +111,11 @@
   padding: 8px 12px;
   border: 1px solid var(--sm-line);
   text-align: left;
+}
+
+.linkError {
+  display: block;
+  margin-top: 4px;
+  color: var(--sm-danger);
+  font-size: 13px;
 }

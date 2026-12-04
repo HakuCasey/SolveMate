@@ -3,19 +3,9 @@ import robotLimits from "../robot-limits.json";
 
 export const conversationLimits = limits;
 export const maxRobots = robotLimits.maxCount;
-export const appRecordFormat = 4;
+export const appRecordFormat = 8;
 
 export type CourseId = string;
-
-export interface Question {
-  id: string;
-  title: string;
-  topic: string;
-  difficulty: string;
-  question: string;
-  answer: string;
-  explanation: string;
-}
 
 export interface Chapter {
   id: string;
@@ -38,7 +28,6 @@ export interface Textbook {
 
 export interface MemorySource {
   textbook: string;
-  question_ids: string[];
 }
 
 export interface LearningPoint {
@@ -61,7 +50,6 @@ export interface Course {
   id: CourseId;
   title: string;
   version: string;
-  questions: Question[];
   textbooks: Textbook[];
   memory: {
     learningPoints: LearningPoint[];
@@ -100,11 +88,14 @@ import type {
   ReadingReference,
   MaterialLocation,
   QuestionResearchContext,
-  ResearchResource,
-  TeachingTool,
+  TeachingSkill,
+  SkillDraft,
+  ChatFile,
 } from "./ai-metadata.generated";
 
 export interface Message {
+  imageIds?: string[];
+  files?: ChatFile[];
   research?: QuestionResearchContext;
   id: string;
   role: "user" | "assistant";
@@ -136,9 +127,17 @@ export interface DraftReference {
   reference: ReadingReference;
 }
 
-export interface ConversationDraft {
+export interface ConversationDraftContent {
+  research?: import("./ai-metadata.generated").QuestionResearchContext | null;
+  readingContext?: ReadingReference | null;
+  imageIds?: string[];
+  files?: ChatFile[];
   text: string;
   references: DraftReference[];
+}
+
+export interface ConversationDraft extends ConversationDraftContent {
+  savedDrafts?: ConversationDraftContent[];
 }
 
 export interface Notebook {
@@ -159,12 +158,6 @@ export type NoteOrigin =
       pageNumber: number;
     }
   | {
-      kind: "question";
-      materialId: string;
-      version: string;
-      questionId: string;
-    }
-  | {
       kind: "conversation";
       conversationId: string;
       messageIds: [string, ...string[]];
@@ -181,6 +174,8 @@ export interface Note {
   createdAt: number | null;
   updatedAt: number | null;
   origins: NoteOrigin[];
+  /** 从文件导入的来源说明。可跳转的来源由 origins 保存。 */
+  sourceLabels?: string[];
 }
 
 export {
@@ -209,7 +204,7 @@ export interface Settings {
   profileSignature?: string;
   /** 未设置时使用默认宠物；null 表示尚未领养。 */
   petName?: string | null;
-  /** 题目与笔记字号，旧记录也用此值初始化对话字号。 */
+  /** 笔记字号，旧记录也用此值初始化对话字号。 */
   fontSize: number;
   chatFontSize?: number;
   appearance: "light" | "dark";
@@ -224,15 +219,13 @@ export interface Settings {
 export interface QuestionResearchWorkspace {
   source: LearningLocation | null;
   conversationId: string | null;
-  context: QuestionResearchContext;
-  /** 仅用于读取早期自定义模板，新工具统一保存在 tools 中。 */
-  templates: ResearchResource[];
-  tools?: TeachingTool[];
-  selectedToolId?: string | null;
+  skills: TeachingSkill[];
+  selectedSkillId: string | null;
 }
 
 export interface AppData {
   questionResearch?: QuestionResearchWorkspace;
+  skillDrafts?: Record<string, SkillDraft>;
   schemaVersion: typeof appRecordFormat;
   robotCatalogVersion?: 1;
   robots: Robot[];
@@ -249,10 +242,7 @@ export interface AppData {
 
 /** 跨浏览器保存的阅读位置；选区、弹窗和当前页面由窗口自己管理。 */
 export interface ReadingProgress {
-  positions: Record<
-    string,
-    { scroll: { top: number; left: number }; answerVisible: boolean }
-  >;
+  positions: Record<string, { scroll: { top: number; left: number } }>;
   documents: Record<
     string,
     {
@@ -269,10 +259,7 @@ export interface CurrentContent {
   kind: ReadingSelection["kind"];
   title: string;
   topic: string;
-  difficulty: string;
   content: string;
-  answer: string;
-  explanation: string;
 }
 
 export { conversationMetadata } from "./conversation";

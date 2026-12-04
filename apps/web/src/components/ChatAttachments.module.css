@@ -1,0 +1,16 @@
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-inline-size: 0;
+  margin-block: 6px;
+}
+.attachments > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.attachments[data-compact="true"] {
+  margin-block: 3px 0;
+  gap: 4px 8px;
+}

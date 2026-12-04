@@ -3,7 +3,13 @@ import { LoaderCircle } from "lucide-react";
 import type { SessionTurn } from "@solvemate/contracts";
 import styles from "./ChatPanel.module.css";
 
-export function ReplyTimer({ startedAt }: { startedAt: number }) {
+export function ReplyTimer({
+  startedAt,
+  className = styles.elapsed,
+}: {
+  startedAt: number;
+  className?: string;
+}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -11,7 +17,7 @@ export function ReplyTimer({ startedAt }: { startedAt: number }) {
   }, []);
   const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
   return (
-    <span className={styles.elapsed} aria-label={`已用时 ${elapsed} 秒`}>
+    <span className={className} aria-label={`已用时 ${elapsed} 秒`}>
       {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
     </span>
   );

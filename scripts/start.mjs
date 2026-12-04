@@ -281,7 +281,7 @@ async function main() {
   try {
     await manager.run("Checking backend dependencies", python, [
       "-c",
-      "import fastapi, uvicorn, solvemate_server, yaml, jsonschema, pypdf, websockets",
+      "import fastapi, uvicorn, solvemate_server, yaml, jsonschema, pypdf, websockets, httpx2, filelock, PIL, pypdfium2, rapidocr, onnxruntime, reportlab",
     ]);
     await manager.run(
       "Building web application",

@@ -1,25 +1,25 @@
 {
   "schema_version": 1,
-  "updated_on": "2026-12-03",
+  "updated_on": "2026-12-04",
   "categories": [
     {
       "id": "competitions",
-      "title": "竞赛信息",
+      "title": "竞赛",
       "icon": "trophy"
     },
     {
       "id": "courses",
-      "title": "优质课程",
+      "title": "课程",
       "icon": "graduation"
     },
     {
       "id": "ai-tools",
-      "title": "AI 工具",
+      "title": "skills",
       "icon": "sparkles"
     },
     {
       "id": "research",
-      "title": "科研网站",
+      "title": "科研",
       "icon": "microscope"
     }
   ],
@@ -30,12 +30,14 @@
         "competitions"
       ],
       "title": "全国大学生数学建模竞赛",
-      "publisher": "全国大学生数学建模竞赛组委会",
+      "publisher": "中国工业与应用数学学会",
       "description": "面向大学生的数学建模竞赛，可查看参赛通知、历年赛题与竞赛规范。",
       "kind": "competition",
       "tags": [
-        "数学建模",
-        "国赛"
+        "理学",
+        "工学",
+        "经济学",
+        "管理学"
       ],
       "url": "https://www.mcm.edu.cn/",
       "source_url": "https://www.mcm.edu.cn/",
@@ -46,13 +48,15 @@
       "categories": [
         "competitions"
       ],
-      "title": "美国大学生数学建模竞赛 MCM / ICM",
+      "title": "2027 MCM / ICM 美国大学生数学建模竞赛",
       "publisher": "COMAP",
       "description": "以团队协作完成实际问题的数学建模与论文。2027 年赛程已公布，报名由指导教师完成。",
       "kind": "competition",
       "tags": [
-        "数学建模",
-        "美赛"
+        "理学",
+        "工学",
+        "经济学",
+        "管理学"
       ],
       "url": "https://www.contest.comap.com/undergraduate/contests/mcm/",
       "source_url": "https://www.contest.comap.com/undergraduate/contests/mcm/instructions.html",
@@ -74,9 +78,7 @@
       "description": "围绕智能汽车开展控制、电子与软件工程实践。曾以“恩智浦杯”等冠名举办，具体组别与安排查看当届通知。",
       "kind": "competition",
       "tags": [
-        "智能车",
-        "恩智浦杯",
-        "工程实践"
+        "工学"
       ],
       "url": "https://www.smartcar.zone/",
       "source_url": "https://www.smartcar.zone/",
@@ -92,9 +94,7 @@
       "description": "围绕机器人设计、视觉识别、运动控制和团队协作开展竞赛，官网提供规则、公告与技术资料。",
       "kind": "competition",
       "tags": [
-        "机器人",
-        "视觉",
-        "控制"
+        "工学"
       ],
       "url": "https://www.robomaster.com/zh-CN",
       "source_url": "https://www.robomaster.com/zh-CN",
@@ -110,7 +110,6 @@
       "description": "由高校组织的创新训练、创业训练和创业实践项目。申报时间与流程请查看所在学校通知。",
       "kind": "project",
       "tags": [
-        "项目计划",
         "创新创业"
       ],
       "url": "https://www.moe.gov.cn/srcsite/A08/s5672/201907/t20190724_392132.html",
@@ -122,14 +121,12 @@
       "categories": [
         "courses"
       ],
-      "title": "吴恩达 · 机器学习专项课程",
-      "publisher": "DeepLearning.AI / Stanford Online",
+      "title": "机器学习专项课程",
+      "publisher": "吴恩达 · DeepLearning.AI / Stanford Online",
       "description": "学习回归、分类、神经网络、决策树、无监督学习与推荐系统，配合编程练习建立机器学习基础。",
       "kind": "course",
       "tags": [
-        "机器学习",
-        "英文",
-        "编程实践"
+        "机器学习"
       ],
       "url": "https://www.deeplearning.ai/specializations/machine-learning",
       "source_url": "https://www.deeplearning.ai/specializations/machine-learning",
@@ -140,13 +137,12 @@
       "categories": [
         "courses"
       ],
-      "title": "吴恩达 · 深度学习专项课程",
-      "publisher": "DeepLearning.AI",
+      "title": "深度学习专项课程",
+      "publisher": "吴恩达 · DeepLearning.AI",
       "description": "从神经网络基础到卷积网络与序列模型，学习训练、调试和构建深度学习系统的方法。",
       "kind": "course",
       "tags": [
-        "深度学习",
-        "英文"
+        "深度学习"
       ],
       "url": "https://www.deeplearning.ai/specializations/deep-learning",
       "source_url": "https://www.deeplearning.ai/specializations/deep-learning",
@@ -158,13 +154,11 @@
         "courses"
       ],
       "title": "MIT 18.06 · 线性代数",
-      "publisher": "MIT OpenCourseWare / Gilbert Strang",
+      "publisher": "Gilbert Strang · MIT",
       "description": "通过矩阵、向量空间与线性变换理解线性代数，课程页提供视频、习题和考试资料。",
       "kind": "course",
       "tags": [
-        "线性代数",
-        "英文",
-        "公开课"
+        "线性代数"
       ],
       "url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/",
       "source_url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/",
@@ -176,13 +170,12 @@
         "courses"
       ],
       "title": "Harvard CS50 · 计算机科学导论",
-      "publisher": "Harvard University",
+      "publisher": "David J. Malan · Harvard University",
       "description": "介绍计算机科学与编程的基本思想，通过问题集练习算法、数据结构及软件开发。",
       "kind": "course",
       "tags": [
         "计算机基础",
-        "英文",
-        "编程实践"
+        "程序设计"
       ],
       "url": "https://cs50.harvard.edu/x/",
       "source_url": "https://cs50.harvard.edu/x/",
@@ -193,13 +186,12 @@
       "categories": [
         "ai-tools"
       ],
-      "title": "PPTX · 演示文稿技能",
+      "title": "pptx",
       "publisher": "Anthropic",
       "description": "用于创建、编辑和分析 PowerPoint。查看原项目中的技能说明、脚本与运行要求，再按所用 Harness 安装。",
       "kind": "skill",
       "tags": [
-        "PPT",
-        "Agent Skills"
+        "PPT 制作"
       ],
       "url": "https://github.com/anthropics/skills/tree/main/skills/pptx",
       "source_url": "https://github.com/anthropics/skills",
@@ -210,69 +202,48 @@
       "categories": [
         "ai-tools"
       ],
-      "title": "Scientific Writing · 科研写作技能",
-      "publisher": "K-Dense AI",
+      "title": "scientific-writing",
+      "publisher": "K-Dense-AI",
       "description": "围绕证据和引用组织科研写作，辅助论文结构与表达；需按项目说明配置依赖并核实生成内容。",
       "kind": "skill",
       "tags": [
-        "论文写作",
-        "Agent Skills"
+        "论文写作"
       ],
       "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-writing",
       "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "verified_on": "2026-12-03"
     },
     {
-      "id": "scientific-skills",
+      "id": "anthropic-docx",
       "categories": [
         "ai-tools"
       ],
-      "title": "Scientific Agent Skills · 科研技能库",
-      "publisher": "K-Dense AI",
-      "description": "覆盖文献综述、科学计算、可视化与科研演示的技能集合，可按研究任务查找对应技能。",
+      "title": "docx",
+      "publisher": "Anthropic",
+      "description": "创建、编辑和分析 Word 文档，处理格式、批注和修订。",
       "kind": "skill",
       "tags": [
-        "文献综述",
-        "科研",
-        "Agent Skills"
+        "文档处理"
       ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "verified_on": "2026-12-03"
+      "url": "https://github.com/anthropics/skills/tree/main/skills/docx",
+      "source_url": "https://github.com/anthropics/skills/tree/main/skills/docx",
+      "verified_on": "2026-12-04"
     },
     {
-      "id": "opencode",
+      "id": "anthropic-pdf",
       "categories": [
         "ai-tools"
       ],
-      "title": "OpenCode",
-      "publisher": "OpenCode",
-      "description": "开源编程 Agent，可在终端中围绕代码与文件开展任务。服务配置和使用方式以官方文档为准。",
-      "kind": "harness",
+      "title": "pdf",
+      "publisher": "Anthropic",
+      "description": "提取 PDF 文本与表格，创建、合并、拆分文件及处理表单。",
+      "kind": "skill",
       "tags": [
-        "Harness",
-        "编程"
+        "文档处理"
       ],
-      "url": "https://opencode.ai/",
-      "source_url": "https://opencode.ai/",
-      "verified_on": "2026-12-03"
-    },
-    {
-      "id": "gemini-cli",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Gemini CLI",
-      "publisher": "Google",
-      "description": "在终端中使用 AI 辅助构建、调试和部署，官网提供安装文档与扩展目录。",
-      "kind": "harness",
-      "tags": [
-        "Harness",
-        "编程"
-      ],
-      "url": "https://geminicli.com/",
-      "source_url": "https://geminicli.com/",
-      "verified_on": "2026-12-03"
+      "url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
+      "source_url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
+      "verified_on": "2026-12-04"
     },
     {
       "id": "arxiv",
@@ -319,7 +290,7 @@
       "kind": "website",
       "tags": [
         "专利",
-        "中文"
+        "文献检索"
       ],
       "url": "https://pss-system.cponline.cnipa.gov.cn/conventionalSearch",
       "source_url": "https://www.cnipa.gov.cn/art/2022/7/26/art_53_176815.html",
@@ -330,13 +301,13 @@
       "categories": [
         "research"
       ],
-      "title": "PATENTSCOPE · 国际专利检索",
+      "title": "PATENTSCOPE",
       "publisher": "世界知识产权组织 WIPO",
       "description": "检索国际专利申请与各国专利文献，为技术调研和专利检索提供入口。",
       "kind": "website",
       "tags": [
         "专利",
-        "国际检索"
+        "文献检索"
       ],
       "url": "https://patentscope.wipo.int/",
       "source_url": "https://www.wipo.int/en/web/patentscope",
@@ -345,8 +316,7 @@
     {
       "id": "hugging-face",
       "categories": [
-        "research",
-        "ai-tools"
+        "research"
       ],
       "title": "Hugging Face",
       "publisher": "Hugging Face",
@@ -354,29 +324,1744 @@
       "kind": "website",
       "tags": [
         "模型",
-        "数据集",
-        "演示"
+        "数据集"
       ],
       "url": "https://huggingface.co/",
       "source_url": "https://huggingface.co/",
       "verified_on": "2026-12-03"
     },
     {
-      "id": "zotero",
+      "id": "github",
       "categories": [
         "research"
       ],
-      "title": "Zotero · 文献管理",
-      "publisher": "Zotero",
-      "description": "收集、整理、标注和引用研究资料，维护写作过程中使用的文献库。",
+      "title": "GitHub",
+      "publisher": "GitHub",
+      "description": "查找论文配套代码、实验复现项目及开源研究工具。",
       "kind": "website",
       "tags": [
-        "文献管理",
-        "引用"
+        "代码"
       ],
-      "url": "https://www.zotero.org/",
-      "source_url": "https://www.zotero.org/",
-      "verified_on": "2026-12-03"
+      "url": "https://github.com/",
+      "source_url": "https://docs.github.com/en/get-started/start-your-journey/about-github-and-git",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "icpc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "ICPC 国际大学生程序设计竞赛",
+      "publisher": "ICPC Foundation",
+      "description": "面向高校团队的算法与程序设计竞赛，前身为 ACM-ICPC，设区域赛与全球总决赛。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://icpc.global/",
+      "source_url": "https://icpc.global/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ccpc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "CCPC 中国大学生程序设计竞赛",
+      "publisher": "中国大学生程序设计竞赛组委会",
+      "description": "高校团队在限定时间内完成算法设计、编码与程序验证。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://ccpc.io/",
+      "source_url": "https://ccpc.io/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "lanqiao",
+      "categories": [
+        "competitions"
+      ],
+      "title": "蓝桥杯全国大学生软件和信息技术大赛",
+      "publisher": "蓝桥杯全国大学生软件和信息技术大赛组委会",
+      "description": "围绕程序设计与电子技术开展竞赛，原名蓝桥杯全国软件和信息技术专业人才大赛。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://dasai.lanqiao.cn/",
+      "source_url": "https://cxcy.dlou.edu.cn/2026/1116/c5769a210483/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "gplt",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国高校计算机大赛·团体程序设计天梯赛",
+      "publisher": "全国高等学校计算机教育研究会",
+      "description": "按基础、进阶等梯级考查程序设计与算法能力，并汇总团队成绩。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://ccst.jlu.edu.cn/info/1056/20842.htm",
+      "source_url": "https://ccst.jlu.edu.cn/info/1056/20842.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "computer-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国大学生计算机设计大赛",
+      "publisher": "中国大学生计算机设计大赛组织委员会",
+      "description": "涵盖软件开发、人工智能、物联网、可视化、数字媒体与计算机音乐等作品方向。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "艺术学",
+        "教育学"
+      ],
+      "url": "https://jsjds.blcu.edu.cn/",
+      "source_url": "https://jsjds.blcu.edu.cn/gyds1/csyq.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "nuedc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生电子设计竞赛",
+      "publisher": "全国大学生电子设计竞赛组委会",
+      "description": "以电子系统设计、制作、调试与测试考查团队的软硬件综合能力。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://nuedc.sjtu.edu.cn/",
+      "source_url": "https://nuedc.sjtu.edu.cn/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ciscn",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生信息安全竞赛",
+      "publisher": "中国信息安全测评中心等",
+      "description": "包含信息安全作品设计与创新实践等方向，训练系统安全分析和攻防实践能力。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "http://www.ciscn.cn/",
+      "source_url": "https://www.itsec.gov.cn/zxxw/202611/P020261112573932218482.pdf",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "integrated-circuit",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生集成电路创新创业大赛",
+      "publisher": "工业和信息化部人才交流中心",
+      "description": "围绕芯片设计、产业链技术、芯片应用与创新成果开展竞赛。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "交叉学科"
+      ],
+      "url": "https://univ.ciciec.com/",
+      "source_url": "https://univ.ciciec.com/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "embedded-chip",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生嵌入式芯片与系统设计竞赛",
+      "publisher": "中国电子教育学会",
+      "description": "围绕嵌入式芯片、智能系统与芯片应用完成设计和实物验证。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://jw.cqust.edu.cn/__local/F/AD/FF/DF85FBCD6D1ABEA4B2EA35CEC43_578CE9A4_2977A.pdf",
+      "source_url": "https://www.fpgachina.cn/wx/home?value=1",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "service-outsourcing",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国大学生服务外包创新创业大赛",
+      "publisher": "中国大学生服务外包创新创业大赛组委会",
+      "description": "围绕企业实际需求开发软件与服务解决方案，结合项目实施和创新创业展示。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "管理学"
+      ],
+      "url": "https://www.fwwb.org.cn/",
+      "source_url": "https://www.fwwb.org.cn/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "asc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "ASC 世界大学生超级计算机竞赛",
+      "publisher": "ASC 竞赛委员会",
+      "description": "高校团队围绕高性能计算、科学计算应用与系统性能调优开展竞赛。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://www.asc-events.net/StudentChallenge/ASC27/Register.php",
+      "source_url": "https://www.asc-events.net/StudentChallenge/ASC27/Register.php",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "cmc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生数学竞赛",
+      "publisher": "中国数学会",
+      "description": "面向大学生考查数学基础与解题能力，设数学专业和非数学专业等组别。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学",
+        "经济学"
+      ],
+      "url": "https://www.cmathc.org.cn/",
+      "source_url": "https://old2026.cms.org.cn/upload/file/20260702/1782964399222501.pdf",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "imc",
+      "categories": [
+        "competitions"
+      ],
+      "title": "IMC 国际大学生数学竞赛",
+      "publisher": "IMC 组委会",
+      "description": "面向大学阶段学生的数学竞赛，题目涉及代数、分析、几何与组合。",
+      "kind": "competition",
+      "tags": [
+        "理学"
+      ],
+      "url": "https://www.imc-math.org.uk/?page_id=7",
+      "source_url": "https://www.imc-math.org.uk/?page_id=7",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "cupt",
+      "categories": [
+        "competitions"
+      ],
+      "title": "CUPT 中国大学生物理学术竞赛",
+      "publisher": "中国大学生物理学术竞赛组委会",
+      "description": "通过实验、理论分析与学术辩论研究开放性物理问题。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://pt.nankai.edu.cn/cupt/",
+      "source_url": "https://pt.nankai.edu.cn/cupt/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "physics-experiment",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生物理实验竞赛（创新）",
+      "publisher": "全国高等学校实验物理教学研究会、全国大学生物理实验竞赛组织委员会",
+      "description": "围绕物理实验设计、实验仪器与创新研究完成作品和展示。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://aao.nuaa.edu.cn/2026/0301/c19003a393561/page.htm",
+      "source_url": "https://aao.nuaa.edu.cn/2026/0301/c19003a393561/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ipt",
+      "categories": [
+        "competitions"
+      ],
+      "title": "IPT 国际大学生物理学术竞赛",
+      "publisher": "International Physicists’ Tournament",
+      "description": "大学生团队研究开放性物理问题，在 Physics Fights 中陈述和讨论实验与理论结果。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://ipt.science/current-edition/",
+      "source_url": "https://ipt.science/current-edition/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "university-physics",
+      "categories": [
+        "competitions"
+      ],
+      "title": "UPC 国际大学生物理竞赛",
+      "publisher": "University Physics Competition",
+      "description": "本科生团队在 48 小时内分析实际物理情境并撰写论文。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://uphysicsc.com/",
+      "source_url": "https://uphysicsc.com/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "chemistry-experiment",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生化学实验创新设计大赛",
+      "publisher": "中国化学会、高等学校国家级实验教学示范中心联席会",
+      "description": "围绕化学教学实验开展创新设计、实验验证和教学应用。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://cid.nju.edu.cn/",
+      "source_url": "https://cid.nju.edu.cn/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "chemical-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生化工设计竞赛",
+      "publisher": "中国化工学会、中国化工教育协会",
+      "description": "完成化工项目的工艺流程、设备、安全、经济分析及工程设计。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://iche.zju.edu.cn/index.php",
+      "source_url": "https://iche.zju.edu.cn/index.php/a/sstz/1656.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "cheme-car",
+      "categories": [
+        "competitions"
+      ],
+      "title": "AIChE Chem-E-Car 化学工程车竞赛",
+      "publisher": "美国化学工程师学会 AIChE",
+      "description": "设计由化学反应驱动并按要求行驶、停止的小车，结合工程设计和安全评审。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://www.aiche.org/students/chem-e-car-competitionr",
+      "source_url": "https://www.aiche.org/students/chem-e-car-competitionr",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "life-science",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生生命科学竞赛",
+      "publisher": "全国大学生生命科学竞赛委员会",
+      "description": "包含科学探究与创新创业两类，围绕生命科学问题开展研究与项目实践。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "农学",
+        "医学",
+        "工学"
+      ],
+      "url": "https://www.culsc.cn/",
+      "source_url": "https://www.culsc.cn/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "igem",
+      "categories": [
+        "competitions"
+      ],
+      "title": "iGEM 国际遗传工程机器大赛",
+      "publisher": "iGEM Foundation",
+      "description": "以合成生物学项目解决实际问题，结合实验、建模、工程设计与社会参与。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学",
+        "农学",
+        "医学"
+      ],
+      "url": "https://competition.igem.org/",
+      "source_url": "https://competition.igem.org/about",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "medical-innovation",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生医学创新大赛暨“一带一路”国际竞赛",
+      "publisher": "高等学校大学生医学创新竞赛委员会",
+      "description": "围绕医学问题开展实验设计与创新研究，原为基础医学创新研究暨实验设计论坛。",
+      "kind": "competition",
+      "tags": [
+        "医学",
+        "理学",
+        "交叉学科"
+      ],
+      "url": "https://medical.suda.edu.cn/89/3a/c10298a690490/page.htm",
+      "source_url": "https://medical.suda.edu.cn/89/3a/c10298a690490/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "biomedical-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生生物医学工程创新设计竞赛",
+      "publisher": "中国生物医学工程学会",
+      "description": "围绕生物医学工程需求设计医疗仪器、检测方法和相关技术作品。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "医学",
+        "交叉学科"
+      ],
+      "url": "https://slst.xjtu.edu.cn/info/1099/10081.htm",
+      "source_url": "https://slst.xjtu.edu.cn/info/1099/10081.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "plant-protection",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生植物保护专业能力大赛",
+      "publisher": "植物保护专业教学创新联盟、中国植物病理学会等",
+      "description": "考查植物病虫害识别、专业技能与综合实践能力。",
+      "kind": "competition",
+      "tags": [
+        "农学",
+        "理学"
+      ],
+      "url": "https://www.gzu.edu.cn/2026/1113/c22305a282165/page.htm",
+      "source_url": "https://www.fafu.edu.cn/_t22/2026/1116/c127a100248/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "agricultural-environment",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生农业建筑环境与能源工程相关专业创新创业竞赛",
+      "publisher": "中国农业工程学会",
+      "description": "围绕农业设施、农业环境与能源利用开展创新设计和创业实践。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "农学"
+      ],
+      "url": "https://csaen.caas.cn/zt/scds/index.htm",
+      "source_url": "https://csaen.caas.cn/zt/scds/index.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "geography-innovation",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生地理科技创新大赛",
+      "publisher": "中国地理学会、中山大学地理科学与规划学院",
+      "description": "围绕地理科学问题开展研究、创新设计与学术展示。",
+      "kind": "competition",
+      "tags": [
+        "理学"
+      ],
+      "url": "https://www.gsc.org.cn/gsc/zhiKuDetail.html?contentId=2553&id=32",
+      "source_url": "https://www.gsc.org.cn/gsc/zhiKuDetail.html?contentId=2553&id=32",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "surveying-innovation",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生测绘学科创新创业智能大赛",
+      "publisher": "中国测绘学会教育工作委员会",
+      "description": "围绕测绘、地理空间数据与智能技术开展技能和创新项目竞赛。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://www.csgpc.org/detail/27080.html",
+      "source_url": "https://www.csgpc.org/detail/27080.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "geological-skills",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生地质技能竞赛",
+      "publisher": "中国地质学会地质教育研究分会",
+      "description": "围绕地质观察、识别、分析与综合实践考查地学专业能力。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "https://geosociety.org.cn/?v1=v14&v2=69e6da9534d00&v3=v41&v4=v21&v6=1",
+      "source_url": "https://www.geosociety.org.cn/?v1=v14&v2=6a4b786b3ad3f&v3=v41&v4=v21",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "mechanical-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生机械创新设计大赛",
+      "publisher": "全国大学生机械创新设计大赛组委会",
+      "description": "围绕指定主题完成机械装置创新设计、制作与功能演示。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://umic.moocollege.com/",
+      "source_url": "https://umic.moocollege.com/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "structural-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生结构设计竞赛",
+      "publisher": "全国大学生结构设计竞赛委员会",
+      "description": "围绕结构模型方案、制作、加载测试与理论分析开展竞赛。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://tjxy.czu.cn/qgdxsjgsjjs/list.htm",
+      "source_url": "https://tjxy.czu.cn/qgdxsjgsjjs/list.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "zhou-peiyuan",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国周培源大学生力学竞赛",
+      "publisher": "中国力学学会、周培源基金会等",
+      "description": "考查理论力学与材料力学知识及综合分析、解决力学问题的能力。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学"
+      ],
+      "url": "http://zpy.cstam.org.cn/",
+      "source_url": "https://www.cstam.org.cn/upload/zglixuexuehui/profile/2024/12/30/23243c42-aa51-492d-b2d4-feb893f2b701.pdf",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "engineering-practice",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国大学生工程实践与创新能力大赛",
+      "publisher": "中国大学生工程实践与创新能力大赛组委会",
+      "description": "结合工程实际开展设计、制造、系统集成与创新实践。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "http://www.gcxl.edu.cn/new/index.html",
+      "source_url": "https://www.gcxl.edu.cn/new/index.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "formula-student-china",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国大学生方程式汽车大赛",
+      "publisher": "中国汽车工程学会",
+      "description": "高校团队设计、制造和调试方程式赛车，参加静态与动态项目评比。",
+      "kind": "competition",
+      "tags": [
+        "工学"
+      ],
+      "url": "https://www.sae-china.org/news/notices/202601/7200.html",
+      "source_url": "https://www.sae-china.org/news/notices/202601/7200.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "robocup",
+      "categories": [
+        "competitions"
+      ],
+      "title": "RoboCup 机器人世界杯",
+      "publisher": "RoboCup Federation",
+      "description": "机器人足球、救援、家庭服务与工业机器人等赛项；高校团队参加对应成人组别。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学"
+      ],
+      "url": "https://www.robocup.org/",
+      "source_url": "https://www.robocup.org/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "energy-saving",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生节能减排社会实践与科技竞赛",
+      "publisher": "全国大学生节能减排社会实践与科技竞赛委员会",
+      "description": "围绕节能减排开展科技作品设计、实验验证与社会实践调查。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "理学",
+        "管理学"
+      ],
+      "url": "https://www.jienengjianpai.org/",
+      "source_url": "https://www.jienengjianpai.cn/h-col-161.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "statistical-modeling",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生统计建模大赛",
+      "publisher": "中国统计教育学会",
+      "description": "围绕现实问题开展数据分析、统计建模与论文写作。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "经济学",
+        "管理学"
+      ],
+      "url": "http://www.ai-learning.net/gyds/37115.jhtml",
+      "source_url": "https://www.ai-learning.net/gyds/37115.jhtml",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "market-research",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生市场调查与分析大赛",
+      "publisher": "中国商业统计学会",
+      "description": "正大杯市调大赛，结合调查方案、数据采集、统计分析与研究报告。",
+      "kind": "competition",
+      "tags": [
+        "经济学",
+        "管理学",
+        "理学"
+      ],
+      "url": "http://www.china-cssc.org/",
+      "source_url": "https://info.zzuli.edu.cn/_t2315/2026/0930/c13520a360736/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ecommerce-innovation",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生电子商务“创新、创意及创业”挑战赛",
+      "publisher": "全国大学生电子商务三创赛竞赛组织委员会",
+      "description": "三创赛，围绕电子商务开展创意设计、项目实践和创业方案展示。",
+      "kind": "competition",
+      "tags": [
+        "管理学",
+        "经济学",
+        "工学"
+      ],
+      "url": "https://www.3chuang.net/",
+      "source_url": "https://www.3chuang.net/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "logistics-design",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生物流设计大赛",
+      "publisher": "中国物流与采购联合会",
+      "description": "基于企业案例开展物流、供应链与运营方案设计。",
+      "kind": "competition",
+      "tags": [
+        "管理学",
+        "工学",
+        "经济学"
+      ],
+      "url": "https://jwc.cueb.edu.cn/docs/2025-04/37d94190d90b481fb97230de9404f064.pdf",
+      "source_url": "https://jwc.cueb.edu.cn/docs/2025-04/37d94190d90b481fb97230de9404f064.pdf",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "cfa-research",
+      "categories": [
+        "competitions"
+      ],
+      "title": "CFA Institute Research Challenge 全球投资分析大赛",
+      "publisher": "CFA Institute",
+      "description": "大学生团队研究上市公司，完成投资分析报告并进行答辩。",
+      "kind": "competition",
+      "tags": [
+        "经济学",
+        "管理学"
+      ],
+      "url": "https://www.cfainstitute.org/insights/events/research-challenge",
+      "source_url": "https://www.cfainstitute.org/insights/events/research-challenge",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "fltrp",
+      "categories": [
+        "competitions"
+      ],
+      "title": "“外研社·国才杯”“理解当代中国”全国大学生外语能力大赛",
+      "publisher": "北京外国语大学",
+      "description": "包含英语、多语种与国际中文组，覆盖演讲、翻译等外语能力赛项。",
+      "kind": "competition",
+      "tags": [
+        "文学"
+      ],
+      "url": "https://ucc.fltrp.com/",
+      "source_url": "https://sfs.cczu.edu.cn/2026/0616/c17081a417961/page.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "classics",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中华经典诵写讲大赛",
+      "publisher": "教育部、国家语委",
+      "description": "包含诵读、讲解、书写与篆刻等赛项，大学生可参加对应组别。",
+      "kind": "competition",
+      "tags": [
+        "文学",
+        "教育学",
+        "艺术学"
+      ],
+      "url": "https://jdsxj.eduyun.cn/",
+      "source_url": "https://www.moe.gov.cn/srcsite/A18/s3137/202605/t20260528_1437956.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "advertising-art",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生广告艺术大赛",
+      "publisher": "全国大学生广告艺术大赛组委会、中国传媒大学等",
+      "description": "大广赛，围绕命题创作平面、视频、动画、交互、策划与文案作品。",
+      "kind": "competition",
+      "tags": [
+        "艺术学",
+        "文学",
+        "管理学"
+      ],
+      "url": "https://www.sun-ada.net/",
+      "source_url": "https://jwc.xtu.edu.cn/info/1281/4996.htm",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ncda",
+      "categories": [
+        "competitions"
+      ],
+      "title": "未来设计师·全国高校数字艺术设计大赛",
+      "publisher": "全国高校数字艺术设计大赛组委会",
+      "description": "NCDA，面向艺术设计、数字媒体与交互设计等方向的作品竞赛。",
+      "kind": "competition",
+      "tags": [
+        "艺术学",
+        "工学"
+      ],
+      "url": "https://www.ncda.org.cn/",
+      "source_url": "https://www.ncda.org.cn/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ifla-student",
+      "categories": [
+        "competitions"
+      ],
+      "title": "IFLA 国际学生景观设计竞赛",
+      "publisher": "国际景观设计师联盟 IFLA",
+      "description": "面向景观设计相关专业学生，通过规划设计回应环境与公共空间议题。",
+      "kind": "competition",
+      "tags": [
+        "工学",
+        "农学",
+        "艺术学"
+      ],
+      "url": "https://www.iflaworld.com/competitions-1/ifla-student-design-competition",
+      "source_url": "https://www.iflaworld.com/competitions-1/ifla-student-design-competition",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "teaching-skills",
+      "categories": [
+        "competitions"
+      ],
+      "title": "“田家炳杯”全国师范院校师范生教学技能竞赛",
+      "publisher": "全国师范院校师范生教学技能竞赛组委会",
+      "description": "面向师范生开展教学设计、模拟授课与教学技能展示。",
+      "kind": "competition",
+      "tags": [
+        "教育学"
+      ],
+      "url": "https://qgjxjn.zjnu.edu.cn/bks/",
+      "source_url": "https://qgjxjn.zjnu.edu.cn/bks/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "jessup",
+      "categories": [
+        "competitions"
+      ],
+      "title": "Jessup 国际法模拟法庭竞赛",
+      "publisher": "International Law Students Association",
+      "description": "法学院团队围绕国际公法争议撰写书状，并模拟国际法院口头辩论。",
+      "kind": "competition",
+      "tags": [
+        "法学"
+      ],
+      "url": "https://www.ilsa.org/jessup/",
+      "source_url": "https://www.ilsa.org/jessup/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "vis-moot",
+      "categories": [
+        "competitions"
+      ],
+      "title": "Willem C. Vis 国际商事仲裁模拟法庭竞赛",
+      "publisher": "Association for the Organisation and Promotion of the Willem C. Vis International Commercial Arbitration Moot",
+      "description": "法学院团队围绕国际货物买卖与商事仲裁案件撰写书状并进行庭辩。",
+      "kind": "competition",
+      "tags": [
+        "法学"
+      ],
+      "url": "https://vismoot.org/",
+      "source_url": "https://vismoot.org/",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "china-innovation",
+      "categories": [
+        "competitions"
+      ],
+      "title": "中国国际大学生创新大赛",
+      "publisher": "教育部等",
+      "description": "面向高校创新创业项目，设置不同赛道，原称中国国际“互联网+”大学生创新创业大赛。",
+      "kind": "competition",
+      "tags": [
+        "交叉学科"
+      ],
+      "url": "https://www.moe.gov.cn/srcsite/A08/s5672/202607/t20260731_1445670.html",
+      "source_url": "https://www.moe.gov.cn/srcsite/A08/s5672/202607/t20260731_1445670.html",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "challenge-cup-academic",
+      "categories": [
+        "competitions"
+      ],
+      "title": "“挑战杯”全国大学生课外学术科技作品竞赛",
+      "publisher": "共青团中央、中国科协、教育部、中国社会科学院、全国学联等",
+      "description": "包含自然科学学术论文、哲学社会科学类社会调查报告和科技发明制作等方向。",
+      "kind": "competition",
+      "tags": [
+        "理学",
+        "工学",
+        "哲学",
+        "经济学",
+        "法学",
+        "教育学",
+        "文学",
+        "历史学"
+      ],
+      "url": "https://www.tiaozhanbei.net/",
+      "source_url": "https://old.tiaozhanbei.net/focus",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "challenge-cup-business",
+      "categories": [
+        "competitions"
+      ],
+      "title": "“挑战杯”中国大学生创业计划竞赛",
+      "publisher": "共青团中央等",
+      "description": "围绕创业项目开展商业计划、实践成果与团队展示。",
+      "kind": "competition",
+      "tags": [
+        "管理学",
+        "经济学",
+        "交叉学科"
+      ],
+      "url": "https://www.tiaozhanbei.net/",
+      "source_url": "https://old.tiaozhanbei.net/focus",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-geomaster",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "GeoMaster · 地理空间研究",
+      "publisher": "K-Dense-AI",
+      "description": "处理遥感影像、栅格和矢量数据，开展空间统计、地形与地理空间机器学习分析。",
+      "kind": "skill",
+      "tags": [
+        "地理学",
+        "遥感"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/geomaster",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/geomaster/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-geopandas",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "GeoPandas · 地理数据分析",
+      "publisher": "K-Dense-AI",
+      "description": "读取地理矢量数据，处理坐标系、空间连接、叠加分析与地图输出。",
+      "kind": "skill",
+      "tags": [
+        "地理学",
+        "GIS"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/geopandas",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/geopandas/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-marine-carbonate-chemistry",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Marine Carbonate Chemistry · 海洋碳酸盐化学",
+      "publisher": "K-Dense-AI",
+      "description": "使用 PyCO2SYS 分析海水碳酸盐体系、海洋酸化与碳循环相关测量数据。",
+      "kind": "skill",
+      "tags": [
+        "海洋科学",
+        "化学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/marine-carbonate-chemistry",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/marine-carbonate-chemistry/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-astropy",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Astropy · 天文数据分析",
+      "publisher": "K-Dense-AI",
+      "description": "处理天文坐标、物理单位、FITS 文件、时间系统与宇宙学计算。",
+      "kind": "skill",
+      "tags": [
+        "天文学",
+        "物理学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/astropy",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/astropy/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-qutip",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "QuTiP · 量子动力学",
+      "publisher": "K-Dense-AI",
+      "description": "模拟开放与封闭量子系统，分析演化、稳态、能谱及数值收敛性。",
+      "kind": "skill",
+      "tags": [
+        "物理学",
+        "量子计算"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/qutip",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/qutip/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-qiskit",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Qiskit · 量子电路",
+      "publisher": "K-Dense-AI",
+      "description": "构建和模拟量子电路，处理编译、噪声模拟与 IBM Quantum 执行流程。",
+      "kind": "skill",
+      "tags": [
+        "物理学",
+        "量子计算"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/qiskit",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/qiskit/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-fluidsim",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "FluidSim · 流体数值模拟",
+      "publisher": "K-Dense-AI",
+      "description": "配置、运行和分析流体动力学模拟，检查求解器、参数与数值有效性。",
+      "kind": "skill",
+      "tags": [
+        "物理学",
+        "力学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/fluidsim",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/fluidsim/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-openpiv",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "OpenPIV · 粒子图像测速",
+      "publisher": "K-Dense-AI",
+      "description": "从实验图像对提取速度场，进行矢量验证、异常值处理与流动分析。",
+      "kind": "skill",
+      "tags": [
+        "物理学",
+        "力学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/openpiv",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/openpiv/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-uncertainty-and-units",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Uncertainty & Units · 单位与不确定度",
+      "publisher": "K-Dense-AI",
+      "description": "检查量纲和单位换算，计算测量不确定度与误差传播。",
+      "kind": "skill",
+      "tags": [
+        "物理学",
+        "实验分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/uncertainty-and-units",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/uncertainty-and-units/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-sympy",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "SymPy · 符号数学",
+      "publisher": "K-Dense-AI",
+      "description": "完成代数、微积分、方程求解与符号线性代数计算。",
+      "kind": "skill",
+      "tags": [
+        "数学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/sympy",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/sympy/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-matlab",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "MATLAB / Octave · 数值计算",
+      "publisher": "K-Dense-AI",
+      "description": "编写和检查 MATLAB、GNU Octave 工作流，处理数组、绘图与数据文件。",
+      "kind": "skill",
+      "tags": [
+        "数学",
+        "工程计算"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/matlab",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/matlab/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-statistical-analysis",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Statistical Analysis · 统计分析",
+      "publisher": "K-Dense-AI",
+      "description": "选择统计检验，检查模型假设，计算效应量并组织统计结果。",
+      "kind": "skill",
+      "tags": [
+        "统计学",
+        "数据分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/statistical-analysis",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/statistical-analysis/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-statsmodels",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Statsmodels · 统计建模",
+      "publisher": "K-Dense-AI",
+      "description": "拟合回归、广义线性模型、混合模型与时间序列，检查模型和推断结果。",
+      "kind": "skill",
+      "tags": [
+        "统计学",
+        "经济学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/statsmodels",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/statsmodels/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pymc",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "PyMC · 贝叶斯建模",
+      "publisher": "K-Dense-AI",
+      "description": "构建层次贝叶斯模型，进行采样、后验预测检查与模型比较。",
+      "kind": "skill",
+      "tags": [
+        "统计学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pymc",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pymc/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-experimental-design",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Experimental Design · 实验设计",
+      "publisher": "K-Dense-AI",
+      "description": "安排随机化、分组、区组和因子组合，减少混杂并明确实验比较。",
+      "kind": "skill",
+      "tags": [
+        "实验设计"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/experimental-design",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/experimental-design/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scientific-visualization",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scientific Visualization · 科研绘图",
+      "publisher": "K-Dense-AI",
+      "description": "设计和检查科研图表，处理多面板布局、不确定度与期刊导出。",
+      "kind": "skill",
+      "tags": [
+        "科研绘图",
+        "数据分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-visualization",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-visualization/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scikit-learn",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scikit-learn · 机器学习",
+      "publisher": "K-Dense-AI",
+      "description": "组织预处理、分类、回归、聚类、交叉验证和模型选择流程。",
+      "kind": "skill",
+      "tags": [
+        "机器学习",
+        "数据分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scikit-learn",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scikit-learn/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-rdkit",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "RDKit · 化学信息学",
+      "publisher": "K-Dense-AI",
+      "description": "处理分子结构、描述符、指纹、子结构检索与二维、三维构象。",
+      "kind": "skill",
+      "tags": [
+        "化学",
+        "药学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/rdkit",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/rdkit/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-nmrglue",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Nmrglue · 核磁数据处理",
+      "publisher": "K-Dense-AI",
+      "description": "处理一维核磁共振数据，完成傅里叶变换、相位校正和谱峰积分。",
+      "kind": "skill",
+      "tags": [
+        "化学",
+        "实验分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/nmrglue",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/nmrglue/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pymatgen",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Pymatgen · 材料结构分析",
+      "publisher": "K-Dense-AI",
+      "description": "分析晶体结构、对称性、相图及电子结构计算输出。",
+      "kind": "skill",
+      "tags": [
+        "材料科学",
+        "化学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pymatgen",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pymatgen/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pycalphad",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Pycalphad · 热力学相图",
+      "publisher": "K-Dense-AI",
+      "description": "使用热力学数据库计算多组元体系平衡、相组成与相分数。",
+      "kind": "skill",
+      "tags": [
+        "材料科学",
+        "化学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pycalphad",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pycalphad/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-cantera",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Cantera · 化学反应动力学",
+      "publisher": "K-Dense-AI",
+      "description": "建立均相反应器模型，分析燃烧动力学、点火延迟与数值收敛性。",
+      "kind": "skill",
+      "tags": [
+        "化学",
+        "能源"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cantera",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cantera/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pybamm",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "PyBaMM · 电池建模",
+      "publisher": "K-Dense-AI",
+      "description": "模拟锂离子电池充放电，检查参数、网格和求解器并对比实验曲线。",
+      "kind": "skill",
+      "tags": [
+        "能源",
+        "材料科学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pybamm",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pybamm/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-biopython",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Biopython · 生物序列分析",
+      "publisher": "K-Dense-AI",
+      "description": "处理序列和结构文件，开展比对、系统发育与生物数据库查询。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/biopython",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/biopython/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scanpy",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scanpy · 单细胞分析",
+      "publisher": "K-Dense-AI",
+      "description": "处理单细胞 RNA-seq 质控、归一化、降维、聚类与标记基因分析。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scanpy",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scanpy/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pydeseq2",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "PyDESeq2 · 差异表达分析",
+      "publisher": "K-Dense-AI",
+      "description": "从计数矩阵开展 RNA-seq 差异表达分析、统计检验与结果可视化。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pydeseq2",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pydeseq2/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-bulk-rnaseq",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Bulk RNA-seq · 转录组流程",
+      "publisher": "K-Dense-AI",
+      "description": "从测序数据或定量结果整理基因计数，检查样本与参考信息并准备差异分析。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/bulk-rnaseq",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/bulk-rnaseq/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scikit-bio",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scikit-bio · 微生物数据分析",
+      "publisher": "K-Dense-AI",
+      "description": "处理生物序列、系统发育、多样性指标与微生物群落统计分析。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scikit-bio",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scikit-bio/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-phylogenetics",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Phylogenetics · 系统发育分析",
+      "publisher": "K-Dense-AI",
+      "description": "组织多序列比对、进化树推断、分支支持度分析和树形可视化。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物信息"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/phylogenetics",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/phylogenetics/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-esm",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "ESM · 蛋白质模型",
+      "publisher": "K-Dense-AI",
+      "description": "使用 ESM 系列模型处理蛋白质表征、序列生成与结构预测工作流。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "蛋白质"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/esm",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/esm/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-molecular-dynamics",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Molecular Dynamics · 分子动力学",
+      "publisher": "K-Dense-AI",
+      "description": "使用 OpenMM 和 MDAnalysis 设置分子系统、运行模拟并分析轨迹。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "化学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/molecular-dynamics",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/molecular-dynamics/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-cellprofiler",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "CellProfiler · 细胞图像分析",
+      "publisher": "K-Dense-AI",
+      "description": "建立显微图像处理流程，进行细胞分割、计数和荧光测量。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "图像分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cellprofiler",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cellprofiler/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-pydicom",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Pydicom · 医学影像数据",
+      "publisher": "K-Dense-AI",
+      "description": "读取和检查 DICOM 文件、元数据与像素，处理格式转换和去标识化检查。",
+      "kind": "skill",
+      "tags": [
+        "医学",
+        "图像分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pydicom",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pydicom/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-neurokit2",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "NeuroKit2 · 生理信号分析",
+      "publisher": "K-Dense-AI",
+      "description": "处理生理时间序列的预处理、事件分析、变异性与复杂性指标。",
+      "kind": "skill",
+      "tags": [
+        "医学",
+        "神经科学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/neurokit2",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/neurokit2/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-cobrapy",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "COBRApy · 代谢网络建模",
+      "publisher": "K-Dense-AI",
+      "description": "进行通量平衡分析、基因敲除模拟与代谢网络模型检查。",
+      "kind": "skill",
+      "tags": [
+        "生物学",
+        "生物工程"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cobrapy",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cobrapy/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-literature-review",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Literature Review · 文献综述",
+      "publisher": "K-Dense-AI",
+      "description": "制定检索和筛选流程，核对引用并组织系统性、范围性或叙述性综述。",
+      "kind": "skill",
+      "tags": [
+        "文献综述"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/literature-review",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/literature-review/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-peer-review",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Peer Review · 论文评阅",
+      "publisher": "K-Dense-AI",
+      "description": "围绕证据、方法、统计和可复现性检查论文，起草结构化评阅意见。",
+      "kind": "skill",
+      "tags": [
+        "论文写作"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/peer-review",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/peer-review/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-citation-management",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Citation Management · 引用管理",
+      "publisher": "K-Dense-AI",
+      "description": "检索论文、核对书目信息并生成 BibTeX 引用条目。",
+      "kind": "skill",
+      "tags": [
+        "文献检索",
+        "引用管理"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/citation-management",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/citation-management/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scientific-slides",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scientific Slides · 学术演示",
+      "publisher": "K-Dense-AI",
+      "description": "设计科研报告、组会与答辩幻灯片，组织结构、版式和讲解节奏。",
+      "kind": "skill",
+      "tags": [
+        "PPT制作",
+        "学术汇报"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-slides",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-slides/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-scientific-schematics",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scientific Schematics · 科研示意图",
+      "publisher": "K-Dense-AI",
+      "description": "生成并迭代检查科研示意图草稿，适用于模型结构与工作流程说明。",
+      "kind": "skill",
+      "tags": [
+        "科研绘图"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-schematics",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-schematics/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-research-grants",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Research Grants · 研究计划",
+      "publisher": "K-Dense-AI",
+      "description": "针对指定资助项目整理研究目标、评审要求、预算和申请文本。",
+      "kind": "skill",
+      "tags": [
+        "研究计划"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/research-grants",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/research-grants/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-market-research-reports",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Market Research Reports · 市场研究",
+      "publisher": "K-Dense-AI",
+      "description": "整理市场、客户和竞争证据，构建规模估算及预测情景。",
+      "kind": "skill",
+      "tags": [
+        "管理学",
+        "经济学"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/market-research-reports",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/market-research-reports/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "k-dense-ai-usfiscaldata",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "U.S. Treasury Fiscal Data · 财政数据",
+      "publisher": "K-Dense-AI",
+      "description": "通过美国财政部接口查询债务、财政收支和国债拍卖等公开数据。",
+      "kind": "skill",
+      "tags": [
+        "经济学",
+        "数据分析"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/usfiscaldata",
+      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/usfiscaldata/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "hugohe3-ppt-master",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "PPT Master",
+      "publisher": "hugohe3",
+      "description": "生成可编辑 PPTX，支持模板填充、页面重建与演示文稿设计。",
+      "kind": "skill",
+      "tags": [
+        "PPT制作"
+      ],
+      "url": "https://github.com/hugohe3/ppt-master/tree/main/skills/ppt-master",
+      "source_url": "https://raw.githubusercontent.com/hugohe3/ppt-master/main/skills/ppt-master/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "ningzimu-codex-ppt",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Codex PPT",
+      "publisher": "ningzimu",
+      "description": "从文章、论文和提纲生成风格统一的图片式 PPTX 演示文稿。",
+      "kind": "skill",
+      "tags": [
+        "PPT制作"
+      ],
+      "url": "https://github.com/ningzimu/codex-ppt-skill/tree/main/skills/codex-ppt",
+      "source_url": "https://raw.githubusercontent.com/ningzimu/codex-ppt-skill/main/skills/codex-ppt/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "yuan1z0825-nature-paper2ppt",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Nature Paper2PPT",
+      "publisher": "Yuan1z0825",
+      "description": "将论文或阅读笔记制作成中文学术 PPTX，结合原文图表和演讲备注。",
+      "kind": "skill",
+      "tags": [
+        "PPT制作",
+        "学术汇报"
+      ],
+      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-paper2ppt",
+      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-paper2ppt/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "yuan1z0825-nature-social-science",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Nature Social Science · 社科研究",
+      "publisher": "Yuan1z0825",
+      "description": "协助选题、文献梳理、论证组织和学术表达，检查证据与主张边界。",
+      "kind": "skill",
+      "tags": [
+        "社会科学",
+        "论文写作"
+      ],
+      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-social-science",
+      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-social-science/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "yuan1z0825-nature-rockmech",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Nature Rockmech · 岩石力学写作",
+      "publisher": "Yuan1z0825",
+      "description": "针对岩石力学与采矿工程期刊检查和改写实验、数值模拟论文。",
+      "kind": "skill",
+      "tags": [
+        "地质学",
+        "力学",
+        "论文写作"
+      ],
+      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-rockmech",
+      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-rockmech/SKILL.md",
+      "verified_on": "2026-12-04"
+    },
+    {
+      "id": "anthropics-xlsx",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "XLSX · 电子表格",
+      "publisher": "anthropics",
+      "description": "创建、编辑和分析电子表格，处理公式、数据整理与格式。",
+      "kind": "skill",
+      "tags": [
+        "文档处理",
+        "数据分析"
+      ],
+      "url": "https://github.com/anthropics/skills/tree/main/skills/xlsx",
+      "source_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/xlsx/SKILL.md",
+      "verified_on": "2026-12-04"
     }
   ]
 }

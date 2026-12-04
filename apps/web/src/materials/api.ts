@@ -1,11 +1,11 @@
-import { trackOperation } from "../operations/store";
+import { operations, trackOperation } from "../operations/store";
 import { uploadRequest } from "./upload-request";
 import Dexie, { type Table } from "dexie";
 import {
   assertMetadata,
   type Material,
+  type MaterialProcessing,
   type MaterialLocation,
-  type Question,
 } from "@solvemate/contracts";
 import { DataRequestError } from "../refresh/errors";
 import { dataRefresh } from "../refresh/coordinator";
@@ -18,9 +18,8 @@ import type {
 
 class MaterialCache extends Dexie {
   materials!: Table<Material, string>;
-  files!: Table<{ key: string; blob: Blob }, string>;
+  files!: Table<{ key: string; blob: Blob; revision?: string | null }, string>;
   versions!: Table<{ key: string; record: Material }, string>;
-  questions!: Table<{ key: string; items: Question[] }, string>;
   pages!: Table<{ key: string; text: string }, string>;
   annotations!: Table<{ key: string; value: AnnotationList }, string>;
   constructor() {
@@ -28,11 +27,13 @@ class MaterialCache extends Dexie {
     this.version(1).stores({ materials: "id", files: "key", pages: "key" });
     this.version(2).stores({ versions: "key", questions: "key" });
     this.version(3).stores({ annotations: "key" });
+    // 已安装的版本 3 也必须执行题目缓存清理，同时保留资料和批注。
+    this.version(4).stores({ questions: null });
   }
 }
 const cache = new MaterialCache();
 export const locationKey = (location: MaterialLocation) =>
-  `${location.materialId}/${location.contentVersion}/${location.questionId ? `question:${location.questionId}` : location.pageNumber}`;
+  `${location.materialId}/${location.contentVersion}/${location.pageNumber}`;
 const prefix = "/local-api/v1/materials";
 function annotationsPath({ materialId, contentVersion }: AnnotationTarget) {
   return `/${encodeURIComponent(materialId)}/${encodeURIComponent(contentVersion)}/annotations`;
@@ -75,7 +76,20 @@ async function checkedResponse(response: Response) {
   return response;
 }
 function material(value: unknown): Material {
-  assertMetadata("Material", value);
+  try {
+    assertMetadata("Material", value);
+  } catch (error) {
+    if (error instanceof Error)
+      operations.recordDiagnosticFailure(
+        { key: "materials:metadata", label: "读取资料记录" },
+        Date.now(),
+        error,
+      );
+    throw new DataRequestError(
+      "资料记录格式无法读取，请刷新应用后重试。",
+      "material_metadata_invalid",
+    );
+  }
   return value as Material;
 }
 const api = {
@@ -163,7 +177,7 @@ const api = {
   },
   async list() {
     const generation = ++cacheGeneration;
-    const response = await request();
+    const response = await request("?processing=true");
     const values: unknown = await response.json();
     if (!Array.isArray(values))
       throw new Error("资料列表格式无效，请重新读取。");
@@ -217,26 +231,71 @@ const api = {
     file: File,
     courseId: string,
     onProgress?: (loaded: number, total: number) => void,
+    signal?: AbortSignal,
   ) {
     if (file.size > 100 * 1024 * 1024)
       throw new Error("文件超过 100 MiB，请拆分或压缩后重新导入。");
     const query = new URLSearchParams({
       filename: file.name,
+      processing: "true",
       ...(courseId ? { courseId } : {}),
     });
-    return material(
-      await (
-        await (onProgress
-          ? uploadRequest(`${prefix}?${query}`, file, onProgress).then(
-              checkedResponse,
-            )
-          : request(`?${query}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/octet-stream" },
-              body: file,
-            }))
-      ).json(),
-    );
+    const response = await (onProgress
+      ? uploadRequest(`${prefix}?${query}`, file, onProgress, { signal }).then(
+          checkedResponse,
+        )
+      : request(`?${query}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file,
+          signal,
+        }));
+    return {
+      record: material(await response.json()),
+      reused: response.status === 200,
+    };
+  },
+  async importImages(
+    files: File[],
+    title: string,
+    courseId: string | null,
+    signal: AbortSignal,
+    onProgress: (count: number) => void,
+    onUploaded?: () => void,
+  ) {
+    const query = new URLSearchParams({
+      title,
+      ...(courseId ? { courseId } : {}),
+    });
+    const sizes = files.map((file) => file.size);
+    let total = 0;
+    const boundaries = sizes.map((size) => (total += size));
+    const response = await uploadRequest(
+      `${prefix}/images?${query}`,
+      new Blob(files),
+      (loaded) => onProgress(boundaries.filter((end) => end <= loaded).length),
+      { signal, sizes, onUploaded },
+    ).then(checkedResponse);
+    return {
+      record: material(await response.json()),
+      reused: response.status === 200,
+    };
+  },
+  async controlProcessing(
+    key: string,
+    action: "stop" | "resume" | "retry" | "redo",
+    page?: number,
+  ) {
+    const status: unknown = await (
+      await request(`/${key}/ocr`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, page }),
+        signal: AbortSignal.timeout(10000),
+      })
+    ).json();
+    assertMetadata("MaterialProcessing", status);
+    return status as MaterialProcessing;
   },
   async assignCourse(item: Material, courseId: string | null) {
     return material(
@@ -269,7 +328,7 @@ const api = {
       const record = material(
         await (
           await request(
-            `/${encodeURIComponent(id)}/${encodeURIComponent(version)}/metadata`,
+            `/${encodeURIComponent(id)}/${encodeURIComponent(version)}/metadata?processing=true`,
           )
         ).json(),
       );
@@ -294,21 +353,34 @@ const api = {
       ).json(),
     );
   },
-  async remove(item: Material) {
-    return material(
+  async remove(item: Material, deleteCopies = false) {
+    const path = `/${encodeURIComponent(item.id)}${deleteCopies ? "?processing=true" : ""}`;
+    const removed = material(
       await (
-        await request(`/${encodeURIComponent(item.id)}`, {
+        await request(path, {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ expectedRevision: item.revision }),
+          body: JSON.stringify({
+            expectedRevision: item.revision,
+            ...(deleteCopies ? { deleteCopies } : {}),
+          }),
         })
       ).json(),
     );
+    if (removed.availability?.copiesRemoved) {
+      const prefix = `${item.id}/`;
+      await Promise.allSettled(
+        [cache.files, cache.versions, cache.pages].map((table) =>
+          table.where("key").startsWith(prefix).delete(),
+        ),
+      );
+    }
+    return removed;
   },
   async retry(id: string) {
     return material(
       await (
-        await request(`/${encodeURIComponent(id)}/retry`, {
+        await request(`/${encodeURIComponent(id)}/retry?processing=true`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: "{}",
@@ -319,61 +391,50 @@ const api = {
   async reader(
     location: Pick<MaterialLocation, "materialId" | "contentVersion">,
     force = false,
+    revision?: string | null,
   ): Promise<{ blob: Blob; warning: string }> {
     const key = `${location.materialId}/${location.contentVersion}`;
     const saved = await cache.files.get(key).catch(() => undefined);
-    if (saved && !force && (await saved.blob.slice(0, 5).text()) === "%PDF-")
+    const validCache =
+      saved && (await saved.blob.slice(0, 5).text()) === "%PDF-";
+    if (
+      validCache &&
+      !force &&
+      (revision === undefined || (!!revision && revision === saved.revision))
+    )
       return { blob: saved.blob, warning: "" };
-    const blob = await (await request(`/${key}/reader`)).blob();
+    let blob: Blob;
+    let actualRevision: string | null | undefined;
+    try {
+      const response = await request(`/${key}/reader`);
+      blob = await response.blob();
+      actualRevision =
+        response.headers.get("X-SolveMate-Ocr-Revision") ?? revision;
+    } catch (failure) {
+      if (
+        validCache &&
+        failure instanceof DataRequestError &&
+        failure.code === "unavailable"
+      )
+        return {
+          blob: saved.blob,
+          warning: "本机服务未连接，正在显示上次保存的阅读文件。",
+        };
+      throw failure;
+    }
     if ((await blob.slice(0, 5).text()) !== "%PDF-")
       throw new Error("本机服务返回的阅读文件不是有效 PDF，请重试读取。");
     let warning = "";
     try {
-      await cache.files.put({ key, blob });
+      await cache.files.put({ key, blob, revision: actualRevision });
     } catch {
       warning =
         "原件已保存在本机，浏览器未能缓存阅读文件；本机服务停止时可能无法重新打开。";
     }
     return { blob, warning };
   },
-  async questions(
-    location: Pick<MaterialLocation, "materialId" | "contentVersion">,
-  ) {
-    const key = `${location.materialId}/${location.contentVersion}`;
-    try {
-      const items = (await (
-        await request(
-          `/${encodeURIComponent(location.materialId)}/${encodeURIComponent(location.contentVersion)}/questions`,
-        )
-      ).json()) as Question[];
-      if (
-        !Array.isArray(items) ||
-        items.some(
-          (item) =>
-            typeof item.id !== "string" || typeof item.question !== "string",
-        )
-      )
-        throw new Error("题目文件格式无效，请重新下载。");
-      await cache.questions.put({ key, items }).catch(() => undefined);
-      return items;
-    } catch (error) {
-      if (!(error instanceof DataRequestError) || error.code !== "unavailable")
-        throw error;
-      const saved = await cache.questions.get(key).catch(() => undefined);
-      if (!saved) throw error;
-      return saved.items;
-    }
-  },
   async page(location: MaterialLocation) {
     const key = locationKey(location);
-    if (location.questionId) {
-      const questions = await api.questions(location);
-      const question = questions.find(
-        (item) => item.id === location.questionId,
-      );
-      if (!question) throw new Error("题目不存在，请重新选择。");
-      return question.question;
-    }
     try {
       const value = (await (
         await request(
@@ -406,6 +467,12 @@ const api = {
 
 export const materialApi = {
   ...api,
+  clearCache() {
+    cacheGeneration++;
+    return cache.transaction("rw", cache.tables, () =>
+      Promise.all(cache.tables.map((table) => table.clear())),
+    );
+  },
   rename: trackOperation(
     ([item]) => ({
       key: `materials:rename:${item.id}`,

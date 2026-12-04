@@ -11,7 +11,7 @@ import { OfficialLibraryService } from "./library-service";
 import type { UpdateResponse } from "./contracts";
 
 const book = "calculus:textbooks:B001",
-  questions = "calculus:questions";
+  sibling = "c-language:textbooks:CB001";
 async function saved(marker = "", pdf = false): Promise<InstalledCourse> {
   const fixture = await packageFixture(marker, { pdf });
   return {
@@ -22,9 +22,9 @@ async function saved(marker = "", pdf = false): Promise<InstalledCourse> {
     installedAt: 100,
   };
 }
-async function setup(firstDownload = false, changeQuestions = true) {
+async function setup(firstDownload = false, changeMemory = true) {
   const old = await saved(),
-    next = await saved(changeQuestions ? "Changed question" : "", true);
+    next = await saved(changeMemory ? "Changed memory" : "", true);
   const data = {
     ...createInitialData(),
     materials: materialFixtures(
@@ -50,12 +50,12 @@ async function setup(firstDownload = false, changeQuestions = true) {
     new OfficialLibrary(snapshot, data, [], { calculus: update });
   const install = vi.fn(async (): Promise<InstalledCourse | null> => {
     // 更新课程包时，其他条目必须已经保留其原版本。
-    const expected = firstDownload ? "example-1" : old.version;
-    expect(read().get(questions).version).toBe(expected);
+    const expected = "example-1";
+    expect(read().get(sibling).version).toBe(expected);
     snapshot = makeSnapshot(firstDownload ? [next] : [old, next], [
       { courseId: old.courseId, version: next.version },
     ]);
-    expect(read().get(questions).version).toBe(expected);
+    expect(read().get(sibling).version).toBe(expected);
     return next;
   });
   const save = vi
@@ -82,54 +82,27 @@ async function setup(firstDownload = false, changeQuestions = true) {
 }
 
 describe("independent official material updates", () => {
-  it("updates only the chosen material and reuses cached files when updating its sibling", async () => {
+  it("updates the PDF without changing another course", async () => {
     const test = await setup();
-    const now = vi.spyOn(Date, "now").mockReturnValue(200);
-    try {
-      await test.service.acquire(book, true);
-      expect(test.read().get(book).version).toBe(test.next.version);
-      expect(test.read().get(book).updatedAt).toBe(200);
-      expect(test.read().get(questions).version).toBe(test.old.version);
-      expect(test.read().get(questions).selection().version).toBe(
-        test.old.version,
-      );
-      expect(test.read().get(questions).updatedAt).toBe(100);
-      expect(test.read().get(questions).packageState.updateAvailable).toBe(
-        true,
-      );
-      now.mockReturnValue(300);
-      await test.service.acquire(questions, true);
-      expect(test.install).toHaveBeenCalledOnce();
-      expect(test.read().get(questions).version).toBe(test.next.version);
-      expect(test.read().get(questions).updatedAt).toBe(300);
-      expect(test.read().get(book).updatedAt).toBe(200);
-    } finally {
-      now.mockRestore();
-    }
-  });
-  it("does not offer a question update when only the PDF changed", async () => {
-    const test = await setup(false, false);
-    expect(test.read().get(book).packageState.updateAvailable).toBe(true);
-    expect(test.read().get(questions).packageState.updateAvailable).toBe(false);
+    const before = test.read().get(sibling).metadata;
     await test.service.acquire(book, true);
-    expect(test.read().get(questions).packageState.current).toBe(true);
-    expect(test.read().get(questions).version).toBe(test.old.version);
-    expect(test.read().get(questions).updatedAt).toBe(100);
+    expect(test.read().get(book).version).toBe(test.next.version);
+    expect(test.read().get(sibling).metadata).toEqual(before);
+    expect(test.install).toHaveBeenCalledOnce();
   });
-  it("keeps bundled sibling contents and version unchanged when downloading one material", async () => {
+  it("downloads a textbook while keeping bundled courses readable", async () => {
     const test = await setup(true);
     await test.service.acquire(book);
     expect(test.read().get(book).downloaded).toBe(true);
-    expect(test.read().get(questions).downloaded).toBe(true);
-    expect(test.read().get(questions).updatedAt).toBe(100);
-    expect(test.read().get(questions).selection().version).toBe("example-1");
+    expect(test.read().get(sibling).downloaded).toBe(true);
+    expect(test.read().get(sibling).selection().version).toBe("example-1");
   });
   it("retains all chosen versions if downloading fails", async () => {
     const test = await setup();
     test.install.mockResolvedValueOnce(null);
     expect(await test.service.acquire(book, true)).toBe(false);
     expect(test.read().get(book).version).toBe(test.old.version);
-    expect(test.read().get(questions).version).toBe(test.old.version);
+    expect(test.read().get(sibling).version).toBe("example-1");
     expect(test.read().get(book).updatedAt).toBe(100);
   });
   it("keeps the old material readable when saving the new choice fails after downloading", async () => {
@@ -139,6 +112,6 @@ describe("independent official material updates", () => {
       "Save failed",
     );
     expect(test.read().get(book).selection().version).toBe(test.old.version);
-    expect(test.read().get(questions).version).toBe(test.old.version);
+    expect(test.read().get(sibling).version).toBe("example-1");
   });
 });

@@ -11,7 +11,7 @@ from test_user_data import data
 
 from solvemate_local.metadata import MAX_NOTE_TITLE_LENGTH
 from solvemate_local.note_metadata import migrate_note_metadata
-from solvemate_local.record_migration import upgrade_records
+from solvemate_local.record_migration import RECORD_FORMAT, upgrade_records
 from solvemate_local.user_data import UserData, UserDataError, encoded, validate_data
 
 FIXTURES = json.loads(
@@ -66,13 +66,18 @@ def test_startup_migrates_once_and_retains_an_exact_backup(tmp_path):
     current = store.state()
     assert current["revision"] == 8
     assert current["value"] == upgrade_records(value)
-    backups = list((tmp_path / "backups").glob("before-records-v4-*.json"))
+    backups = list(
+        (tmp_path / "backups").glob(f"before-records-v{RECORD_FORMAT}-*.json")
+    )
     assert len(backups) == 1
-    assert json.loads(backups[0].read_text(encoding="utf-8")) == value
+    assert json.loads(backups[0].read_text(encoding="utf-8"))["appData"] == value
     store.close()
     reopened = UserData(tmp_path)
     assert reopened.state() == current
-    assert list((tmp_path / "backups").glob("before-records-v4-*.json")) == backups
+    assert (
+        list((tmp_path / "backups").glob(f"before-records-v{RECORD_FORMAT}-*.json"))
+        == backups
+    )
     reopened.close()
 
 
@@ -94,7 +99,16 @@ def test_two_connections_upgrade_once_and_reject_old_writes(tmp_path):
             with pytest.raises(UserDataError) as error:
                 store.save(value, current["revision"])
             assert error.value.code == "client_outdated"
-        assert len(list((tmp_path / "backups").glob("before-records-v4-*.json"))) == 1
+        assert (
+            len(
+                list(
+                    (tmp_path / "backups").glob(
+                        f"before-records-v{RECORD_FORMAT}-*.json"
+                    )
+                )
+            )
+            == 1
+        )
     finally:
         for store in stores:
             store.close()
@@ -108,6 +122,9 @@ def test_http_upgrade_waits_for_request_and_leaves_future_records_in_place(tmp_p
 
     value = data()
     legacy_database(tmp_path, value)
+    # 资料目录已完成升级，只验证应用记录的独立升级入口。
+    with sqlite3.connect(tmp_path / "app.sqlite3") as conn:
+        conn.execute("INSERT INTO metadata VALUES ('unifiedMaterials', '1')")
     endpoint = "/local-api/v1/user/state"
     with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
         pending = client.get(endpoint)
@@ -146,7 +163,7 @@ def test_backup_failure_leaves_original_database_unchanged(tmp_path, monkeypatch
 
     monkeypatch.setattr(user_data, "atomic_write", fail)
     failed = UserData(tmp_path)
-    with pytest.raises(UserDataError, match="未能保存升级结果"):
+    with pytest.raises(OSError, match="test backup failure"):
         failed.upgrade()
     failed.close()
     with sqlite3.connect(tmp_path / "app.sqlite3") as db:
@@ -161,7 +178,7 @@ def test_bad_source_and_outdated_browser_write_cannot_replace_records(tmp_path):
     value["noteLibrary"]["notes"][0]["source"]["pageNumber"] = 0
     legacy_database(tmp_path, value)
     failed = UserData(tmp_path)
-    with pytest.raises(UserDataError, match="未能通过升级校验"):
+    with pytest.raises(ValueError, match="Invalid MaterialLocation"):
         failed.upgrade()
     failed.close()
     with sqlite3.connect(tmp_path / "app.sqlite3") as db:
@@ -215,26 +232,6 @@ def test_restore_old_backup_keeps_note_content_and_source_ids(tmp_path):
         assert client.get(STATE).json()["value"] == upgrade_records(old)
 
 
-def test_browser_import_retains_original_payload_and_converts_note_sources(tmp_path):
-    store = UserData(tmp_path)
-    old = data()
-    old["schemaVersion"] = 3
-    old["noteLibrary"]["notes"] = [deepcopy(FIXTURES[3]["note"])]
-    payload = {"value": old, "versions": [], "heads": []}
-    result = store.migrate(
-        {
-            "sourceId": "11111111-1111-4111-8111-111111111111",
-            "expectedRevision": 0,
-            "payload": payload,
-        }
-    )
-    assert result["value"] == upgrade_records(old)
-    backups = list((tmp_path / "backups").glob("browser-*.json"))
-    assert len(backups) == 1
-    assert json.loads(backups[0].read_text(encoding="utf-8")) == payload
-    store.close()
-
-
 def test_note_update_time_cannot_precede_creation_time(tmp_path):
     store = UserData(tmp_path)
     value = data()
@@ -244,3 +241,54 @@ def test_note_update_time_cannot_precede_creation_time(tmp_path):
         store.save(value, 0)
     assert store.state()["value"] is None
     store.close()
+
+
+def test_imported_source_labels_move_out_of_body_in_one_upgrade(tmp_path):
+    from fastapi.testclient import TestClient
+    from test_service import HEADERS
+
+    from solvemate_local.main import create_app
+
+    endpoint = "/local-api/v1/user/state"
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        assert client.get(endpoint).json()["value"] is None
+
+    original = data()
+    note = original["noteLibrary"]["notes"][0]
+    body = "  正文\n\n$ x + 2 $\n"
+    note["content"] = (
+        '<!-- solvemate-note:v1 {"sourceLabels":["原书第 2 页","原书第 2 页"]} -->\n'
+        + body
+    )
+    malformed = {
+        **note,
+        "id": "note-malformed",
+        "content": '<!-- solvemate-note:v1 {"sourceLabels":"说明"} -->\n正文',
+    }
+    original["noteLibrary"]["notes"].append(malformed)
+    store = UserData(tmp_path)
+    raw = encoded(original)
+    with store.db:
+        store.db.execute("INSERT INTO state VALUES (1,?,7)", (raw,))
+    store.close()
+
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
+        plan = client.get(endpoint)
+        assert (plan.status_code, plan.json()["code"]) == (
+            409,
+            "record_upgrade_required",
+        )
+        upgraded = client.post(endpoint + "/upgrade", json={}).json()
+        assert upgraded["revision"] == 8
+        expected = deepcopy(original)
+        expected["noteLibrary"]["notes"][0].update(
+            content=body, sourceLabels=["原书第 2 页"]
+        )
+        assert upgraded["value"] == expected
+        assert client.post(endpoint + "/upgrade", json={}).json() == upgraded
+        assert client.get(endpoint).json() == upgraded
+    backups = list(
+        (tmp_path / "backups").glob(f"before-records-v{RECORD_FORMAT}-*.json")
+    )
+    assert len(backups) == 1
+    assert encoded(json.loads(backups[0].read_text(encoding="utf-8"))["appData"]) == raw

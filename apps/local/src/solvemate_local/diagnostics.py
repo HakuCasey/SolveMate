@@ -12,6 +12,7 @@ from threading import Lock
 
 from fastapi import APIRouter, Request
 
+from .application_records import ApplicationRecords
 from .user_data import UserDataError, validate_data
 
 router = APIRouter(prefix="/local-api/v1/user")
@@ -104,7 +105,7 @@ def check_database(path, learning):
             if learning:
                 row = db.execute("SELECT value FROM state WHERE id=1").fetchone()
                 if row:
-                    value = json.loads(row[0])
+                    value = ApplicationRecords(db).load(row[0])
                     if not isinstance(value, dict):
                         return "invalid_record"
                     validate_data(value)

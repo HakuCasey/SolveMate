@@ -334,6 +334,9 @@ export function mergeNotes(
     ...validateContent({ title: first.title, content }),
     tagIds: [...new Set(ordered.flatMap((note) => note.tagIds))],
     origins: structuredClone(uniqueOrigins),
+    sourceLabels: uniqueSourceLabels(
+      ordered.flatMap((note) => note.sourceLabels ?? []),
+    ),
   });
   return {
     ...data,
@@ -488,7 +491,7 @@ export function notePreview(content: string): string {
       .find((line) => line.trim() && !/^\s*```/.test(line)) ?? ""
   )
     .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+)/, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\s+/g, " ")
@@ -514,6 +517,67 @@ function validateContent(value: Pick<NoteContent, "title" | "content">) {
     title: name,
     content: value.content,
   };
+}
+
+export type ImportedNote = Pick<Note, "title" | "content"> & {
+  sourceLabels: string[];
+};
+
+export type NoteImportEntry = ImportedNote & { id: string };
+
+function uniqueSourceLabels(labels: string[]) {
+  return labels.length ? [...new Set(labels)] : undefined;
+}
+
+export function importNotes(
+  data: AppData,
+  notebookId: string,
+  entries: NoteImportEntry[],
+): AppData {
+  const library = libraryOf(data);
+  requireNotebook(library, notebookId);
+  const existing = new Map(library.notes.map((note) => [note.id, note]));
+  const now = Date.now();
+  const imported: Note[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (seen.has(entry.id)) throw new Error("导入批次包含重复笔记编号。");
+    seen.add(entry.id);
+    const value = validateContent(entry);
+    const note: Note = {
+      ...value,
+      sourceLabels: uniqueSourceLabels(entry.sourceLabels),
+      notebookId,
+      id: entry.id,
+      origins: [],
+      createdAt: now,
+      updatedAt: now,
+      revision: 1,
+      tagIds: ["subject:unclassified"],
+    };
+    assertNoteMetadata(note);
+    const saved = existing.get(entry.id);
+    if (saved) {
+      // 保存回执丢失后仍使用原编号。核对已写入的记录，避免再次追加。
+      if (
+        saved.revision !== 1 ||
+        saved.notebookId !== notebookId ||
+        saved.title !== note.title ||
+        saved.content !== note.content ||
+        JSON.stringify(saved.sourceLabels ?? []) !==
+          JSON.stringify(note.sourceLabels ?? [])
+      )
+        throw new Error("这批笔记已保存且发生变化，请刷新后查看。");
+    } else {
+      imported.push(note);
+    }
+  }
+  return imported.length
+    ? {
+        ...data,
+        noteLibrary: { ...library, notes: [...library.notes, ...imported] },
+      }
+    : data;
 }
 
 export function createNote(

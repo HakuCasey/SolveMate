@@ -81,6 +81,9 @@ class DshAcpAdapter(AcpAdapter):
 class DshAdapter(DshAcpAdapter):
     """复用程序查找与连接标识；正式会话操作全部由原生实现处理。"""
 
+    supports_steer = True
+    supports_images = True
+
     protocol = "dsh-native"
     supports_rename = True
 
@@ -104,6 +107,15 @@ class DshAdapter(DshAcpAdapter):
 
     async def probe_options(self, process, model):
         return await process.catalog(model)
+
+    async def open_session(
+        self, process, workspace, model="", *, session_id=None, output_directory=None
+    ):
+        if session_id:
+            return await process.resume(
+                session_id, workspace, output_directory=output_directory
+            )
+        return await process.create(workspace, output_directory=output_directory)
 
     async def new_session(self, process, workspace, model=""):
         return await process.create(workspace)
@@ -129,8 +141,15 @@ class DshAdapter(DshAcpAdapter):
         model = process.sessions[sid].options["currentModel"]
         await process.select(sid, model, value)
 
-    async def prompt(self, process, sid, text, request_id=None):
-        return await process.prompt(sid, text, request_id)
+    async def prompt(self, process, sid, text, request_id=None, images=()):
+        return (
+            await process.prompt(sid, text, request_id, images)
+            if images
+            else await process.prompt(sid, text, request_id)
+        )
+
+    async def steer(self, process, sid, native_turn, text, request_id, images=()):
+        await process.steer(sid, text, request_id, images)
 
     async def cancel(self, process, sid):
         await process.cancel(sid)

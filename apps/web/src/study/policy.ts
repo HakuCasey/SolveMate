@@ -3,7 +3,6 @@ import type { AiTurn, Conversation } from "@solvemate/contracts";
 /** 只有这些场景允许计时；新增功能时在这里明确登记，不按页面停留一概累计。 */
 export const studyWhitelist = [
   "material-reading",
-  "question-reading",
   "conversation-reading",
   "question-writing",
   "note-reading",
@@ -15,7 +14,7 @@ export type StudyActivity = (typeof studyWhitelist)[number];
 export interface StudyContext {
   view: string;
   readingAvailable: boolean;
-  readingKind: "questions" | "textbooks";
+  readingKind: "textbooks";
   materialAvailable: boolean;
   conversationAvailable: boolean;
   questionDraft: boolean;
@@ -26,11 +25,7 @@ export interface StudyContext {
 export function studyActivities(context: StudyContext): StudyActivity[] {
   const activities: StudyActivity[] = [];
   if (context.view === "reading" && context.readingAvailable)
-    activities.push(
-      context.readingKind === "questions"
-        ? "question-reading"
-        : "material-reading",
-    );
+    activities.push("material-reading");
   if (context.view === "materials" && context.materialAvailable)
     activities.push("material-reading");
   if (["reading", "materials", "conversations"].includes(context.view)) {

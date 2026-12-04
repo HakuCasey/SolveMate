@@ -4,13 +4,14 @@ import type { AppData, Course } from "@solvemate/contracts";
 import {
   courses,
   createInitialData,
+  createEmptyData,
   validateContentReferences,
 } from "../data/catalog";
 import { upgradeRobotCatalog } from "../state/robots";
 import { appStorage, userStorageStatus } from "./local-service";
 import { LocalDataController } from "./controller";
 import { logError } from "../logger";
-import { initializeTeachingTools } from "../research/initialize";
+import { initializeTeachingSkills } from "../research/initialize";
 import { initializeNotes } from "../state/notes";
 import { useRefreshResource } from "../refresh/useDataRefresh";
 
@@ -18,7 +19,7 @@ let initialLoad: Promise<AppData> | undefined;
 function loadInitialData(available: Course[], live: boolean): Promise<AppData> {
   const prepare = async (saved: AppData | null) => {
     if (saved) {
-      const upgraded = await initializeTeachingTools(
+      const upgraded = await initializeTeachingSkills(
         initializeNotes(upgradeRobotCatalog(saved)),
       );
       try {
@@ -38,7 +39,7 @@ function loadInitialData(available: Course[], live: boolean): Promise<AppData> {
         await appStorage.save(upgraded);
       return upgraded;
     }
-    const initial = await initializeTeachingTools(createInitialData());
+    const initial = await initializeTeachingSkills(createInitialData());
     if (!live) await appStorage.save(initial);
     return initial;
   };
@@ -58,10 +59,7 @@ function loadInitialData(available: Course[], live: boolean): Promise<AppData> {
 
 export function useLocalData(available: Course[] = courses) {
   const controller = useRef<LocalDataController | null>(null);
-  controller.current ??= new LocalDataController(
-    appStorage,
-    createInitialData(),
-  );
+  controller.current ??= new LocalDataController(appStorage, createEmptyData());
   const store = controller.current;
   const snapshot = useSyncExternalStore(
     store.subscribe,
@@ -113,11 +111,21 @@ export function useLocalData(available: Course[] = courses) {
       if (store.snapshot().loadState !== "ready") await load(false);
       return store.commit(change);
     },
+    saveScopedChanges: store.commitScoped,
+    adoptSavedRecords: store.adoptRecords,
+    saveReadingProgress: store.saveReadingProgress,
     retrySave: (key?: string) =>
       store.snapshot().loadState !== "ready" ? load() : store.retry(key),
     retryRead: refresh,
-    reload: () => load(false),
     restoreRecovery: store.restoreRecovery,
     resolveConflict: store.resolve,
   };
+}
+
+export function useUserStorageStatus() {
+  return useSyncExternalStore(
+    userStorageStatus.subscribe,
+    userStorageStatus.snapshot,
+    userStorageStatus.snapshot,
+  );
 }

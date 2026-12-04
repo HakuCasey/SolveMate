@@ -7,18 +7,21 @@ import { appVersion } from "../version";
 import styles from "../status/StatusBar.module.css";
 export function PwaControls({
   prepareReload,
+  reloadBlocker,
   saveFailure,
   saveConflict,
   onRetrySave,
   onReviewSave,
 }: {
-  prepareReload: () => void;
+  prepareReload: () => boolean;
+  reloadBlocker: string;
   saveFailure: string;
   saveConflict: boolean;
   onRetrySave: () => Promise<boolean>;
   onReviewSave: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [reloadRequested, setReloadRequested] = useState(false);
   const [retryingSave, setRetryingSave] = useState(false);
   const showNotice = useSaveFeedback();
   const {
@@ -30,7 +33,6 @@ export function PwaControls({
     cancelDownload,
     reload,
     showInstaller,
-    clearReloadError,
   } = useAppUpdate(prepareReload, () =>
     showNotice("应用新版本已就绪，可在侧栏状态栏中点击“更新应用”。"),
   );
@@ -43,13 +45,19 @@ export function PwaControls({
   const downloadingInstaller = desktop && state.status === "downloading";
   const downloaded = state.status === "downloaded";
   const installerFile = state.installerFile;
-  const statusDetail = (ready && saveFailure) || state.error;
+  const statusDetail =
+    (ready && (saveFailure || (reloadRequested && reloadBlocker))) ||
+    state.error;
+  function requestReload() {
+    setReloadRequested(true);
+    reload();
+  }
   const updateAction = downloaded
     ? () => showInstaller("revealInstaller")
     : available
       ? download
       : ready
-        ? reload
+        ? requestReload
         : check;
   const tone = ready
     ? "ready"
@@ -90,9 +98,9 @@ export function PwaControls({
       titleDetail={
         desktop &&
         !view.detail && (
-          <span className={styles.appVersion} title="当前版本">
+          <small className={styles.appVersion} title="当前版本">
             v{appVersion}
-          </span>
+          </small>
         )
       }
       action={
@@ -140,11 +148,9 @@ export function PwaControls({
               className={styles.primary}
               disabled={retryingSave}
               onClick={async () => {
-                clearReloadError();
                 setRetryingSave(true);
                 try {
                   if (await onRetrySave()) {
-                    clearReloadError();
                     showNotice("记录已保存，可以继续更新应用。");
                   }
                 } catch {
@@ -159,7 +165,6 @@ export function PwaControls({
           )}
           <button
             onClick={() => {
-              clearReloadError();
               setOpen(false);
               onReviewSave();
             }}

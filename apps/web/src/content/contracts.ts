@@ -10,10 +10,9 @@ export interface RemoteCourse extends CourseInfo {
   versions: string[];
   publication_dates?: Record<string, PublicationDates>;
 }
-type PublicationDates = Partial<Record<"textbooks" | "questions", string>>;
+type PublicationDates = Partial<Record<"textbooks", string>>;
 export type ContentKind =
   | "textbook"
-  | "questions"
   | "learning-points"
   | "discussion-points"
   | "textbook-pdf"
@@ -113,7 +112,6 @@ export function parseFiles(value: unknown): ContentFile[] {
     const kind = text(file.kind);
     if (
       kind !== "textbook" &&
-      kind !== "questions" &&
       kind !== "learning-points" &&
       kind !== "discussion-points" &&
       kind !== "textbook-pdf" &&
@@ -130,10 +128,10 @@ export function parseFiles(value: unknown): ContentFile[] {
     };
   });
   if (
-    ![4, 6].includes(files.length) ||
+    ![3, 5].includes(files.length) ||
     new Set(files.map((file) => file.kind)).size !== files.length ||
-    !["textbook", "questions", "learning-points", "discussion-points"].every(
-      (kind) => files.some((file) => file.kind === kind),
+    !["textbook", "learning-points", "discussion-points"].every((kind) =>
+      files.some((file) => file.kind === kind),
     ) ||
     files.some((file) => file.kind === "textbook-pdf") !==
       files.some((file) => file.kind === "textbook-pages") ||
@@ -194,7 +192,7 @@ export function parseCatalog(value: unknown): RemoteCourse[] {
               throw new ContentError("发布日期与课程版本不一致。");
             const dates = record(value);
             const published: PublicationDates = {};
-            for (const kind of ["textbooks", "questions"] as const) {
+            for (const kind of ["textbooks"] as const) {
               const day = dates[kind];
               if (day === undefined) continue;
               if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))

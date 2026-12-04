@@ -101,8 +101,8 @@ export function NoteCreationDialog(props: Props) {
             }}
           >
             {isBook ? (
-              <label>
-                名称
+              <label className={styles.creationField}>
+                <span>名称</span>
                 <input
                   value={title}
                   maxLength={80}
@@ -114,6 +114,7 @@ export function NoteCreationDialog(props: Props) {
               </label>
             ) : (
               <NotebookDestinationSelect
+                className={styles.creationField}
                 library={props.library}
                 value={destination}
                 onChange={change}

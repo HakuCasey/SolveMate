@@ -6,7 +6,9 @@
   --sm-layer-select: 110;
   --sm-ui-font-family:
     "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --sm-ui-body-font: 400 13px/1.6 var(--sm-ui-font-family);
+  --sm-ui-font-size: 13px;
+  --sm-library-rail-width: clamp(90px, 45%, 216px);
+  --sm-ui-body-font: 400 var(--sm-ui-font-size)/1.6 var(--sm-ui-font-family);
   --sm-ui-title-font: 700 12px/20px var(--sm-ui-font-family);
   font-family: var(--sm-ui-font-family);
   font-size: 12px;
@@ -35,6 +37,48 @@ input::placeholder,
 textarea::placeholder {
   color: var(--sm-placeholder);
   opacity: 1;
+}
+/* 浮层可复用页面表单和列表。统一字号与字重，组件继续管理行高、内边距和布局。 */
+:where(
+  [role="dialog"],
+  [role="alertdialog"],
+  [role="menu"],
+  [role="listbox"],
+  [role="tooltip"],
+  [data-ui-overlay]
+),
+:where(
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="menu"],
+    [role="listbox"],
+    [role="tooltip"],
+    [data-ui-overlay]
+  )
+  :where(:not(svg, svg *)) {
+  font-size: var(--sm-ui-font-size) !important;
+  font-weight: 400 !important;
+}
+:where(
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="menu"],
+    [role="listbox"],
+    [role="tooltip"],
+    [data-ui-overlay]
+  )
+  :is(h1, h2, h3, h4, h5, h6, [role="heading"]),
+:where(
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="menu"],
+    [role="listbox"],
+    [role="tooltip"],
+    [data-ui-overlay]
+  )
+  :is(h1, h2, h3, h4, h5, h6, [role="heading"])
+  :where(:not(svg, svg *, small, small *)) {
+  font-weight: 700 !important;
 }
 button {
   border: 0;

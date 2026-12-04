@@ -3,15 +3,34 @@ import { DataRequestError } from "../refresh/errors";
 /** 浏览器提供实际发送字节数；100% 只代表文件发送结束，保存结果仍等待服务确认。 */
 export function uploadRequest(
   url: string,
-  file: File,
+  file: Blob,
   onProgress: (loaded: number, total: number) => void,
+  options?: {
+    signal?: AbortSignal;
+    sizes?: number[];
+    onUploaded?: () => void;
+  },
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", url);
     request.setRequestHeader("X-SolveMate-Client", "web");
     request.setRequestHeader("Content-Type", "application/octet-stream");
-    request.timeout = 120000;
+    const signal = options?.signal;
+    if (signal) {
+      const abort = () => request.abort();
+      signal.addEventListener("abort", abort, { once: true });
+      request.addEventListener("loadend", () =>
+        signal.removeEventListener("abort", abort),
+      );
+    }
+    if (options?.sizes)
+      request.setRequestHeader(
+        "X-SolveMate-Image-Sizes",
+        options.sizes.join(","),
+      );
+    if (options?.onUploaded) request.upload.onload = options.onUploaded;
+    request.timeout = options?.sizes ? 130000 : 120000;
     request.upload.onprogress = (event) =>
       onProgress(Math.min(event.loaded, file.size), file.size);
     request.onload = () => {
@@ -52,6 +71,10 @@ export function uploadRequest(
           "upload_aborted",
         ),
       );
+    if (signal?.aborted) {
+      request.dispatchEvent(new Event("abort"));
+      return;
+    }
     request.send(file);
   });
 }

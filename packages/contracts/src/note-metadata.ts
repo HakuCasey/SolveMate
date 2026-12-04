@@ -40,42 +40,20 @@ export function originsFromReading(
     ];
   const location = source ?? cited;
   if (!location) return [];
-  if ("materialId" in location)
-    return location.questionId
-      ? [
-          {
-            kind: "question",
-            materialId: location.materialId,
-            version: location.contentVersion,
-            questionId: location.questionId,
-          },
-        ]
-      : [
-          {
-            kind: "document",
-            materialId: location.materialId,
-            version: location.contentVersion,
-            pageNumber: location.pageNumber!,
-          },
-        ];
-  const version = location.version ?? "example-1";
-  return location.kind === "questions"
-    ? [
-        {
-          kind: "question",
-          materialId: `${location.courseId}:questions`,
-          version,
-          questionId: location.itemId,
-        },
-      ]
-    : [
-        {
-          kind: "document",
-          materialId: `${location.courseId}:textbooks:${location.itemId}`,
-          version,
-          pageNumber: location.pageNumber!,
-        },
-      ];
+  return [
+    {
+      kind: "document",
+      materialId:
+        "materialId" in location
+          ? location.materialId
+          : `${location.courseId}:textbooks:${location.itemId}`,
+      version:
+        "materialId" in location
+          ? location.contentVersion
+          : (location.version ?? "example-1"),
+      pageNumber: location.pageNumber!,
+    },
+  ];
 }
 
 export function locationForOrigin(origin: NoteOrigin): LearningLocation | null {
@@ -83,9 +61,7 @@ export function locationForOrigin(origin: NoteOrigin): LearningLocation | null {
   return {
     materialId: origin.materialId,
     contentVersion: origin.version,
-    ...(origin.kind === "question"
-      ? { questionId: origin.questionId }
-      : { pageNumber: origin.pageNumber }),
+    pageNumber: origin.pageNumber,
   };
 }
 
@@ -135,32 +111,31 @@ export function migrateNoteMetadata(value: unknown): AppData {
     )
       return value;
     changed = true;
+    const retired = (source: unknown) =>
+      !!source &&
+      typeof source === "object" &&
+      (("kind" in source &&
+        (source.kind === "questions" || source.kind === "question")) ||
+        "questionId" in source);
     const collect = (source: unknown, excerpt: unknown) =>
       originsFromReading(
-        source as LearningLocation | null,
+        retired(source) ? null : (source as LearningLocation | null),
         excerpt as ReadingReference | undefined,
       );
     const origins =
       (old.origins as Record<string, unknown>[] | undefined)?.flatMap((item) =>
-        "kind" in item
-          ? [
-              Object.fromEntries(
-                Object.entries(item).filter(([key]) => key !== "quote"),
-              ) as unknown as NoteOrigin,
-            ]
-          : collect(item.source, item.excerpt),
+        retired(item)
+          ? []
+          : "kind" in item
+            ? [
+                Object.fromEntries(
+                  Object.entries(item).filter(([key]) => key !== "quote"),
+                ) as unknown as NoteOrigin,
+              ]
+            : collect(item.source, item.excerpt),
       ) ?? [];
     if (old.source || old.excerpt)
       origins.push(...collect(old.source, old.excerpt));
-    else if (old.source === undefined && old.courseId && old.questionId)
-      origins.push(
-        ...originsFromReading({
-          courseId: String(old.courseId),
-          kind: "questions",
-          itemId: String(old.questionId),
-          version: "example-1",
-        }),
-      );
     const next = {
       ...old,
       title:

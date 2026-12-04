@@ -41,7 +41,8 @@ export function useNoteDraft(
   const [draft, setDraft] = useState<NoteDraft>();
   const [exit, setExit] = useState<NoteExit>();
   const writing = useRef(false);
-  useUnsavedForm("note-page", !!draft && (draft.saving || isDirty(draft)));
+  const hasChanges = !!draft && (draft.saving || isDirty(draft));
+  const release = useUnsavedForm("note-page", hasChanges);
 
   function update(id: string, change: NoteDraftChange) {
     setDraft((current) =>
@@ -89,6 +90,7 @@ export function useNoteDraft(
   function finish(discard: boolean, action?: NoteExit) {
     const discardedNewId =
       discard && draft?.kind === "new" ? draft.id : undefined;
+    release();
     setDraft(undefined);
     setExit(undefined);
     if (discardedNewId) discardNewTab(discardedNewId);
@@ -131,6 +133,7 @@ export function useNoteDraft(
 
   return {
     draft,
+    hasChanges,
     exit,
     update,
     begin,

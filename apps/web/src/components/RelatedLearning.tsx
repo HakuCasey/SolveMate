@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Popover } from "radix-ui";
 import {
+  ChevronRight,
   FileText,
   Link2,
   MessagesSquare,
@@ -62,6 +63,7 @@ function ReferenceEntry({
         {title}
       </span>
       {detail && <small className={styles.entryDetail}>{detail}</small>}
+      {!disabled && <ChevronRight aria-hidden="true" />}
     </button>
   );
 }
@@ -70,20 +72,17 @@ function referenceGroups(target: Target, relations: LearningRelations) {
   if (target.kind === "note") {
     const { origins, conversations } = relations.relatedToNote(target.note);
     return {
-      title: target.note.title,
-      icon: NotebookPen,
       conversations,
       sourceLabel: "来源",
-      sourceIcon: Link2,
       sources: origins.map(
         (
-          { label, location, message, available },
+          { title, detail, location, message, available },
           index,
         ): ReferenceEntryData => ({
           id: index,
-          title: label,
+          title,
           icon: message ? MessagesSquare : FileText,
-          detail: available ? undefined : "不可用",
+          detail: available ? detail : "不可用",
           disabled: !available,
           onClick: () => {
             if (message) target.onMessage(message);
@@ -91,18 +90,14 @@ function referenceGroups(target: Target, relations: LearningRelations) {
           },
         }),
       ),
-      noSources: "暂无来源",
     };
   }
 
   const material = relations.material(target.source);
   const { notes, conversations } = relations.related(target.source);
   return {
-    title: material.title,
-    icon: FileText,
     conversations,
     sourceLabel: "笔记",
-    sourceIcon: NotebookPen,
     sources: notes.map((note): ReferenceEntryData => {
       const origin = note.origins
         .map(locationForOrigin)
@@ -115,7 +110,6 @@ function referenceGroups(target: Target, relations: LearningRelations) {
         onClick: () => target.onNote(note),
       };
     }),
-    noSources: "暂无相关笔记",
   };
 }
 
@@ -129,34 +123,27 @@ export function RelatedLearning({
   onConversation: (conversation: Conversation) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const {
-    title,
-    icon,
-    conversations,
-    sources,
-    sourceLabel,
-    sourceIcon: SourceIcon,
-    noSources,
-  } = referenceGroups(target, relations);
-  const [tab, setTab] = useState<"conversations" | "sources">(
-    target.kind === "note" && (sources.length || !conversations.length)
-      ? "sources"
-      : "conversations",
+  const { conversations, sources, sourceLabel } = referenceGroups(
+    target,
+    relations,
   );
   function choose(action: () => void) {
     setOpen(false);
     action();
   }
-  const entries =
-    tab === "sources"
-      ? sources
-      : conversations.map((item): ReferenceEntryData => ({
-          id: item.id,
-          title: item.title,
-          icon: MessagesSquare,
-          detail: item.status === "archived" ? "已归档" : "进行中",
-          onClick: () => onConversation(item),
-        }));
+  const groups = [
+    { label: sourceLabel, entries: sources },
+    {
+      label: "对话",
+      entries: conversations.map((item): ReferenceEntryData => ({
+        id: item.id,
+        title: item.title,
+        icon: MessagesSquare,
+        detail: item.status === "archived" ? "已归档" : undefined,
+        onClick: () => onConversation(item),
+      })),
+    },
+  ].filter(({ entries }) => entries.length);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
@@ -170,10 +157,11 @@ export function RelatedLearning({
       </Popover.Trigger>
       <Popover.Portal>
         <PopoverPanel
-          title={title}
-          icon={icon}
-          width={340}
-          maxWidth={340}
+          title="双向引用"
+          icon={Link2}
+          width={300}
+          maxWidth={300}
+          padding={9}
           closeLabel="关闭双向引用"
           className={styles.popover}
           align="end"
@@ -181,37 +169,26 @@ export function RelatedLearning({
           sideOffset={8}
           collisionPadding={12}
         >
-          <div className={styles.tabs} role="group" aria-label="引用类型">
-            <button
-              type="button"
-              aria-pressed={tab === "conversations"}
-              onClick={() => setTab("conversations")}
-            >
-              <MessagesSquare aria-hidden="true" />
-              对话 {conversations.length}
-            </button>
-            <button
-              type="button"
-              aria-pressed={tab === "sources"}
-              onClick={() => setTab("sources")}
-            >
-              <SourceIcon aria-hidden="true" />
-              {sourceLabel} {sources.length}
-            </button>
-          </div>
           <div className={styles.entries}>
-            {entries.length ? (
-              entries.map(({ id, onClick, ...entry }) => (
-                <ReferenceEntry
-                  key={id}
-                  {...entry}
-                  onClick={() => choose(onClick)}
-                />
+            {groups.length ? (
+              groups.map(({ label, entries }) => (
+                <section
+                  key={label}
+                  aria-label={label}
+                  className={styles.group}
+                >
+                  {groups.length > 1 && <h3>{label}</h3>}
+                  {entries.map(({ id, onClick, ...entry }) => (
+                    <ReferenceEntry
+                      key={id}
+                      {...entry}
+                      onClick={() => choose(onClick)}
+                    />
+                  ))}
+                </section>
               ))
             ) : (
-              <p className={styles.empty}>
-                {tab === "sources" ? noSources : "暂无相关对话"}
-              </p>
+              <p className={styles.empty}>暂无引用</p>
             )}
           </div>
           {target.kind === "material" && (

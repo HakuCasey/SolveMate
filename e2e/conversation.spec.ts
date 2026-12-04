@@ -1,4 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { expectCompletedReply } from "./helpers/reply";
+
+// 真实模型验收单独启用，避免普通回归隐式调用账号服务。
+test.skip(
+  process.env.SOLVEMATE_E2E_REAL_AI !== "1",
+  "需要显式启用专用真实 AI 验收",
+);
 
 const replyTimeout = 240_000;
 
@@ -24,8 +31,7 @@ test("新建对话、发送、收到回复、上键回填、追问", async ({ pa
   await send.click();
   // 等待助手回复（1 用户 + 1 助手）
   await expect(messages).toHaveCount(2, { timeout: replyTimeout });
-  // 等生成完全结束、输入框恢复可用
-  await expect(input).toBeEnabled({ timeout: replyTimeout });
+  await expectCompletedReply(page, question);
 
   // D9：空输入按 ↑ 回填上一次发送的内容
   await input.press("ArrowUp");
@@ -33,8 +39,8 @@ test("新建对话、发送、收到回复、上键回填、追问", async ({ pa
 
   // 追问
   await input.click();
-  await input.type("再详细一点");
+  await input.fill("再详细一点");
   await send.click();
   await expect(messages).toHaveCount(4, { timeout: replyTimeout });
-  await expect(input).toBeEnabled({ timeout: replyTimeout });
+  await expectCompletedReply(page, "再详细一点");
 });

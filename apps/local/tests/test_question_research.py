@@ -27,7 +27,7 @@ def test_research_uses_shared_turns_and_restores_the_same_native_session(
         ]
         assert "# 题目\n# 答案与解析" in submitted[-1]
         assert "核对答案与解析" in submitted[-1]
-        assert body["text"] == submitted[-1].splitlines()[0]
+        assert "【用户消息】\n" + body["text"] + "\n\n" in submitted[-1]
     with client_for(tmp_path) as client:
         follow = payload("将第二题改得简单一些", body["conversationId"])
         follow["research"] = body["research"]

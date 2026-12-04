@@ -2,8 +2,19 @@
   composes: frame from "./PaneHeader.module.css";
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  padding-inline-start: 6px;
   flex-shrink: 0;
+}
+.navigation {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 1px;
+}
+.action[aria-pressed="true"] {
+  color: var(--sm-accent);
+  background: var(--sm-active);
 }
 .strip {
   flex: 0 1 auto;

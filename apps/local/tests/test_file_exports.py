@@ -1,7 +1,9 @@
 """导出只写隔离下载目录，覆盖跨平台路径、同名文件及失败清理。"""
 
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -131,3 +133,38 @@ def test_save_route_validates_content_and_origin(monkeypatch, tmp_path):
             ).status_code
             == 413
         )
+
+
+def test_save_markdown_and_notes_zip(monkeypatch, tmp_path):
+    directory = tmp_path / "Downloads"
+    monkeypatch.setattr(file_exports, "downloads_directory", lambda: directory)
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("笔记.md", "# 笔记")
+    uploads = [
+        ("笔记.md", "text/markdown", "# 笔记".encode()),
+        ("笔记.zip", "application/zip", buffer.getvalue()),
+    ]
+    with TestClient(create_app(tmp_path / "user/ai"), headers=HEADERS) as client:
+        for filename, mime, body in uploads:
+            response = client.post(
+                "/local-api/v1/user/exports/save",
+                params={"filename": filename},
+                content=body,
+                headers={"content-type": mime},
+            )
+            assert response.status_code == 200, response.text
+            assert (directory / filename).read_bytes() == body
+        for filename, mime, body in [
+            ("坏文件.md", "text/markdown", b"\xff"),
+            ("坏文件.zip", "application/zip", b"invalid"),
+            ("类型不符.md", "application/zip", buffer.getvalue()),
+        ]:
+            failed = client.post(
+                "/local-api/v1/user/exports/save",
+                params={"filename": filename},
+                content=body,
+                headers={"content-type": mime},
+            )
+            assert failed.status_code == 422
+            assert not (directory / filename).exists()

@@ -33,6 +33,7 @@ def test_invalid_records_keep_the_service_available_and_refuse_overwrite(tmp_pat
                 7,
             )
             db.execute("UPDATE state SET value=?", (encoded(data()),))
+        assert client.post(f"{STATE}/upgrade", json={}).status_code == 200
         assert client.get(STATE).json()["value"] == data()
 
 

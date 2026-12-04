@@ -20,10 +20,27 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from .application_records import DATABASE_VERSION, ApplicationRecords
+from .discovery_entries import restore_discovery_revisions, validate_discovery_entries
+from .discovery_favorites import validate_discovery_favorites
 from .file_exports import save_download_file, validate_filename
+from .materials import REMOVAL_FOLDER
 from .metadata import validate_metadata
 from .pdf_annotations import reset_annotation_store, validate_annotations
-from .record_migration import upgrade_records
+from .question_retirement import (
+    clean_links,
+    finish_file_retirement,
+    prepare_file_retirement,
+    question_target,
+    retire_database,
+    retirement_ids,
+)
+from .record_migration import (
+    AI_DATABASE_VERSION,
+    research_rows,
+    upgrade_records,
+    upgrade_research_rows,
+)
 from .user_data import UserDataError, validate_data
 
 logger = logging.getLogger(__name__)
@@ -49,18 +66,16 @@ def remove(path):
         path.unlink(missing_ok=True)
 
 
-async def file_io(function, *args):
+async def file_io(function, *args, **kwargs):
     # 取消请求时等待文件线程退出，再清理临时目录，避免线程继续写入已回退的数据。
-    task = asyncio.create_task(asyncio.to_thread(function, *args))
+    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
         try:
             await task
         except Exception:
-            logger.exception(
-                "Backup file operation failed while the request was cancelled."
-            )
+            logger.exception("File operation failed while the request was cancelled.")
         raise
 
 
@@ -70,6 +85,7 @@ class Maintenance:
     def __init__(self):
         self.active = 0
         self.busy = False
+        self.unavailable = ""
         self.idle = asyncio.Event()
         self.idle.set()
 
@@ -77,7 +93,7 @@ class Maintenance:
     async def exclusive(self):
         if self.busy:
             raise UserDataError(
-                "正在备份或恢复数据，请稍后重试。", "data_maintenance", 409
+                "正在维护用户数据，请稍后重试。", "data_maintenance", 409
             )
         self.busy = True
         try:
@@ -98,18 +114,24 @@ class MaintenanceMiddleware:
 
     async def __call__(self, scope, receive, send):
         gate = self.maintenance
-        if scope["type"] != "http" or scope["path"].startswith(
-            ("/healthz", "/local-api/v1/user/backups")
-        ):
+        if scope["type"] != "http" or scope["path"] == "/healthz":
             return await self.app(scope, receive, send)
-        if gate.busy:
+        if gate.busy or gate.unavailable:
             return await JSONResponse(
                 {
-                    "detail": "正在备份或恢复数据，请稍后重试，未保存输入仍保留。",
+                    "detail": gate.unavailable or "正在维护用户数据，请稍后重试。",
                     "code": "data_maintenance",
                 },
                 status_code=503,
             )(scope, receive, send)
+        path, method = scope["path"], scope["method"]
+        # 这些接口在各自的维护操作里取锁，不计入需要等待结束的普通请求。
+        if (method == "DELETE" and path == "/local-api/v1/user/directory/cleanup") or (
+            method == "POST"
+            and path.startswith("/local-api/v1/user/backups/")
+            and path.endswith(("/export", "/restore"))
+        ):
+            return await self.app(scope, receive, send)
         gate.active += 1
         gate.idle.clear()
         try:
@@ -177,21 +199,22 @@ class Backups:
         if folder:
             remove(folder)
 
-    def assert_idle(self, app):
+    def assert_idle(self, app, action="备份或恢复"):
         ai, materials = app.state.ai, app.state.materials
         if (
             ai.jobs
             or ai.configuring
+            or ai.disabling_all
             or ai.renaming
             or ai.disconnecting
             or ai.connections.probe_tasks
         ):
             raise UserDataError(
-                "AI 正在处理请求，请等待结束后再备份或恢复。", "data_busy", 409
+                f"AI 正在处理请求，请等待结束后再{action}。", "data_busy", 409
             )
-        if materials.tasks or app.state.pdf_export_lock.locked():
+        if materials.processing.tasks or app.state.pdf_export_lock.locked():
             raise UserDataError(
-                "资料或导出文件正在处理，请完成后再备份或恢复。", "data_busy", 409
+                f"资料或导出文件正在处理，请完成后再{action}。", "data_busy", 409
             )
 
     async def snapshot(self, app, folder):
@@ -207,13 +230,33 @@ class Backups:
                 with closing(sqlite3.connect(target)) as copy:
                     database.backup(copy)
             elif source.exists():
+                removed = (
+                    {
+                        path.name
+                        for path in source.iterdir()
+                        if (match := REMOVAL_FOLDER.fullmatch(path.name))
+                        and app.state.materials.repository.copies_removed(match[1])
+                    }
+                    if name == "uploads"
+                    else set()
+                )
                 # 不跟随用户目录里的链接，避免把目录外的文件收入备份。
                 for path in [source, *source.rglob("*")]:
+                    parts = path.relative_to(source).parts
+                    if parts and parts[0] in removed:
+                        continue
                     if path.is_symlink() or not (path.is_dir() or path.is_file()):
                         raise invalid(
                             "数据目录包含符号链接，请移走链接后再备份；原数据未改动。"
                         )
-                await file_io(shutil.copytree, source, target)
+                await file_io(
+                    shutil.copytree,
+                    source,
+                    target,
+                    ignore=lambda path, names, removed=removed, source=source: (
+                        removed.intersection(names) if Path(path) == source else ()
+                    ),
+                )
             else:
                 target.mkdir(parents=True)
 
@@ -254,7 +297,7 @@ class Backups:
         async with app.state.maintenance.exclusive():
             self.assert_idle(app)
             await self.snapshot(app, folder)
-            return await file_io(self.archive, folder, target)
+        return await file_io(self.archive, folder, target)
 
     def unpack(self, archive_path, folder):
         try:
@@ -352,7 +395,10 @@ class Backups:
             raise invalid() from error
 
     def validate_databases(self, folder):
-        for name, version in [("app.sqlite3", 1), ("ai/state.sqlite3", 4)]:
+        for name, versions in [
+            ("app.sqlite3", (1, 2, 3, DATABASE_VERSION)),
+            ("ai/state.sqlite3", (4, 5, 6, AI_DATABASE_VERSION)),
+        ]:
             with closing(
                 sqlite3.connect(
                     (folder / name).resolve().as_uri() + "?mode=ro", uri=True
@@ -360,18 +406,24 @@ class Backups:
             ) as db:
                 if (
                     db.execute("PRAGMA quick_check").fetchone()[0] != "ok"
-                    or db.execute("PRAGMA user_version").fetchone()[0] != version
+                    or db.execute("PRAGMA user_version").fetchone()[0] not in versions
                 ):
                     raise invalid("备份数据库损坏或版本不受支持，请选择其他备份。")
                 if name == "app.sqlite3":
+                    validate_discovery_entries(db)
+                    validate_discovery_favorites(db)
                     row = db.execute("SELECT value FROM state WHERE id=1").fetchone()
                     if row:
-                        validate_data(upgrade_records(json.loads(row[0])))
+                        validate_data(
+                            upgrade_records(ApplicationRecords(db).load(row[0]))
+                        )
                     if db.execute(
                         "SELECT 1 FROM sqlite_master WHERE name='materials'"
                     ).fetchone():
                         for (raw,) in db.execute("SELECT value FROM materials"):
                             item = json.loads(raw)
+                            if question_target(item):
+                                continue
                             version = db.execute(
                                 "SELECT value FROM material_versions WHERE material=? AND version=?",
                                 (item["id"], item["currentVersion"]),
@@ -381,9 +433,15 @@ class Backups:
                             validate_metadata(
                                 "Material", {**item, "version": json.loads(version[0])}
                             )
-                        for (raw,) in db.execute("SELECT value FROM material_versions"):
-                            validate_metadata("MaterialVersion", json.loads(raw))
+                        for raw, material in db.execute(
+                            "SELECT value,material FROM material_versions"
+                        ):
+                            if not material.endswith(":questions"):
+                                validate_metadata("MaterialVersion", json.loads(raw))
                     validate_annotations(db)
+                    upgrade_research_rows(
+                        research_rows(db, "pending_questions"), queue=True
+                    )
                 else:
                     # 检查全部 JSON，避免恢复后才发现配置或执行记录无法读取。
                     for table in ("config", "connections", "turns"):
@@ -395,6 +453,7 @@ class Backups:
                                 validate_metadata(
                                     "AiConnection", {"id": ident, **value}
                                 )
+                    upgrade_research_rows(research_rows(db, "turns"))
 
     def write_journal(self, data):
         temporary = self.journal.with_suffix(".tmp")
@@ -452,32 +511,70 @@ class Backups:
                 "SELECT revision FROM state WHERE id=1"
             ).fetchone()
             current_state = {"value": None, "revision": row[0] if row else 0}
+        deleted = set()
         with closing(sqlite3.connect(folder / "app.sqlite3")) as db, db:
-            row = db.execute("SELECT value FROM state WHERE id=1").fetchone()
+            row = db.execute("SELECT value, revision FROM state WHERE id=1").fetchone()
             if row:
-                value = upgrade_records(json.loads(row[0]))
+                records = ApplicationRecords(db)
+                original = records.load(row[0])
+                with (
+                    closing(sqlite3.connect(folder / "ai/state.sqlite3")) as ai_db,
+                    ai_db,
+                ):
+                    deleted = retirement_ids(original, db, ai_db)
+                    retire_database(ai_db, deleted, ai=True)
+                retire_database(db, deleted)
+                prepare_file_retirement(folder, db)
+                value = clean_links(upgrade_records(original), deleted)
+                value["conversations"] = [
+                    c for c in value["conversations"] if c["id"] not in deleted
+                ]
                 if current_state["value"] and current_state["value"].get("drafts"):
                     value["drafts"] = {
                         **value.get("drafts", {}),
                         **current_state["value"]["drafts"],
                     }
                 validate_data(value)
-                db.execute(
-                    "UPDATE state SET value=? WHERE id=1",
-                    (json.dumps(value, ensure_ascii=False),),
-                )
+                records.create()
+                db.execute(f"PRAGMA user_version={DATABASE_VERSION}")
+                records.replace(value, row[1])
             db.execute(
                 "UPDATE metadata SET value=? WHERE id='storeId'",
                 (app.state.user.store_id,),
             )
             # 保留窗口的用户数据目录身份，但作废恢复前读取的标注修订号。
             reset_annotation_store(db)
+            restore_discovery_revisions(db, app.state.user.db)
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='pending_questions'"
+            ).fetchone():
+                pending = upgrade_research_rows(
+                    research_rows(db, "pending_questions"), queue=True, deleted=deleted
+                )
+                db.executemany(
+                    "UPDATE pending_questions SET value=? WHERE id=?", pending
+                )
+                # 恢复文件可能带有当时尚未执行的提问。先保留，待用户继续。
+                db.execute("""
+                    INSERT OR IGNORE INTO paused_conversation_queues (conversation)
+                    SELECT DISTINCT conversation FROM pending_questions
+                """)
+                db.execute("UPDATE pending_questions SET revision=revision+1")
             db.execute(
                 "UPDATE state SET revision=MAX(revision,?)+1",
                 (current_state["revision"],),
             )
+            if row:
+                revision = db.execute(
+                    "SELECT revision FROM state WHERE id=1"
+                ).fetchone()[0]
+                records.reset_changes(revision)
+            finish_file_retirement(folder, db)
         current = app.state.ai.store
         with closing(sqlite3.connect(folder / "ai/state.sqlite3")) as db, db:
+            turns = upgrade_research_rows(research_rows(db, "turns"), deleted=deleted)
+            db.executemany("UPDATE turns SET value=? WHERE id=?", turns)
+            db.execute(f"PRAGMA user_version={AI_DATABASE_VERSION}")
             revisions = [v["revision"] for v in current.connections().values()]
             revisions.append(current.preferences()["revision"])
             base = max(revisions, default=0)

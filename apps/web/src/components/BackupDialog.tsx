@@ -4,7 +4,6 @@ import { Dialog } from "radix-ui";
 import {
   ArchiveRestore,
   Check,
-  ChevronRight,
   RefreshCw,
   FileArchive,
   LoaderCircle,
@@ -18,13 +17,16 @@ import {
   type BackupPreview,
 } from "../backups/client";
 import { DataDirectorySettings } from "./DataDirectorySettings";
+import { BackupActionRow } from "./BackupActionRow";
+import { UserDataUpgradeHistory } from "./UserDataUpgrade";
+import { DataCleanupAction } from "./DataCleanupAction";
 import { ExportDialog } from "./ExportDialog";
 import picker from "./ContentPickerDialog.module.css";
-import library from "./SubjectContentList.module.css";
 import styles from "./ExportDialog.module.css";
 import backupStyles from "./BackupDialog.module.css";
+import rowStyles from "./BackupActionRow.module.css";
 
-const sections = ["备份文件", "用户数据", "操作记录"] as const;
+const sections = ["备份文件", "用户数据", "诊断"] as const;
 
 /** 恢复通过本机服务整体替换，再调用既有刷新机制，页面不分别改写业务数据。 */
 export function BackupDialog({
@@ -39,7 +41,7 @@ export function BackupDialog({
   children: ReactNode;
 }) {
   const [section, setSection] = useState<(typeof sections)[number]>(
-    needsAttention ? "操作记录" : "备份文件",
+    needsAttention ? "诊断" : "备份文件",
   );
   const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState<BackupPreview | null>(null);
@@ -77,7 +79,7 @@ export function BackupDialog({
     try {
       const ok = await onRefresh();
       setReload(ok ? "done" : "idle");
-      if (!ok) setSection("操作记录");
+      if (!ok) setSection("诊断");
     } catch (failure) {
       setReload("idle");
       setError(
@@ -195,7 +197,7 @@ export function BackupDialog({
             }
           }}
         >
-          <header className={picker.header}>
+          <header className={`${picker.header} ${backupStyles.header}`}>
             <Dialog.Title>
               <ArchiveRestore />
               备份与恢复
@@ -208,46 +210,41 @@ export function BackupDialog({
               <X />
             </button>
           </header>
-          <div className={`${library.library} ${library.pickerLibrary}`}>
-            <nav className={library.subjectRail} aria-label="备份与恢复分类">
-              <div className={library.subjectRailItems}>
-                {sections.map((item) => (
-                  <button
-                    key={item}
-                    aria-current={section === item ? "true" : undefined}
-                    disabled={locked}
-                    onClick={() => {
-                      if (section === item) return;
-                      if (detail) leavePreview();
-                      setError("");
-                      setSection(item);
-                    }}
-                  >
-                    {item}
-                    {item === "操作记录" && needsAttention && (
-                      <span
-                        className={backupStyles.dot}
-                        aria-label="有操作需要处理"
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
+          <div className={backupStyles.workspace}>
+            <nav className={backupStyles.nav} aria-label="备份与恢复分类">
+              {sections.map((item) => (
+                <button
+                  key={item}
+                  className={backupStyles.navItem}
+                  aria-current={section === item ? "page" : undefined}
+                  disabled={locked}
+                  onClick={() => {
+                    if (section === item) return;
+                    if (detail) leavePreview();
+                    setError("");
+                    setSection(item);
+                  }}
+                >
+                  {item}
+                  {item === "诊断" && needsAttention && (
+                    <span
+                      className={backupStyles.dot}
+                      aria-label="有操作需要处理"
+                    />
+                  )}
+                </button>
+              ))}
             </nav>
-            <section className={library.listPane} aria-label={section}>
+            <section className={backupStyles.pane} aria-label={section}>
               {detail && (
-                <header className={`${library.header} ${library.pickerHeader}`}>
-                  <h3
-                    className={`${library.pickerHeading} ${backupStyles.title}`}
-                  >
-                    恢复备份
-                  </h3>
+                <header className={backupStyles.paneHeader}>
+                  <h3 className={backupStyles.title}>恢复备份</h3>
                 </header>
               )}
               <div
-                className={backupStyles.body}
+                className={detail ? backupStyles.detail : backupStyles.body}
                 key={section}
-                hidden={section === "操作记录"}
+                hidden={section === "诊断"}
               >
                 {detail ? (
                   <>
@@ -262,7 +259,7 @@ export function BackupDialog({
                           {(preview.bytes / 1024 ** 2).toFixed(1)} MiB
                         </p>
                         <p className={backupStyles.warning}>
-                          恢复将替换当前资料和记录。应用会先备份现有数据。
+                          恢复将替换当前用户数据。应用会先备份现有数据。
                         </p>
                       </>
                     ) : (
@@ -278,85 +275,78 @@ export function BackupDialog({
                   </>
                 ) : section === "备份文件" ? (
                   <>
-                    <div className={backupStyles.rows}>
-                      <button
-                        className={backupStyles.row}
-                        disabled={locked}
-                        onClick={() => setExporting(true)}
-                      >
-                        <FileArchive />
-                        <span>
-                          <span className={backupStyles.rowLabel}>
-                            导出备份
-                          </span>
-                          <small>将资料、学习记录和配置保存为 ZIP 文件。</small>
-                        </span>
-                        <ChevronRight />
-                      </button>
-                      <button
-                        className={backupStyles.row}
-                        disabled={locked}
-                        onClick={() => fileInput.current?.click()}
-                      >
-                        <ArchiveRestore />
-                        <span>
-                          <span className={backupStyles.rowLabel}>
-                            恢复备份
-                          </span>
-                          <small>选择 ZIP 备份文件。</small>
-                        </span>
-                        <ChevronRight />
-                      </button>
-                      <input
-                        hidden
-                        ref={fileInput}
-                        type="file"
-                        accept=".zip,application/zip"
-                        onChange={(e) => {
-                          void select(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
-                      />
-                    </div>
-                    {busy && (
-                      <p role="status" className={backupStyles.progress}>
-                        <LoaderCircle className={styles.spinning} />
-                        正在检查备份… {elapsed}s
-                      </p>
-                    )}
+                    <BackupActionRow
+                      icon={FileArchive}
+                      title="导出备份"
+                      description="将当前用户数据保存为 ZIP 文件。"
+                      action={
+                        <button
+                          className={rowStyles.button}
+                          data-primary
+                          disabled={locked}
+                          onClick={() => setExporting(true)}
+                        >
+                          导出
+                        </button>
+                      }
+                    />
+                    <BackupActionRow
+                      icon={ArchiveRestore}
+                      title="恢复备份"
+                      description="从已有的 ZIP 备份恢复用户数据。"
+                      action={
+                        <button
+                          className={rowStyles.button}
+                          disabled={locked}
+                          onClick={() => fileInput.current?.click()}
+                        >
+                          选择文件
+                        </button>
+                      }
+                    >
+                      {phase === "checking" && (
+                        <p role="status" className={backupStyles.progress}>
+                          <LoaderCircle className={styles.spinning} />
+                          正在检查备份… {elapsed}s
+                        </p>
+                      )}
+                    </BackupActionRow>
+                    <input
+                      hidden
+                      ref={fileInput}
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={(e) => {
+                        void select(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
                   </>
                 ) : section === "用户数据" ? (
                   <>
                     <DataDirectorySettings disabled={locked} />
-                    <button
-                      className={backupStyles.row}
-                      disabled={locked}
-                      onClick={() => void loadUserData()}
-                    >
-                      <RefreshCw
-                        className={
-                          reload === "loading" ? styles.spinning : undefined
-                        }
-                      />
-                      <span>
-                        <span className={backupStyles.rowLabel}>
+                    <BackupActionRow
+                      icon={RefreshCw}
+                      description="从当前目录重新读取。"
+                      action={
+                        <button
+                          className={rowStyles.button}
+                          disabled={locked}
+                          onClick={() => void loadUserData()}
+                        >
                           加载用户数据
-                        </span>
-                        <small>
-                          在其他窗口修改数据后，可在这里读取最新记录。
-                        </small>
-                      </span>
-                      {reload === "done" ? (
-                        <Check role="img" aria-label="已加载" />
-                      ) : (
-                        <ChevronRight />
+                        </button>
+                      }
+                    >
+                      {reload !== "idle" && (
+                        <p role="status">
+                          {reload === "loading"
+                            ? "正在加载…"
+                            : "用户数据已加载。"}
+                        </p>
                       )}
-                    </button>
-                    {reload === "loading" && (
-                      <p role="status" className={styles.hint}>
-                        正在加载…
-                      </p>
-                    )}
+                    </BackupActionRow>
+                    <DataCleanupAction disabled={locked} />
                   </>
                 ) : null}
                 {error && (
@@ -365,10 +355,8 @@ export function BackupDialog({
                   </p>
                 )}
               </div>
-              <div
-                className={backupStyles.recordPanel}
-                hidden={section !== "操作记录"}
-              >
+              <div className={backupStyles.body} hidden={section !== "诊断"}>
+                {section === "诊断" && <UserDataUpgradeHistory />}
                 {children}
               </div>
               {detail && (

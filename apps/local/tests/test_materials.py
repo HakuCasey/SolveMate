@@ -75,7 +75,10 @@ def test_import_deduplicate_read_and_reopen(tmp_path):
         assert record["source"] == "personal"
         assert record["version"]["pageCount"] == 1
         assert record["version"]["status"] == "ready"
-        assert upload(client, filename="renamed.pdf").json()["id"] == record["id"]
+        reused = upload(client, filename="renamed.pdf")
+        assert reused.status_code == 200
+        assert reused.json()["id"] == record["id"]
+        assert reused.json()["title"] == record["title"]
         path = f"/local-api/v1/materials/{record['id']}/{record['currentVersion']}"
         assert client.get(path + "/reader").content == pdf_bytes()
         assert (
@@ -100,6 +103,46 @@ def test_import_deduplicate_read_and_reopen(tmp_path):
     reopened = Materials(tmp_path / "materials")
     assert reopened.get(record["id"])["version"]["status"] == "ready"
     assert len([item for item in reopened.list() if item["source"] == "personal"]) == 1
+
+
+def test_delete_copies_releases_files_and_keeps_metadata(tmp_path, monkeypatch):
+    app = create_app(tmp_path / "ai", materials_directory=tmp_path / "materials")
+    with TestClient(app, headers=HEADERS) as client:
+        original = finished(client, upload(client).json()["id"])
+        ident, version = original["id"], original["currentVersion"]
+        root = tmp_path / "materials" / ident
+        source = root / version / "original.pdf"
+        endpoint = f"/local-api/v1/materials/{ident}"
+        body = {"expectedRevision": original["revision"], "deleteCopies": True}
+        repository = app.state.materials.repository
+
+        def fail_save(_):
+            raise OSError("write failure")
+
+        with monkeypatch.context() as patches:
+            patches.setattr(repository, "mark_copies_removed", fail_save)
+            failed = client.request("DELETE", endpoint, json=body)
+            assert failed.status_code == 409, failed.text
+        assert root.is_dir() and source.read_bytes() == pdf_bytes()
+        assert repository.get(ident).get("deletedAt") is None
+        assert client.get(f"{endpoint}/{version}/reader").status_code == 200
+
+        response = client.request("DELETE", endpoint + "?processing=true", json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["availability"]["copiesRemoved"] is True
+        assert not root.exists()
+        assert client.get(f"{endpoint}/{version}/reader").status_code == 410
+        assert client.get(f"{endpoint}/{version}/pages/1").status_code == 410
+        assert (
+            "copiesRemoved"
+            not in client.get(f"{endpoint}/{version}/metadata").json()["availability"]
+        )
+    staging = tmp_path / "materials" / f".removed-{ident}"
+    staging.mkdir()
+    (staging / "original.pdf").write_bytes(pdf_bytes())
+    reopened = Materials(tmp_path / "materials")
+    assert reopened.get(ident)["availability"]["copiesRemoved"]
+    assert not staging.exists()
 
 
 def test_rename_move_delete_preserve_files_and_history_after_restart(tmp_path):
@@ -190,7 +233,13 @@ def test_processing_and_save_failure_do_not_overwrite_material_edits(
         materials = app.state.materials
         renamed = materials.rename(original["id"], "新名称", original["revision"])
         deleted = materials.delete(original["id"], renamed["revision"])
-        materials.save_processing(original)
+        key = original["id"], original["currentVersion"]
+        with materials.repository.transaction():
+            latest = materials.repository.get(*key)
+            state = materials.processing._read(key)
+            state["asset"] = "ocr-" + ("a" * 32) + ".pdf"
+            (materials.folder(latest) / state["asset"]).write_bytes(pdf_bytes())
+            materials.processing._publish(latest, state)
         latest = materials.get(original["id"])
         assert (
             latest["title"] == "新名称" and latest["deletedAt"] == deleted["deletedAt"]
@@ -307,7 +356,7 @@ def test_converter_missing_retry_and_interrupted_processing(tmp_path, monkeypatc
             reference=reference,
         )
         composed = AiService.compose(request, True)
-        assert composed.startswith("为什么返回 0？")
+        assert "【用户消息】\n为什么返回 0？" in composed
         assert "第 1 页" in composed and "int main()" in composed
         bad = reference.model_copy(
             update={"material": {**reference.material, "pageNumber": 2}}
@@ -315,8 +364,14 @@ def test_converter_missing_retry_and_interrupted_processing(tmp_path, monkeypatc
         with pytest.raises(MaterialError):
             app.state.materials.validate_reference(bad)
     library = Materials(tmp_path / "materials")
-    record["version"]["status"] = "processing"
-    library.save(record)
+    with library.repository.transaction():
+        record["version"].update(
+            status="processing", pageCount=None, readerAssetId=None
+        )
+        library.save(record)
+        state = library.processing.initial(record)
+        state["phase"] = "running"
+        library.processing._write(library.processing.key(record), state)
     recovered = Materials(tmp_path / "materials").get(record["id"])
     assert recovered["version"]["status"] == "failed"
     assert "中断" in recovered["version"]["error"]
@@ -453,6 +508,49 @@ def test_windows_conversion_timeout_terminates_only_its_process_tree(
     assert calls[0][1]["creationflags"] == 0x00000200
     assert "start_new_session" not in calls[0][1]
     assert calls[1][0] == ("taskkill", "/PID", "54321", "/T", "/F")
+
+
+def test_stopping_during_conversion_launch_terminates_the_child(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(material_converter, "find_libreoffice", lambda: "/safe/soffice")
+    monkeypatch.setattr(material_converter.sys, "platform", "linux")
+    stopped = []
+
+    class Process:
+        pid = 12345
+        returncode = None
+
+        async def wait(self):
+            assert stopped == [self.pid]
+            self.returncode = -9
+            return self.returncode
+
+    async def verify():
+        launching = asyncio.Event()
+        allow_launch = asyncio.Event()
+
+        async def start(*args, **kwargs):
+            launching.set()
+            await allow_launch.wait()
+            return Process()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+        monkeypatch.setattr(
+            processes.os, "killpg", lambda pid, sig: stopped.append(pid)
+        )
+        source = tmp_path / "lesson.pptx"
+        source.write_bytes(b"original")
+        task = asyncio.create_task(material_converter.convert_pptx(source, tmp_path))
+        await launching.wait()
+        task.cancel()
+        allow_launch.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert stopped == [Process.pid]
+        assert source.read_bytes() == b"original"
+
+    asyncio.run(verify())
 
 
 def test_failed_result_write_is_visible_and_does_not_lose_original(

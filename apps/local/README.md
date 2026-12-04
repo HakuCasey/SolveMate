@@ -135,34 +135,37 @@ Codex 的接口映射、适配边界及验证结果见 [005 设计](../../docs/f
 
 左下角管理外部连接及检测结果；全局默认独立引用已连接服务中的模型。机器人与对话只选择已连接的服务、模型和推理等级，不处理程序查找与连接检测。机器人未单独配置时使用全局默认，新对话保存明确的服务与模型。每轮执行独立保存请求快照、提交信息与结果版本；没有取得原生实际模型时保留为空。配置更新携带期望版本，发生冲突返回 HTTP 409，客户端重新读取配置。
 
-SQLite 首次打开旧数据库时，在同一事务中备份旧记录并迁移至格式 3，原生会话编号保持不变。浏览器个人数据库也通过事务迁移并保留旧格式备份，课程内容数据库保持原格式。具体约束与验证见 [006 设计](../../docs/features/006-ai-conversation-metadata/design.md)。
+旧 AI 数据库由启动升级流程备份并迁移，原生会话编号保持不变。对话元数据 schemaVersion 为 3；AI SQLite user_version 当前为 7，两者独立维护。应用用户数据由启动升级统一校验与迁移，当前格式为 8；浏览器不导入旧个人数据库，只保存缓存和临时状态。具体约束与验证见 [006 设计](../../docs/features/006-ai-conversation-metadata/design.md)及 [012 本机用户数据保存](../../docs/features/012-local-user-storage/design.md)。
 
 ## 资料导入与处理
 
-网页学科下的“学习资料”列表支持 PDF 和 PPTX，单文件上限 100 MiB。原件先保存到 `user/uploads/<资料编号>/<SHA-256 版本>/`；资料编号目录中的 `record.json` 记录处理状态和阅读文件。PPTX 由 LibreOffice 转换为 PDF，EmbedPDF 在网页显示原页面；每页文字通过 pypdf 提取。社区服务不接收这些文件。
+网页学科下的“学习资料”列表支持 PDF 和 PPTX，单文件上限 100 MiB。原件先保存到 `user/uploads/<资料编号>/<SHA-256 版本>/`；本机 SQLite 记录处理状态和阅读文件。PPTX 由 LibreOffice 转换为 PDF，EmbedPDF 在网页显示原页面；每页文字通过 pypdf 提取。社区服务不接收这些文件。
+
+PDF 原件、PPTX 原件或有序的 JPEG、PNG、WebP 原图保存后，使用同一个本机任务生成正式阅读 PDF。任务使用 LibreOffice 转换 PPTX，使用 RapidOCR 与随包分发的 PP-OCRv6 small 模型补充图表和扫描页的文字层。解析结束或停止后可打开已生成的 PDF，继续解析时复用此前结果。识别指定页成功后更新该页文字层，失败时保留当前结果。停止、超时与退出会终止工作进程。日志记录页码和错误码。详见 [007 PDF 解析与阅读文件发布](../../docs/features/007-personal-materials/design.md#pdf-解析与阅读文件发布)。
 
 PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)：macOS 可执行 `brew install --cask libreoffice`；Windows 使用社区安装程序。服务优先查找 PATH，再检查 macOS 应用目录或 Windows Program Files 目录。非默认路径可在启动前设置 `SOLVEMATE_LIBREOFFICE`，值为 `soffice`、`soffice.com` 或 `soffice.exe` 的完整路径。macOS 无界面转换会同时加载系统与 LibreOffice 自带字体；未安装课件使用的字体时，转换后的排版可能与原课件不同，要求原版排版时可导入课件导出的 PDF。
 
-转换使用独立配置目录，最多同时处理两份资料，超过两分钟会停止本次转换；缺少转换器或文件损坏时保留原件，可在网页点击“重试处理”。重启服务会将中断任务标为失败，等待用户重试。在同一学科重复导入同一文件复用原资料；不同学科分别保留资料记录。调整所属学科只改变归属，不改变文件编号和历史引用。原件或阅读文件丢失时可重新导入原文件恢复。
+转换使用独立配置目录，超过两分钟会停止本次转换。缺少转换器或文件损坏时保留原件，可在网页重试。应用退出后可继续上次中断的任务。在同一学科重复导入同一文件复用原资料；不同学科分别保留资料记录。调整所属学科只改变归属，不改变文件编号和历史引用。原件或阅读文件丢失时可重新导入原文件恢复。
 
 `SOLVEMATE_USER_DIR` 可指定本机数据根目录。`npm start` 未指定时使用与桌面版相同的系统目录：macOS 为 `~/Library/Application Support/SolveMate/data`，Windows 为 `%APPDATA%\SolveMate\data`。`SOLVEMATE_MATERIALS_DIR` 可单独指定上传资料目录，默认是数据根目录下的 `uploads/`；已有 `SOLVEMATE_LOCAL_DATA` 仍指定 AI 数据目录。测试应显式指定独立目录，不使用正式资料。
 
 | 接口                                                      | 用途                                                             |
 | --------------------------------------------------------- | ---------------------------------------------------------------- |
-| `GET /local-api/v1/materials`                             | 资料列表；`X-SolveMate-Material-Errors` 记录未能读取的元数据数量 |
+| `GET /local-api/v1/materials`                             | 资料列表；`processing=true` 返回解析进度，`X-SolveMate-Material-Errors` 记录未能读取的记录数 |
 | `POST /local-api/v1/materials?filename=...&courseId=...`  | 上传原件，正文为 `application/octet-stream`；课程可不填写        |
 | `PATCH /local-api/v1/materials/{id}/course`               | 通过 `courseId` 与 `expectedRevision` 调整归属，原编号和版本不变 |
 | `POST /local-api/v1/materials/{id}/retry`                 | 重试失败的处理，不重复上传                                       |
-| `GET /local-api/v1/materials/{id}/{version}/reader`       | 读取固定资料版本的 PDF                                           |
+| `POST /local-api/v1/materials/{id}/{version}/ocr`         | 停止、继续、重试或识别指定页                                       |
+| `GET /local-api/v1/materials/{id}/{version}/reader`       | 读取固定资料版本的正式 PDF，响应包含阅读文件修订                    |
 | `GET /local-api/v1/materials/{id}/{version}/pages/{page}` | 取得对应页面文字                                                 |
 
-所有资料接口沿用本机服务的 Host、Origin 和 `X-SolveMate-Client` 检查。文件名只作显示，不参与磁盘目录拼接。引用统一保存资料编号、固定版本和页码；当前页引用额外保存发送时的文字快照，明确选择页码时由本机服务向 Harness 提供原 PDF 路径和页码。文字选段作为补充引用随问题发送。当前不提供扫描件 OCR、图片理解、跨页选区或整本书检索。
+所有资料接口沿用本机服务的 Host、Origin 和 `X-SolveMate-Client` 检查。文件名只作显示，不参与磁盘目录拼接。引用统一保存资料编号、固定版本和页码；当前页引用额外保存发送时的文字快照，明确选择页码时由本机服务向 Harness 提供正式阅读 PDF 路径和页码。文字选段作为补充引用随问题发送。
 
-## 个人记录与浏览器迁移
+## 用户数据与升级
 
 `user/app.sqlite3` 保存对话、消息、笔记本、笔记、机器人、学科、标签、设置、尚未发送的提问及阅读进度。`user/community/` 保存下载包和清单，数据库保存版本索引与当前指针；`user/ai/` 继续保存已有连接、原生绑定和执行。接口位于 `/local-api/v1/user/`，沿用本机地址、网页来源及客户端标识检查，个人记录不发送到社区服务。
 
-首次升级使用原浏览器、原访问地址打开新版，先关闭其他旧版页面。程序读取原始 IndexedDB 记录及下载包，将完整信封（含旧格式备份）备份到 `user/backups/`，校验后导入；原数据库不删除。已有正式记录时提供“使用本机记录”或“导入浏览器记录”；替换需要确认，并先用 SQLite 备份接口保存本机记录。相同来源与内容重复打开不会重复导入；旧页面后续改动过的记录会再次提示选择。
+当前选定的本机用户数据目录是唯一正式来源。Web 与桌面版通过本机服务读写。应用升级时，本机服务校验并转换目录中的旧记录，转换前保留备份。
 
 默认上传目录从 `user/materials/` 复制到 `user/uploads/`，复制后逐文件核对 SHA-256，再启用新目录并写入迁移回执。旧目录保留，程序只读写新目录。复制或回执写入中断可重试；两目录存在差异且无回执时拒绝覆盖。显式指定的资料目录保持原位。
 

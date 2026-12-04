@@ -11,12 +11,14 @@ import editor from "./NoteEditorDialog.module.css";
 export function SelectionNoteDialog({
   id,
   reference,
+  initialContent = reference.content,
   library,
   onSave,
   onClose,
 }: {
   id: string;
   reference: ReadingReference;
+  initialContent?: string;
   library: NoteLibrary;
   onSave: (destination: NoteDestination, content: string) => Promise<void>;
   onClose: () => void;
@@ -27,7 +29,7 @@ export function SelectionNoteDialog({
   });
   const [saving, setSaving] = useState(false),
     [error, setError] = useState("");
-  const [content, setContent] = useState(reference.content);
+  const [content, setContent] = useState(initialContent);
   const release = useUnsavedForm(`selection-note:${id}`, true);
   function close() {
     if (!saving) {
@@ -48,10 +50,10 @@ export function SelectionNoteDialog({
           data-study-area="note"
           className={`${styles.dialog} ${editor.selection}`}
           onInteractOutside={(event) => {
-            if (saving || content !== reference.content) event.preventDefault();
+            if (saving || content !== initialContent) event.preventDefault();
           }}
           onEscapeKeyDown={(event) => {
-            if (saving || content !== reference.content) event.preventDefault();
+            if (saving || content !== initialContent) event.preventDefault();
           }}
         >
           <Dialog.Title>

@@ -53,7 +53,6 @@
   background: var(--sm-paper);
   box-shadow: var(--sm-shadow-menu);
   font-family: inherit;
-  font-size: 13px;
 }
 .viewport {
   padding: 5px;
@@ -95,7 +94,6 @@
 .groupLabel {
   padding: 8px 10px 4px;
   color: var(--sm-soft);
-  font-size: 11px;
 }
 .scrollButton {
   display: flex;
@@ -106,8 +104,7 @@
   background: var(--sm-paper);
 }
 @media (max-width: 480px) {
-  .trigger,
-  .menu {
+  .trigger {
     font-size: 16px;
   }
 }
@@ -116,6 +113,23 @@
   .trigger,
   .item {
     min-height: 44px;
+  }
+  .trigger {
     font-size: 16px;
   }
+}
+
+.trigger[data-compact] {
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--select-compact-background, var(--sm-paper));
+  color: var(--select-compact-text, var(--sm-ink));
+  font-size: 12px;
+}
+.trigger[data-compact] .chevron {
+  color: inherit;
+}
+.trigger[data-compact] .chevron svg {
+  width: 12px;
+  height: 12px;
 }

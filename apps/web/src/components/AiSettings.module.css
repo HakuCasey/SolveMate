@@ -84,10 +84,6 @@
 .connectionActions .deleteConnection {
   color: var(--sm-danger);
 }
-.deleteConfirm:global(button) {
-  background: var(--sm-danger-background) !important;
-  color: var(--sm-on-danger) !important;
-}
 .status {
   display: flex;
   gap: 6px;

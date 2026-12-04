@@ -31,7 +31,7 @@ def test_publication_dates_follow_versions_without_changing_the_package(
     source = content_settings.data_dir / "catalog.json"
     definition = json.loads(source.read_bytes())
     changes = definition["courses"][0]
-    changes["published_on"] = {"textbooks": "2026-11-01", "questions": "2026-11-02"}
+    changes["published_on"] = {"textbooks": "2026-11-01"}
     source.write_text(json.dumps(definition), encoding="utf-8")
     directory = content_settings.content_dir
     original = ContentRepository(directory).catalog().courses[0]
@@ -40,11 +40,10 @@ def test_publication_dates_follow_versions_without_changing_the_package(
     assert saved.versions == original.versions
     assert saved.model_dump(mode="json")["publication_dates"][saved.latest_version] == {
         "textbooks": "2026-11-01",
-        "questions": "2026-11-02",
     }
 
     changes["release"] += "-next"
-    changes["published_on"]["questions"] = "2026-11-03"
+    changes["published_on"]["textbooks"] = "2026-11-03"
     source.write_text(json.dumps(definition), encoding="utf-8")
     next_entry = publish(content_settings.data_dir, directory).courses[0]
     assert next_entry.latest_version != saved.latest_version
@@ -54,7 +53,7 @@ def test_publication_dates_follow_versions_without_changing_the_package(
     )
     assert next_entry.model_dump(mode="json")["publication_dates"][
         next_entry.latest_version
-    ] == {"textbooks": "2026-11-01", "questions": "2026-11-03"}
+    ] == {"textbooks": "2026-11-03"}
 
 
 def test_pages_publication_restores_and_validates_history(
@@ -189,7 +188,7 @@ def test_package_write_failure_does_not_commit_new_catalog(
 
     root = content_settings.content_dir
     before = (root / "catalog.json").read_bytes()
-    path = content_settings.data_dir / "calculus/questions/questions.json"
+    path = content_settings.data_dir / "calculus/memory/learning-points.json"
     path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     original_replace = module.os.replace
 
@@ -216,3 +215,30 @@ def test_outdated_pdf_cannot_replace_published_catalog(content_settings: Setting
     with pytest.raises(ValueError, match="PDF or page index is outdated"):
         publish(data, root)
     assert (root / "catalog.json").read_bytes() == before
+
+
+def test_retired_question_versions_are_removed_from_catalog_and_disk(content_settings):
+    import shutil
+
+    from solvemate_server.repository import ContentNotFound
+
+    root = content_settings.content_dir
+    original = ContentRepository(root).catalog().courses[0]
+    retired = "f" * 64
+    folder = root / "courses" / original.course.id / retired
+    shutil.copytree(
+        root / "courses" / original.course.id / original.latest_version, folder
+    )
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["files"].append({"kind": "questions", "path": "questions/questions.json"})
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    catalog = json.loads((root / "catalog.json").read_text())
+    catalog["courses"][0]["versions"].append(retired)
+    catalog["courses"][0]["publication_dates"][retired] = {"questions": "2026-11-28"}
+    (root / "catalog.json").write_text(json.dumps(catalog))
+    result = publish(content_settings.data_dir, root)
+    assert retired not in result.courses[0].versions
+    assert not folder.exists()
+    with pytest.raises(ContentNotFound):
+        ContentRepository(root).release(result.courses[0], retired)
+    ContentRepository(root).validate()

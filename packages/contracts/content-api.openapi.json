@@ -21,6 +21,46 @@
         }
       }
     },
+    "/api/v1/discovery/{version}.json": {
+      "get": {
+        "summary": "Discovery",
+        "operationId": "discovery_api_v1_discovery__version__json_get",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryCatalog"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/courses": {
       "get": {
         "summary": "Courses",
@@ -363,7 +403,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["courses"],
+        "required": [
+          "courses"
+        ],
         "title": "CatalogResponse"
       },
       "ContentFile": {
@@ -377,7 +419,6 @@
             "type": "string",
             "enum": [
               "textbook",
-              "questions",
               "learning-points",
               "discussion-points",
               "textbook-pdf",
@@ -442,7 +483,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "title", "description", "release"],
+        "required": [
+          "id",
+          "title",
+          "description",
+          "release"
+        ],
         "title": "CourseInfo"
       },
       "CourseSummary": {
@@ -493,6 +539,217 @@
           "download_url"
         ],
         "title": "CourseSummary"
+      },
+      "DiscoveryCatalog": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "updated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Updated On"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryCategory"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Categories"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryEntry"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Entries"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "updated_on",
+          "categories",
+          "entries"
+        ],
+        "title": "DiscoveryCatalog"
+      },
+      "DiscoveryCategory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "trophy",
+              "graduation",
+              "sparkles",
+              "microscope"
+            ],
+            "title": "Icon"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "icon"
+        ],
+        "title": "DiscoveryCategory"
+      },
+      "DiscoveryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "categories": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Categories"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "publisher": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Publisher"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "competition",
+              "project",
+              "course",
+              "skill",
+              "harness",
+              "website"
+            ],
+            "title": "Kind"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "maxLength": 160,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Tags"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "title": "Url"
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "title": "Source Url"
+          },
+          "verified_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Verified On"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoverySchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "categories",
+          "title",
+          "publisher",
+          "description",
+          "kind",
+          "url",
+          "source_url",
+          "verified_on"
+        ],
+        "title": "DiscoveryEntry"
+      },
+      "DiscoverySchedule": {
+        "properties": {
+          "edition": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Edition"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "registration_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration Deadline"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "edition",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "DiscoverySchedule"
       },
       "HTTPValidationError": {
         "properties": {
@@ -636,7 +893,11 @@
           }
         },
         "type": "object",
-        "required": ["loc", "msg", "type"],
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "title": "ValidationError"
       },
       "VersionsResponse": {
@@ -660,7 +921,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["course_id", "latest_version", "versions"],
+        "required": [
+          "course_id",
+          "latest_version",
+          "versions"
+        ],
         "title": "VersionsResponse"
       }
     }

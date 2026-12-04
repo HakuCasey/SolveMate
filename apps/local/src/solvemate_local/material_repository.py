@@ -25,6 +25,31 @@ class MaterialRepository:
                 material TEXT NOT NULL, version TEXT NOT NULL, value TEXT NOT NULL,
                 PRIMARY KEY(material,version));
             """)
+        with self.transaction():
+            self.db.execute(
+                "CREATE TABLE IF NOT EXISTS material_removed_copies (material TEXT PRIMARY KEY)"
+            )
+
+    def copies_removed(self, ident):
+        with self.lock:
+            return (
+                self.db.execute(
+                    "SELECT 1 FROM material_removed_copies WHERE material=?", (ident,)
+                ).fetchone()
+                is not None
+            )
+
+    def mark_copies_removed(self, ident):
+        self.db.execute("INSERT INTO material_removed_copies VALUES (?)", (ident,))
+
+    def versions(self, ident):
+        with self.lock:
+            return [
+                row[0]
+                for row in self.db.execute(
+                    "SELECT version FROM material_versions WHERE material=?", (ident,)
+                )
+            ]
 
     @contextmanager
     def transaction(self):

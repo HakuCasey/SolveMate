@@ -18,7 +18,7 @@ export function makeMaterialReference(
   if (text.length > 100000)
     throw new Error("引用内容过长，请选择较短的段落后提问。");
   return {
-    title: `${material.title} · ${location.questionId ?? `第 ${location.pageNumber} 页`}`,
+    title: `${material.title} · 第 ${location.pageNumber} 页`,
     selection: null,
     material: { ...location },
     quoteKind,

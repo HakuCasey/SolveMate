@@ -24,7 +24,7 @@ function setup() {
   const key = readingDocumentKey(selection);
   const reading: ReadingState = {
     positions: {
-      [key]: { scroll: { top: 230, left: 17 }, answerVisible: true },
+      [key]: { scroll: { top: 230, left: 17 } },
     },
     documents: { [key]: { zoom: 1.5, location: selection } },
     references: {

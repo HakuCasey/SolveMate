@@ -26,6 +26,8 @@ class CodexProcess(JsonRpcProcess):
         super().__init__(*args, **kwargs)
         self.active = {}
         self.selections = {}
+        self.sandbox_policies = {}
+        self.turn_sandbox = {}
         self.catalog = []
         self.config = {}
 
@@ -65,7 +67,14 @@ class CodexProcess(JsonRpcProcess):
                     )
                 )
 
-    async def prompt(self, sid, text):
+    @staticmethod
+    def input_content(text, images):
+        return [
+            {"type": "text", "text": text},
+            *({"type": "localImage", "path": str(image)} for image in images),
+        ]
+
+    async def prompt(self, sid, text, images=()):
         if sid in self.active:
             raise ConnectionError(
                 "此 Codex 会话正在执行，请等待完成。", "conversation_busy"
@@ -78,7 +87,12 @@ class CodexProcess(JsonRpcProcess):
                 "turn/start",
                 {
                     "threadId": sid,
-                    "input": [{"type": "text", "text": text}],
+                    **(
+                        {"sandboxPolicy": self.turn_sandbox[sid]}
+                        if sid in self.turn_sandbox
+                        else {}
+                    ),
+                    "input": self.input_content(text, images),
                     "model": model,
                     "effort": effort or None,
                 },
@@ -105,6 +119,26 @@ class CodexProcess(JsonRpcProcess):
                 state.future.cancel()
             elif not state.future.cancelled():
                 state.future.exception()  # 连接先中断时也取走异常，避免遗留未读取的 Future。
+
+    async def steer(self, sid, native_turn, text, images=()):
+        state = self.active.get(sid)
+        if (
+            not state
+            or state.turn_id != native_turn
+            or state.future.done()
+            or state.stop_requested
+        ):
+            raise ConnectionError("当前回复已结束，请继续发送。", "steer_inactive")
+        result = await self.call(
+            "turn/steer",
+            {
+                "threadId": sid,
+                "expectedTurnId": native_turn,
+                "input": self.input_content(text, images),
+            },
+        )
+        if result.get("turnId") != native_turn:
+            raise ConnectionError("无法确认引导已接收。", "steer_unconfirmed")
 
     async def interrupt(self, sid):
         state = self.active.get(sid)

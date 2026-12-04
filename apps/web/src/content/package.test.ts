@@ -48,14 +48,14 @@ describe("official course package validation", () => {
     ).toThrow();
   });
 
-  it("reads the real textbook, questions and both memory files without losing formulas", async () => {
+  it("reads the real textbook and both memory files without losing formulas", async () => {
     const fixture = await packageFixture();
     const course = await readPackage(fixture.manifest, fixture.archive);
-    expect(course.questions).toHaveLength(24);
+    expect(course).not.toHaveProperty("questions");
     expect(course.textbooks[0].chapters).toHaveLength(6);
     expect(course.memory.learningPoints).toHaveLength(12);
     expect(course.memory.discussionPoints).toHaveLength(6);
-    expect(course.questions[0].question).toContain("\\lim");
+    expect(course.textbooks[0].chapters[0].content).toContain("\\lim");
   });
   it("rejects inconsistent package size, checksum and per-file checksum", async () => {
     const fixture = await packageFixture();
@@ -75,7 +75,7 @@ describe("official course package validation", () => {
   it.each([
     { extraFile: true },
     { badReference: true },
-    { invalidQuestions: true },
+    { invalidMemory: true },
   ])(
     "rejects unlisted files, broken references or invalid JSON structures: %o",
     async (options) => {
@@ -152,8 +152,7 @@ describe("official course package validation", () => {
     const next = updatedSelection(previous, course);
     expect(next.version).toBe(course.version);
     expect(sameContent(previous, next)).toBe(false);
-    expect(getCurrentContent(next, [course]).content).toContain("新版内容");
-    const removed = { ...course, questions: course.questions.slice(1) };
-    expect(updatedSelection(previous, removed).itemId).toBe("M002");
+    expect(course.memory.learningPoints[0].title).toContain("新版内容");
+    expect(updatedSelection(previous, course).itemId).toBe("B001");
   });
 });

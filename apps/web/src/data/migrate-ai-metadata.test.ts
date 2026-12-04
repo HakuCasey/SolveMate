@@ -1,10 +1,7 @@
-import "fake-indexeddb/auto";
-import Dexie from "dexie";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import history from "./__fixtures__/learning-records.json";
 import seed from "./seed-data.json";
 import { migrateAiMetadata } from "./migrate-ai-metadata";
-import { DexieStorage } from "../storage";
 
 function legacy() {
   return {
@@ -53,64 +50,6 @@ describe("AI metadata migration", () => {
     expect(() => migrateAiMetadata(source)).toThrow("conflicting");
     expect(source).toEqual(before);
   });
-  it("migrates IndexedDB with a durable backup and does not repeat the migration", async () => {
-    const name = `metadata-migrate-${crypto.randomUUID()}`,
-      raw = new Dexie(name);
-    raw.version(1).stores({ state: "id" });
-    const source = legacy();
-    await raw.table("state").put({ id: "main", value: source, revision: 7 });
-    const storage = new DexieStorage(name);
-    try {
-      const migrated = await storage.load();
-      expect(migrated?.schemaVersion).toBe(4);
-      const saved = await raw.table("state").get("main");
-      expect(saved.legacyBackup).toEqual(source);
-      expect(saved.revision).toBe(8);
-      await storage.load();
-      expect((await raw.table("state").get("main")).revision).toBe(8);
-      await storage.save(migrated!);
-      expect((await raw.table("state").get("main")).legacyBackup).toEqual(
-        source,
-      );
-    } finally {
-      storage.close();
-      raw.close();
-      await Dexie.delete(name);
-    }
-  });
-  it("leaves the original database intact if migration cannot confirm the binding", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const name = `metadata-conflict-${crypto.randomUUID()}`,
-      raw = new Dexie(name);
-    raw.version(1).stores({ state: "id" });
-    const source = legacy();
-    Object.assign(source.conversations[0], {
-      bindings: [
-        {
-          connectionId: "deepseek-local",
-          protocol: "acp",
-          externalSessionId: "one",
-        },
-        {
-          connectionId: "deepseek-local",
-          protocol: "acp",
-          externalSessionId: "two",
-        },
-      ],
-    });
-    await raw.table("state").put({ id: "main", value: source, revision: 2 });
-    const storage = new DexieStorage(name);
-    try {
-      await expect(storage.load()).rejects.toThrow("conflicting");
-      expect((await raw.table("state").get("main")).value).toEqual(source);
-      expect((await raw.table("state").get("main")).revision).toBe(2);
-    } finally {
-      log.mockRestore();
-      storage.close();
-      raw.close();
-      await Dexie.delete(name);
-    }
-  });
   it("rejects future formats instead of replacing them with initial examples", () => {
     expect(() => migrateAiMetadata({ ...legacy(), schemaVersion: 99 })).toThrow(
       "unsupported schema version",
@@ -134,6 +73,13 @@ function version2() {
     conversations: current.conversations.map((item) => ({
       ...item,
       schemaVersion: 2,
+      selection: item.selection
+        ? Object.fromEntries(
+            Object.entries(item.selection).filter(
+              ([key]) => key !== "pageNumber",
+            ),
+          )
+        : null,
       aiConfig: {
         connectionId: item.aiConfig.connectionId,
         model: { kind: "connection-default" },
@@ -209,28 +155,5 @@ describe("version 2 selection migration", () => {
       },
     });
     expect(() => migrateAiMetadata(source)).toThrow("another connection");
-  });
-  it("keeps the original backup while adding a version 2 backup in IndexedDB", async () => {
-    const name = `v2-migration-${crypto.randomUUID()}`,
-      raw = new Dexie(name);
-    raw.version(1).stores({ state: "id" });
-    const source = version2(),
-      original = legacy();
-    await raw
-      .table("state")
-      .put({ id: "main", value: source, revision: 8, legacyBackup: original });
-    const storage = new DexieStorage(name);
-    try {
-      const data = await storage.load();
-      await storage.save(data!);
-      const saved = await raw.table("state").get("main");
-      expect(saved.value.schemaVersion).toBe(4);
-      expect(saved.legacyBackup).toEqual(original);
-      expect(saved.metadataBackups[2]).toEqual(source);
-    } finally {
-      storage.close();
-      raw.close();
-      await Dexie.delete(name);
-    }
   });
 });

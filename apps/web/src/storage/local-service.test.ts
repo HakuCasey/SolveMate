@@ -3,9 +3,6 @@ import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStudyFixture } from "../data/__fixtures__/study";
-import { DexieStorage } from "./index";
-import { ContentStorage } from "../content/storage";
-import { packageFixture } from "../content/fixtures.test-support";
 
 let state: import("./local-client").StateEnvelope = {
   storeId: "test-storage",
@@ -13,9 +10,6 @@ let state: import("./local-client").StateEnvelope = {
   value: null as ReturnType<typeof createStudyFixture> | null,
 };
 let available = true;
-let migrations: Record<string, unknown>[] = [];
-let imported = new Set<string>();
-let receipts: Set<string> = new Set();
 const reply = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
     status,
@@ -24,6 +18,14 @@ const reply = (value: unknown, status = 200) =>
 function fetcher(input: string | URL | Request, init?: RequestInit) {
   if (!available) return Promise.reject(new TypeError("Network unavailable"));
   const path = String(input);
+  if (path.includes("/records?"))
+    return Promise.resolve(
+      reply({
+        storeId: state.storeId,
+        revision: state.revision,
+        changes: null,
+      }),
+    );
   if (path.endsWith("/state")) {
     if (init?.method === "PUT") {
       const body = JSON.parse(init.body as string);
@@ -32,25 +34,6 @@ function fetcher(input: string | URL | Request, init?: RequestInit) {
           reply({ code: "revision_conflict", detail: "Conflict" }, 409),
         );
       state = { ...state, revision: state.revision + 1, value: body.value };
-    }
-    return Promise.resolve(reply(state));
-  }
-  if (path.endsWith("/migrate")) {
-    const body = JSON.parse(init?.body as string);
-    migrations.push(body);
-    const key = JSON.stringify([body.sourceId, body.payload]);
-    if (!receipts.has(key)) {
-      if (state.value && !body.decision)
-        return Promise.resolve(reply({ code: "migration_conflict" }, 409));
-      if (body.decision !== "keep") {
-        state = {
-          ...state,
-          revision: state.revision + 1,
-          value: body.payload.value,
-        };
-        imported.add(key);
-      }
-      receipts.add(key);
     }
     return Promise.resolve(reply(state));
   }
@@ -65,9 +48,6 @@ beforeEach(async () => {
   vi.resetModules();
   state = { storeId: "test-storage", revision: 0, value: null };
   available = true;
-  migrations = [];
-  imported = new Set();
-  receipts = new Set();
   vi.stubGlobal("fetch", vi.fn(fetcher));
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -77,36 +57,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("local service storage and migration", () => {
-  it("preserves unsupported reading positions during browser migration instead of blocking startup", async () => {
-    const old = new DexieStorage();
-    const original = createStudyFixture();
-    original.selection = {
-      courseId: "c-language",
-      version: "example-1",
-      kind: "textbooks",
-      itemId: "CB001",
-      chapterIndex: 0,
-    };
-    original.conversations[0].selection = { ...original.selection };
-    await old.save(original);
-    const rawBefore = await old.rawRecord();
-    old.close();
-    const service = await import("./local-service");
-    try {
-      await service.ensureUserStorage();
-      expect(await service.appStorage.load()).toEqual(original);
-      expect(state.value).toEqual(original);
-      expect(
-        (migrations[0].payload as { legacyState: unknown }).legacyState,
-      ).toEqual(rawBefore);
-      const reopened = new DexieStorage();
-      expect(await reopened.rawRecord()).toEqual(rawBefore);
-      reopened.close();
-    } finally {
-      service.userCache.close();
-    }
-  });
+describe("local service storage", () => {
   it("loads and saves explicit PDF pages and question locations without chapter metadata", async () => {
     const service = await import("./local-service");
     const storage = new service.LocalAppStorage();
@@ -126,7 +77,8 @@ describe("local service storage and migration", () => {
       original.selection = {
         courseId: "c-language",
         version: "example-1",
-        kind: "questions",
+        kind: "textbooks",
+        pageNumber: 1,
         itemId: "C001",
       };
       await storage.save(original);
@@ -134,56 +86,6 @@ describe("local service storage and migration", () => {
     } finally {
       service.userCache.close();
     }
-  });
-  it("migrates the original envelope and course archives without modifying the old databases", async () => {
-    const old = new DexieStorage();
-    const original = createStudyFixture();
-    original.conversations[0].title = "原对话";
-    await old.save(original);
-    const rawBefore = await old.rawRecord();
-    old.close();
-    const pack = await packageFixture("保留原课程");
-    const courses = new ContentStorage();
-    await courses.install(pack.manifest, pack.archive, null);
-    courses.database.close();
-    const service = await import("./local-service");
-    await service.ensureUserStorage();
-    expect(state.value).toEqual(original);
-    const payload = migrations[0].payload as {
-      legacyState: unknown;
-      versions: { archive: string }[];
-    };
-    expect(payload.legacyState).toEqual(rawBefore);
-    expect(service.fromBase64(payload.versions[0].archive)).toEqual(
-      pack.archive,
-    );
-    const reopened = new DexieStorage();
-    expect(await reopened.rawRecord()).toEqual(rawBefore);
-    reopened.close();
-    expect(imported.size).toBe(1);
-    expect(await service.appStorage.load()).toEqual(original);
-    service.userCache.close();
-  });
-  it("keeps another browser's records until the user explicitly chooses, then does not ask repeatedly", async () => {
-    const old = new DexieStorage();
-    const original = createStudyFixture();
-    original.settings.fontSize = 20;
-    await old.save(original);
-    old.close();
-    state = { ...state, revision: 4, value: createStudyFixture() };
-    const service = await import("./local-service");
-    const required = await service.prepareUserStorage();
-    if (!(required instanceof service.MigrationRequired))
-      throw new Error("Expected a choice for the unprocessed browser records.");
-    expect(service.userStorageStatus.snapshot().loadFailure).toBe(required);
-    expect(state.value?.settings.fontSize).toBe(12);
-    await service.resolveMigration(required, "keep");
-    expect(service.userStorageStatus.snapshot().loadFailure).toBeNull();
-    await service.ensureUserStorage();
-    expect(state.value?.settings.fontSize).toBe(12);
-    expect(imported.size).toBe(0);
-    expect(migrations).toHaveLength(2);
-    service.userCache.close();
   });
   it("uses one server revision across clients and retains unsaved changes after a conflict", async () => {
     const service = await import("./local-service");
@@ -201,9 +103,6 @@ describe("local service storage and migration", () => {
     });
     expect(state.value?.settings.fontSize).toBe(21);
     expect(state.value?.settings.appearance).toBe("light");
-    expect(
-      (await service.userCache.pending.toArray())[0].value.settings.appearance,
-    ).toBe("dark");
     const { mergeData } = await import("../refresh/merge");
     const latest = (await second.refresh()).value!;
     const rebased = mergeData(createStudyFixture(), stale, latest);
@@ -213,7 +112,6 @@ describe("local service storage and migration", () => {
       fontSize: 21,
       appearance: "dark",
     });
-    expect(await service.userCache.pending.count()).toBe(0);
     service.userCache.close();
   });
   it("reads cached data offline, fails writes visibly, and saves the retained change on retry", async () => {
@@ -228,26 +126,22 @@ describe("local service storage and migration", () => {
     next.settings.fontSize = 17;
     await expect(storage.save(next)).rejects.toThrow("无法连接本机服务");
     expect(state.value?.settings.fontSize).toBe(12);
-    expect(
-      (await service.userCache.pending.toArray())[0].value.settings.fontSize,
-    ).toBe(17);
     available = true;
     await storage.save(next);
     expect(state.value?.settings.fontSize).toBe(17);
-    expect(await service.userCache.pending.count()).toBe(0);
     service.userCache.close();
   });
   it("does not initialize examples on a broken response or unavailable empty service", async () => {
     const service = await import("./local-service");
     available = false;
-    await expect(service.ensureUserStorage()).rejects.toThrow(
+    await expect(new service.LocalAppStorage().load()).rejects.toThrow(
       "无法连接本机服务",
     );
     expect(state.value).toBeNull();
     available = true;
     vi.mocked(fetch).mockResolvedValueOnce(reply({ revision: 0, value: null }));
-    await expect(service.ensureUserStorage()).rejects.toThrow(
-      "本机服务返回的记录格式不正确",
+    await expect(new service.LocalAppStorage().load()).rejects.toThrow(
+      "本机服务返回的用户数据格式不正确",
     );
     expect(state.value).toBeNull();
     service.userCache.close();
@@ -265,12 +159,11 @@ describe("local service storage and migration", () => {
   });
 });
 
-it("refreshes from the service without rerunning migration or treating a cache as the latest state", async () => {
+it("refreshes from the service without treating a cache as the latest state", async () => {
   const service = await import("./local-service"),
     storage = new service.LocalAppStorage();
   await storage.load();
   await storage.save(createStudyFixture());
-  const migrationCount = migrations.length;
   state = {
     ...state,
     revision: state.revision + 1,
@@ -280,7 +173,6 @@ it("refreshes from the service without rerunning migration or treating a cache a
     },
   };
   expect((await storage.refresh()).value?.settings.fontSize).toBe(21);
-  expect(migrations).toHaveLength(migrationCount);
   available = false;
   await expect(storage.refresh()).rejects.toThrow("无法连接本机服务");
   expect(
@@ -295,9 +187,69 @@ it("refreshes from the service without rerunning migration or treating a cache a
     value: createStudyFixture(),
   };
   await storage.preserve(record);
+  await storage.preserve({
+    ...record,
+    id: "other",
+    storeId: "other-directory",
+  });
+  await service.userCache.put("unsaved:unknown", record);
   expect(await storage.recoveries()).toEqual([
     { ...record, storeId: state.storeId },
   ]);
+  service.userCache.close();
+});
+
+it("refreshes and caches only revised records after an initial snapshot", async () => {
+  const service = await import("./local-service");
+  const storage = new service.LocalAppStorage();
+  const original = createStudyFixture();
+  state = { ...state, revision: 1, value: original };
+  const saved = await storage.load();
+  const settings = { ...original.settings, fontSize: 19 };
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    urls.push(url);
+    if (url.includes("/records?")) {
+      const since = new URLSearchParams(url.split("?")[1]).get("since");
+      return Promise.resolve(
+        reply({
+          storeId: state.storeId,
+          revision: 2,
+          changes:
+            since === "1"
+              ? [
+                  {
+                    kind: "root",
+                    owner: "",
+                    id: "settings",
+                    before: null,
+                    after: { position: 0, value: settings },
+                  },
+                ]
+              : [],
+        }),
+      );
+    }
+    return fetcher(url, init);
+  });
+  const refreshed = await storage.refresh();
+  expect(refreshed.value?.settings).toEqual(settings);
+  expect(refreshed.value?.conversations).toBe(saved?.conversations);
+  expect((await storage.refresh()).changes).toEqual([]);
+  expect(urls).toEqual([
+    "/local-api/v1/user/records?storeId=test-storage&since=1",
+    "/local-api/v1/user/records?storeId=test-storage&since=2",
+  ]);
+  await vi.waitFor(async () =>
+    expect(await service.userCache.stateChanges.count()).toBe(1),
+  );
+  expect((await service.userCache.get<typeof state>("state"))?.revision).toBe(
+    1,
+  );
+  available = false;
+  expect((await new service.LocalAppStorage().load())?.settings).toEqual(
+    settings,
+  );
   service.userCache.close();
 });
 
@@ -329,22 +281,6 @@ it("upgrades old offline note caches after retaining the original envelope", asy
     await service.userCache.get("records-backup:original-store:7"),
   ).toEqual(original);
   expect(original.value.noteLibrary.notes[0]).toHaveProperty("excerpt");
-  service.userCache.close();
-});
-
-it("loads valid local records while an older browser import needs a choice", async () => {
-  const old = new DexieStorage();
-  await old.save(createStudyFixture());
-  old.close();
-  const existing = createStudyFixture();
-  existing.noteLibrary!.notes = [];
-  state = { ...state, value: existing, revision: 3 };
-  const service = await import("./local-service");
-  expect(await new service.LocalAppStorage().load()).toEqual(existing);
-  expect(service.userStorageStatus.snapshot().loadFailure).toBeInstanceOf(
-    service.MigrationRequired,
-  );
-  expect(state.value).toEqual(existing);
   service.userCache.close();
 });
 
@@ -386,7 +322,7 @@ it("keeps a valid cache readable when the server reports corrupt JSON", async ()
         reply(
           {
             code: "invalid_user_data",
-            detail: "本机学习记录无法解析，原记录已保留。",
+            detail: "用户数据无法解析，原有数据已保留。",
           },
           422,
         ),
@@ -394,7 +330,6 @@ it("keeps a valid cache readable when the server reports corrupt JSON", async ()
     ),
   );
   expect(await storage.load()).toEqual(original);
-  await service.prepareUserStorage();
   expect(service.userStorageStatus.snapshot().loadFailure).toBeInstanceOf(
     Error,
   );
@@ -436,23 +371,39 @@ it("retains readable caches without overriding the availability of a service rep
   service.userCache.close();
 });
 
-it("opens the chosen directory without importing a previous browser profile", async () => {
-  const old = new DexieStorage();
-  await old.save(createStudyFixture());
-  old.close();
-  state = { ...state, value: null, acceptLegacyBrowserData: false };
+it("uses only the active directory even when older browser data exists", async () => {
+  const old = new Dexie("solvemate-local");
+  old.version(1).stores({ state: "id" });
+  const browserState = { id: "main", value: createStudyFixture() };
+  await old.table("state").put(browserState);
   const service = await import("./local-service");
-  await service.userCache.pending.put({
+  const pending = {
     id: "previous-directory",
     storeId: "other-store",
     value: createStudyFixture(),
     updatedAt: 1,
-  });
-  expect(await new service.LocalAppStorage().load()).toBeNull();
-  expect(
-    await service.userCache.pending.get("previous-directory"),
-  ).toBeDefined();
-  service.userCache.close();
+  };
+  try {
+    await service.userCache.table("pending").put(pending);
+    expect(await new service.LocalAppStorage().load()).toBeNull();
+    expect(state.value).toBeNull();
+    const existing = createStudyFixture();
+    existing.settings.fontSize = 19;
+    state = { ...state, revision: 3, value: existing };
+    expect(await new service.LocalAppStorage().load()).toEqual(existing);
+    expect(service.userStorageStatus.snapshot().loadFailure).toBeNull();
+    expect(await old.table("state").get("main")).toEqual(browserState);
+    expect(await service.userCache.table("pending").get(pending.id)).toEqual(
+      pending,
+    );
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      "/local-api/v1/user/state",
+      "/local-api/v1/user/state",
+    ]);
+  } finally {
+    old.close();
+    service.userCache.close();
+  }
 });
 
 it("reads the current data after an offline start and saves against its current revision", async () => {
@@ -476,7 +427,6 @@ it("reads the current data after an offline start and saves against its current 
     previousStoreId: "old-store",
     value: current,
   });
-  expect(migrations).toEqual([]);
   expect(service.userStorageStatus.snapshot().loadFailure).toBeNull();
   await storage.save({
     ...current,

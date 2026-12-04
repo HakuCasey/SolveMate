@@ -11,7 +11,6 @@ import {
   receiveSessionBinding,
   retainSessionBindings,
   sessionBindings,
-  serviceSwitchKind,
 } from "./session-bindings";
 
 function fixture() {
@@ -39,8 +38,6 @@ describe("service session associations", () => {
     conversation.bindings = [];
     let current = data;
     for (const connectionId of ["hermes-local", "deepseek-local"]) {
-      const before = current.conversations[0];
-      expect(serviceSwitchKind(before, connectionId)).toBeNull();
       current = applyRobotAi(
         current,
         robot.id,
@@ -60,9 +57,6 @@ describe("service session associations", () => {
       role: "user",
       content: "为什么？",
     });
-    expect(serviceSwitchKind(current.conversations[0], "hermes-local")).toBe(
-      "service",
-    );
     assertAppData(current);
   });
 
@@ -94,8 +88,6 @@ describe("service session associations", () => {
     );
     const back = { ...withHermes, aiConfig: conversation.aiConfig };
     expect(activeSessionBinding(back)?.externalSessionId).toBe("native-a");
-    expect(serviceSwitchKind(conversation, "hermes-local")).toBe("service");
-    expect(serviceSwitchKind(back, "deepseek-local")).toBe("service-resume");
     assertAppData({ ...switched, conversations: [back] });
     expect(data.conversations[0].binding).toEqual(binding);
   });

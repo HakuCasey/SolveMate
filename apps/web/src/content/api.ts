@@ -1,4 +1,13 @@
-import { parseTools, decodeTool, type RemoteTool } from "../research/catalog";
+import { discoveryVersion } from "../discovery/catalog";
+import {
+  decodeDiscoverySnapshot,
+  type DiscoverySnapshot,
+} from "../discovery/snapshot";
+import {
+  parseSkills,
+  decodeSkill,
+  type RemoteSkill,
+} from "../research/catalog";
 import { DEFAULT_CONTENT_SERVICE_URL } from "./settings";
 import {
   ContentError,
@@ -71,6 +80,18 @@ export class ContentApi {
         offset += chunk.length;
       }
       return bytes;
+    } catch (error) {
+      // 主动取消由调用方处理，网络与超时错误在公共请求层统一转为可读提示。
+      if (signal?.aborted) throw signal.reason;
+      if (controller.signal.aborted)
+        throw new ContentError(
+          "连接社区内容服务超时，请稍后重试。已下载的内容仍可使用。",
+        );
+      if (error instanceof TypeError)
+        throw new ContentError(
+          "无法连接社区内容服务，请检查地址和网络。已下载的内容仍可使用。",
+        );
+      throw error;
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener("abort", abort);
@@ -83,16 +104,29 @@ export class ContentApi {
       ),
     );
   }
-  async tools(signal?: AbortSignal) {
-    return parseTools(await this.json("/catalog.json", signal));
+  async discovery(signal?: AbortSignal, previous?: DiscoverySnapshot) {
+    const version = discoveryVersion(await this.json("/catalog.json", signal));
+    if (previous?.version === version) return previous;
+    const bytes = await this.bytes(
+      `/discovery/${version}.json`,
+      512 * 1024,
+      signal,
+    );
+    return decodeDiscoverySnapshot(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      version,
+    );
   }
-  async downloadTool(entry: RemoteTool, signal?: AbortSignal) {
+  async skills(signal?: AbortSignal) {
+    return parseSkills(await this.json("/catalog.json", signal));
+  }
+  async downloadSkill(entry: RemoteSkill, signal?: AbortSignal) {
     const bytes = await this.bytes(
       `/tools/${encodeURIComponent(entry.id)}/${entry.latest_version}.json`,
       256 * 1024,
       signal,
     );
-    return decodeTool(bytes, entry);
+    return decodeSkill(bytes, entry);
   }
   async catalog(signal?: AbortSignal) {
     return parseCatalog(await this.json("/catalog.json", signal));

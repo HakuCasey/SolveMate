@@ -108,6 +108,7 @@ class HermesProcess(AcpTransport):
 
 class HermesAdapter(AcpAdapter):
     supports_rename = True
+    supports_images = True
     requires_probe_session = False
     short_name = "Hermes"
     id = "hermes-local"

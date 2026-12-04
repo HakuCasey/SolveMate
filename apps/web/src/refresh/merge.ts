@@ -114,7 +114,7 @@ export function mergeData(base: AppData, local: AppData, remote: AppData) {
       }
       if (
         (path.length === 1 && (key === "robots" || key === "subjects")) ||
-        (path[0] === "questionResearch" && key === "tools") ||
+        (path[0] === "questionResearch" && key === "skills") ||
         (path[0] === "noteLibrary" && (key === "notes" || key === "notebooks"))
       ) {
         // 比较两边都存在的旧条目。新增、删除或正文修改不算调整顺序。

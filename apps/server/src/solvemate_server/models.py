@@ -11,7 +11,6 @@ Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Text = Annotated[str, Field(min_length=1)]
 Kind = Literal[
     "textbook",
-    "questions",
     "learning-points",
     "discussion-points",
     "textbook-pdf",
@@ -52,23 +51,23 @@ class CourseInfo(Model):
     release: Text
 
 
-PublicationDates = dict[Literal["textbooks", "questions"], date]
+PublicationDates = dict[Literal["textbooks"], date]
 
 
 class CourseSpec(CourseInfo):
-    files: list[SourceFile] = Field(min_length=4, max_length=6)
+    files: list[SourceFile] = Field(min_length=3, max_length=5)
     published_on: PublicationDates = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def complete_files(self) -> "CourseSpec":
-        required = {"textbook", "questions", "learning-points", "discussion-points"}
+        required = {"textbook", "learning-points", "discussion-points"}
         kinds = {item.kind for item in self.files}
         if len(kinds) != len(self.files) or kinds not in (
             required,
             required | {"textbook-pdf", "textbook-pages"},
         ):
             raise ValueError(
-                "A course requires four source files and an optional PDF/index pair."
+                "A course requires three source files and an optional PDF/index pair."
             )
         if len({item.path for item in self.files}) != len(self.files) or len(
             {item.id for item in self.files}
@@ -214,25 +213,8 @@ class UpdateResponse(Model):
     latest: ReleaseManifest
 
 
-class Question(Model):
-    id: Text
-    title: Text
-    topic: Text
-    difficulty: Text
-    question: Text
-    answer: Text
-    explanation: Text
-
-
-class QuestionFile(Model):
-    course: Text
-    description: Text
-    questions: list[Question] = Field(min_length=1)
-
-
 class MemorySource(Model):
     textbook: Text
-    question_ids: list[Text] = Field(min_length=1)
 
 
 class LearningPoint(Model):

@@ -11,10 +11,10 @@
       "updatedAt": null,
       "origins": [
         {
-          "kind": "question",
-          "materialId": "calculus:questions",
+          "kind": "document",
+          "materialId": "calculus:textbooks:B001",
           "version": "example-1",
-          "questionId": "M001"
+          "pageNumber": 1
         }
       ]
     },
@@ -29,10 +29,10 @@
       "updatedAt": null,
       "origins": [
         {
-          "kind": "question",
-          "materialId": "calculus:questions",
+          "kind": "document",
+          "materialId": "calculus:textbooks:B001",
           "version": "example-1",
-          "questionId": "M005"
+          "pageNumber": 1
         }
       ]
     },
@@ -47,10 +47,10 @@
       "updatedAt": null,
       "origins": [
         {
-          "kind": "question",
-          "materialId": "c-language:questions",
+          "kind": "document",
+          "materialId": "c-language:textbooks:CB001",
           "version": "example-1",
-          "questionId": "C008"
+          "pageNumber": 1
         }
       ]
     },
@@ -65,10 +65,10 @@
       "updatedAt": null,
       "origins": [
         {
-          "kind": "question",
-          "materialId": "c-language:questions",
+          "kind": "document",
+          "materialId": "c-language:textbooks:CB001",
           "version": "example-1",
-          "questionId": "C010"
+          "pageNumber": 1
         }
       ]
     }
@@ -79,9 +79,10 @@
       "title": "为什么能约掉 x？",
       "selection": {
         "courseId": "calculus",
-        "kind": "questions",
-        "itemId": "M001",
-        "chapterIndex": 0
+        "kind": "textbooks",
+        "itemId": "B001",
+        "chapterIndex": 0,
+        "pageNumber": 1
       },
       "robotId": "calculus-teacher",
       "messages": [
@@ -124,9 +125,10 @@
       "title": "幂指函数为什么要取对数？",
       "selection": {
         "courseId": "calculus",
-        "kind": "questions",
-        "itemId": "M005",
-        "chapterIndex": 0
+        "kind": "textbooks",
+        "itemId": "B001",
+        "chapterIndex": 0,
+        "pageNumber": 1
       },
       "robotId": "calculus-teacher",
       "messages": [
@@ -169,9 +171,10 @@
       "title": "字符串末尾的空字符",
       "selection": {
         "courseId": "c-language",
-        "kind": "questions",
-        "itemId": "C008",
-        "chapterIndex": 0
+        "kind": "textbooks",
+        "itemId": "CB001",
+        "chapterIndex": 0,
+        "pageNumber": 1
       },
       "robotId": "c-language-teacher",
       "messages": [
@@ -214,9 +217,10 @@
       "title": "指针怎样修改原变量？",
       "selection": {
         "courseId": "c-language",
-        "kind": "questions",
-        "itemId": "C010",
-        "chapterIndex": 0
+        "kind": "textbooks",
+        "itemId": "CB001",
+        "chapterIndex": 0,
+        "pageNumber": 1
       },
       "robotId": "c-language-teacher",
       "messages": [

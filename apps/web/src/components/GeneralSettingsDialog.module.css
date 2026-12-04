@@ -1,0 +1,80 @@
+.body {
+  padding: 16px 18px;
+  min-height: 126px;
+  overflow: auto;
+}
+.path {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-ground);
+}
+.path svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--sm-soft);
+}
+.path span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  user-select: text;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--sm-accent);
+  font: inherit;
+}
+.actions button:hover:enabled {
+  background: var(--sm-active);
+}
+.actions svg {
+  width: 16px;
+  height: 16px;
+}
+.end {
+  margin-left: auto;
+  color: var(--sm-soft);
+}
+.error {
+  color: var(--sm-danger);
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+.status {
+  color: var(--sm-soft);
+  margin: 10px 0 0;
+}
+.field {
+  display: grid;
+  gap: 8px;
+}
+.field input {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+}
+.actions .primary {
+  background: var(--sm-accent);
+  color: var(--sm-on);
+  padding-inline: 16px;
+}

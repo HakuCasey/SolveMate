@@ -20,11 +20,6 @@ on:
       - apps/web/src/assets/solvemate-wordmark.png
       - apps/web/public/icon-192.png
   workflow_dispatch:
-    inputs:
-      community_ref:
-        description: "社区内容与发布器的分支或提交；留空使用当前分支"
-        required: false
-        type: string
 
 concurrency:
   group: github-pages
@@ -49,21 +44,14 @@ jobs:
       - uses: actions/configure-pages@v5
         id: pages
       - run: node scripts/build-website.mjs
-      - name: Check out selected community publication
-        if: inputs.community_ref != ''
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ inputs.community_ref }}
-          path: .community-publication
       - name: Publish community content
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
-          CONTENT_SOURCE: ${{ inputs.community_ref != '' && '.community-publication' || '.' }}
         run: |
-          python -m pip install -r "$CONTENT_SOURCE/apps/server/requirements.lock"
-          python -m pip install --no-deps --no-build-isolation "$CONTENT_SOURCE/apps/server"
-          python -m pytest "$CONTENT_SOURCE/apps/server/tests"
-          solvemate-publish --data-dir "$CONTENT_SOURCE/data" --content-dir dist/website/community --previous-url "${PAGES_URL%/}/community"
+          python -m pip install -r apps/server/requirements.lock
+          python -m pip install --no-deps --no-build-isolation ./apps/server
+          python -m pytest apps/server/tests
+          solvemate-publish --data-dir data --content-dir dist/website/community --previous-url "${PAGES_URL%/}/community"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist/website

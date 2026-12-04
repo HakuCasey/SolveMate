@@ -15,11 +15,13 @@ from pathlib import Path
 
 from pypdf import PdfReader
 from pypdf import __version__ as pypdf_version
+from pypdf.errors import PdfReadError
 
 from .material_converter import MaterialError, convert_pptx
 
 log = logging.getLogger(__name__)
 MAX_BYTES = 100 * 1024 * 1024
+REMOVAL_FOLDER = re.compile(r"\.removed-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})")
 MEDIA_TYPES = {
     ".pdf": "application/pdf",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -39,7 +41,7 @@ def read_pdf(path):
 
 
 class Materials:
-    def __init__(self, directory, subject_check=None, user=None):
+    def __init__(self, directory, subject_check=None, user=None, diagnostics=None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         from .material_migration import migrate_materials
@@ -47,20 +49,22 @@ class Materials:
 
         self.user = user or UserData(self.directory.parent)
         self.repository = migrate_materials(self.user, self.directory)
+        from .image_ocr import MaterialProcessing
         from .pdf_annotations import PdfAnnotations
 
         self.annotations = PdfAnnotations(self)
         self.lock = self.repository.lock
-        self.tasks = {}
-        self.runtime_errors = {}
-        self.processing_slots = asyncio.Semaphore(2)
         self.subject_check = subject_check
-        # 服务退出时未完成的转换不能一直显示为处理中，也不能自动重复提交。
+        self.diagnostics = diagnostics
+        self.processing = MaterialProcessing(self, diagnostics)
+        self.recover_removals()
         for record in self.list():
-            if record["version"]["status"] == "processing":
+            if (
+                record["version"]["status"] == "processing"
+                and "processing" not in record["availability"]
+            ):
                 record["version"].update(
-                    status="failed",
-                    error="上次处理因服务停止而中断，原件已保留，请重试处理。",
+                    status="failed", error="上次处理已中断，可以重试。"
                 )
                 self.save(record)
 
@@ -70,35 +74,41 @@ class Materials:
     def list(self):
         records = self.repository.list()
         self.read_errors = self.repository.read_errors
-        return [self.with_runtime_error(record) for record in records]
+        return [self.with_availability(record) for record in records]
 
     def get(self, ident, version=None):
-        return self.with_runtime_error(self.repository.get(ident, version))
+        return self.with_availability(self.repository.get(ident, version))
 
-    def with_runtime_error(self, record):
-        error = self.runtime_errors.get(record["id"])
-        if error:
-            record["version"].update(status="failed", error=error)
+    def with_availability(self, record):
+        if record.get("deletedAt") is not None and self.repository.copies_removed(
+            record["id"]
+        ):
+            record["availability"] = {
+                "copiesRemoved": True,
+                "originalAvailable": False,
+                "readerAvailable": False,
+                "error": "资料副本已删除。",
+            }
+            return record
         folder = self.folder(record)
-        original = (folder / record["version"]["originalAssetId"]).is_file()
-        reader = record["version"]["readerAssetId"]
+        status = self.processing.status_for(record)
+        info = record["version"]
+        original = (folder / info["originalAssetId"]).is_file()
+        reader = info["readerAssetId"]
         available = bool(reader and (folder / reader).is_file())
-        missing = (
-            "阅读文件缺失，请恢复文件后刷新；原件仍在时可重新处理。"
-            if not available
-            else None
-        )
-        if not original:
-            missing = (
-                "原文件缺失，请恢复文件后刷新。"
-                if not available
-                else "原文件缺失，当前阅读副本仍可使用，请恢复原文件。"
-            )
+        missing = None
+        if info["status"] == "ready":
+            if not available:
+                missing = "阅读文件缺失，请恢复文件后刷新。"
+            if not original:
+                missing = "原文件缺失，请恢复文件后刷新。"
         record["availability"] = {
             "originalAvailable": original,
             "readerAvailable": available,
-            "error": missing if record["version"]["status"] == "ready" else None,
+            "error": missing,
         }
+        if status:
+            record["availability"]["processing"] = status
         return record
 
     def folder(self, record):
@@ -147,38 +157,61 @@ class Materials:
                     stream.write(block)
             if not size:
                 raise MaterialError("文件为空，请重新选择。")
-            if self.subject_check:
-                # 上传期间其他浏览器可能删除学科，正式建立资料记录前重新检查。
-                self.subject_check(course_id)
-            version = digest.hexdigest()
-            with self.lock:
-                for existing in self.list():
-                    if (
-                        existing.get("deletedAt") is None
-                        and existing["currentVersion"] == version
-                        and existing["subjectId"] == (course_id or None)
-                    ):
-                        existing_folder = self.folder(existing)
-                        existing_folder.mkdir(parents=True, exist_ok=True)
-                        original_path = (
-                            existing_folder / existing["version"]["originalAssetId"]
-                        )
-                        if not original_path.is_file():
-                            os.replace(temporary, original_path)
-                        reader_name = existing["version"]["readerAssetId"]
-                        if existing["version"]["status"] == "failed" or (
-                            reader_name
-                            and not (existing_folder / reader_name).is_file()
-                        ):
-                            existing["version"].update(status="processing", error=None)
-                            self.save(existing)
-                            self.start(existing["id"])
-                        return existing
-                ident = str(uuid.uuid4())
-                folder = self.directory / ident / version
-                folder.mkdir(parents=True)
-                original = folder / ("original" + suffix)
+            return self.store_upload(
+                temporary, filename, size, digest.hexdigest(), course_id
+            )
+        except OSError as error:
+            raise MaterialError(
+                "本机未能保存资料，请检查磁盘空间和目录权限后重试。",
+                "material_save_failed",
+                507,
+            ) from error
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def store_upload(
+        self,
+        temporary,
+        filename,
+        size,
+        version,
+        course_id,
+        image_sources=None,
+    ):
+        """原件写入后提交资料与解析任务。"""
+        if self.subject_check:
+            # 上传期间其他浏览器可能删除学科，正式建立资料记录前重新检查。
+            self.subject_check(course_id)
+        suffix = Path(filename).suffix.lower()
+        with self.repository.transaction():
+            for existing in self.repository.list():
+                if (
+                    existing.get("deletedAt") is None
+                    and existing["currentVersion"] == version
+                    and existing["subjectId"] == (course_id or None)
+                    and bool(image_sources)
+                    == (existing["version"]["processor"] == "images")
+                ):
+                    existing_folder = self.folder(existing)
+                    existing_folder.mkdir(parents=True, exist_ok=True)
+                    original_path = (
+                        existing_folder / existing["version"]["originalAssetId"]
+                    )
+                    if not original_path.is_file():
+                        os.replace(temporary, original_path)
+                    if image_sources and not (existing_folder / "images").exists():
+                        os.replace(image_sources, existing_folder / "images")
+                    return self.with_availability(existing), True
+            ident = str(uuid.uuid4())
+            folder = self.directory / ident / version
+            folder.mkdir(parents=True)
+            try:
+                original = folder / (
+                    "images.json" if image_sources else "original" + suffix
+                )
                 os.replace(temporary, original)
+                if image_sources:
+                    os.replace(image_sources, folder / "images")
                 now = int(time.time() * 1000)
                 record = {
                     "id": ident,
@@ -194,7 +227,7 @@ class Materials:
                         "contentVersion": version,
                         "storagePath": (Path("uploads") / ident / version).as_posix(),
                         "mediaType": MEDIA_TYPES[suffix],
-                        "originalAssetId": "original" + suffix,
+                        "originalAssetId": original.name,
                         "readerAssetId": None,
                         "filename": filename,
                         "sizeBytes": size,
@@ -202,43 +235,20 @@ class Materials:
                         "pageCount": None,
                         "status": "processing",
                         "error": None,
-                        "processor": None,
-                        "processorVersion": None,
+                        "processor": "images"
+                        if image_sources
+                        else ("libreoffice+pypdf" if suffix == ".pptx" else "pypdf"),
+                        "processorVersion": pypdf_version
+                        if suffix == ".pdf" and not image_sources
+                        else None,
                     },
                 }
                 self.save(record)
-            self.start(ident)
-            return record
-        except OSError as error:
-            raise MaterialError(
-                "本机未能保存资料，请检查磁盘空间和目录权限后重试。",
-                "material_save_failed",
-                507,
-            ) from error
-        finally:
-            Path(temporary).unlink(missing_ok=True)
-
-    def start(self, ident):
-        if ident in self.tasks:
-            return
-        self.runtime_errors.pop(ident, None)
-
-        async def work():
-            async with self.processing_slots:
-                await self.process(ident)
-
-        task = asyncio.create_task(work())
-        self.tasks[ident] = task
-
-        def complete(result):
-            self.tasks.pop(ident, None)
-            if not result.cancelled() and result.exception():
-                self.runtime_errors[ident] = (
-                    "处理结果未能保存，原件仍保留。请检查磁盘空间和目录权限后重试。"
-                )
-                log.error("Failed to persist material processing result: %s", ident)
-
-        task.add_done_callback(complete)
+                self.processing.control(ident, version, "initialize")
+            except BaseException:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
+        return self.get(ident, version), False
 
     def assign_course(self, ident, subject_id, revision):
         return self.repository.edit(ident, revision, subjectId=subject_id)
@@ -246,8 +256,91 @@ class Materials:
     def rename(self, ident, title, revision):
         return self.repository.edit(ident, revision, title=title)
 
-    def delete(self, ident, revision):
-        return self.repository.edit(ident, revision, deletedAt=int(time.time() * 1000))
+    def delete(self, ident, revision, delete_copies=False):
+        if not delete_copies:
+            self.repository.edit(ident, revision, deletedAt=int(time.time() * 1000))
+            return self.get(ident)
+        staging = self.directory / f".removed-{ident}"
+        if (
+            not REMOVAL_FOLDER.fullmatch(staging.name)
+            or staging.parent != self.directory
+        ):
+            raise MaterialError(
+                "这份资料的文件由内容包管理。", "material_copies_shared"
+            )
+        source = self.directory / ident
+        moved = False
+        try:
+            with self.repository.transaction():
+                record = self.repository.get(ident)
+                if record["source"] != "personal":
+                    raise MaterialError(
+                        "这份资料的文件由内容包管理。", "material_copies_shared"
+                    )
+                # 校验修订号，并确认同一资料的所有版本均无正在写入的任务。
+                self.repository.edit(ident, revision, deletedAt=int(time.time() * 1000))
+                for version in self.repository.versions(ident):
+                    item = self.repository.get(ident, version)
+                    folder = self.folder(item)
+                    if folder.parent != source.resolve() or source.is_symlink():
+                        raise MaterialError("资料文件路径无效。")
+                    task = self.processing.status_for(item)
+                    if task and task["phase"] in {"running", "stopping"}:
+                        raise MaterialError(
+                            "请在解析结束或停止后删除文件副本。",
+                            "material_processing",
+                            409,
+                        )
+                if staging.exists() or staging.is_symlink():
+                    raise MaterialError("上次删除尚未结束，请重新打开应用后重试。")
+                if source.exists():
+                    source.rename(staging)
+                    moved = True
+                self.repository.mark_copies_removed(ident)
+        except BaseException as error:
+            if moved:
+                staging.rename(source)
+            if isinstance(error, OSError):
+                raise MaterialError(
+                    "未能删除资料副本，请检查文件是否正在使用后重试。",
+                    "material_delete_failed",
+                    409,
+                ) from error
+            raise
+        if moved:
+            self.clean_removed_files(ident, staging)
+        return self.get(ident)
+
+    def clean_removed_files(self, ident, staging):
+        try:
+            shutil.rmtree(staging)
+        except OSError:
+            log.warning("Cannot clean removed material files: material=%s", ident)
+            if self.diagnostics:
+                self.diagnostics.record(
+                    "material_delete", "material_cleanup_failed", materialId=ident
+                )
+
+    def recover_removals(self):
+        with self.repository.transaction():
+            for staging in self.directory.glob(".removed-*"):
+                match = REMOVAL_FOLDER.fullmatch(staging.name)
+                if not match or not staging.is_dir() or staging.is_symlink():
+                    continue
+                ident = match[1]
+                source = self.directory / ident
+                if self.repository.copies_removed(ident):
+                    self.clean_removed_files(ident, staging)
+                elif not source.exists() and not source.is_symlink():
+                    try:
+                        record = self.repository.get(ident)
+                    except MaterialError:
+                        continue
+                    if (
+                        record["source"] == "personal"
+                        and self.folder(record).parent == source.resolve()
+                    ):
+                        staging.rename(source)
 
     def activate(self, ident, version, revision):
         with self.repository.transaction():
@@ -256,104 +349,73 @@ class Materials:
                 raise MaterialError("资料文件缺失，请重新下载或恢复文件。")
             return self.repository.activate(ident, version, revision)
 
-    def save_processing(self, record):
-        # 只提交处理结果，保留处理期间发生的改名、移动和删除。
-        with self.lock:
-            latest = self.get(record["id"])
-            latest["version"] = record["version"]
-            self.save(latest)
+    async def prepare(self, record, base):
+        info = record["version"]
+        original = self.folder(record) / info["originalAssetId"]
+        if not original.is_file():
+            raise MaterialError("找不到已保存的原件，请恢复文件。", "original_missing")
+        if info["pageCount"] and base.is_file():
+            return info["pageCount"]
 
-    async def process(self, ident):
-        record = self.get(ident)
-        folder = self.folder(record)
-        temporary = Path(tempfile.mkdtemp(prefix="processing-", dir=folder))
-        original = folder / record["version"]["originalAssetId"]
-        try:
-            if not original.is_file():
-                raise MaterialError(
-                    "找不到已保存的原件，请重新导入文件。", "original_missing"
+        def original_matches():
+            with original.open("rb") as stream:
+                return (
+                    hashlib.file_digest(stream, "sha256").hexdigest() == info["sha256"]
                 )
-            if original.suffix == ".pptx":
-                # 限制解压规模，避免损坏或异常 ZIP 交给办公转换程序。
-                with zipfile.ZipFile(original) as archive:
-                    if "ppt/presentation.xml" not in archive.namelist():
-                        raise MaterialError(
-                            "文件不是有效的 PPTX 课件，请检查后重新导入。"
-                        )
-                    if (
-                        len(archive.infolist()) > 20000
-                        or sum(i.file_size for i in archive.infolist()) > 1024**3
-                    ):
-                        raise MaterialError("课件解压后的内容过大，请拆分后重新导入。")
-                reader_file = await convert_pptx(original, temporary)
-                processor = "libreoffice+pypdf"
-            else:
-                reader_file = original
-                processor = "pypdf"
-            count = await asyncio.to_thread(read_pdf, reader_file)
-            reader_name = "original.pdf"
-            if original.suffix == ".pptx":
-                reader_name = "reader.pdf"
-                os.replace(reader_file, folder / reader_name)
-            record["version"].update(
-                readerAssetId=reader_name,
-                pageCount=count,
-                status="ready",
-                error=None,
-                processor=processor,
-                processorVersion=pypdf_version if original.suffix == ".pdf" else None,
+
+        if not await asyncio.to_thread(original_matches):
+            raise MaterialError(
+                "原文件与保存的版本不一致，请重新导入。", "original_changed", 409
             )
-        except asyncio.CancelledError:
-            record["version"].update(
-                status="failed", error="处理已中断，原件已保留，请重试处理。"
-            )
-            self.save_processing(record)
-            raise
-        except Exception as error:  # noqa: BLE001 -- 后台处理失败必须保存状态和原件。
-            log.warning(
-                "Material processing failed for %s: %s", ident, type(error).__name__
-            )
-            message = (
-                str(error)
-                if isinstance(error, MaterialError)
-                else "无法读取此文件，原件已保留。请检查文件是否损坏，或导出为 PDF 后重新导入。"
-            )
-            record["version"].update(status="failed", error=message)
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
-        self.save_processing(record)
+        with tempfile.TemporaryDirectory(prefix="processing-", dir=base.parent) as tmp:
+            temporary = Path(tmp)
+            try:
+                if info["originalAssetId"] == "images.json":
+                    from .image_import import assemble_images
+
+                    candidate = await assemble_images(original, temporary)
+                elif original.suffix == ".pptx":
+                    with zipfile.ZipFile(original) as archive:
+                        if "ppt/presentation.xml" not in archive.namelist():
+                            raise MaterialError(
+                                "文件不是有效的 PPTX 课件，请检查后重新导入。"
+                            )
+                        if (
+                            len(archive.infolist()) > 20000
+                            or sum(i.file_size for i in archive.infolist()) > 1024**3
+                        ):
+                            raise MaterialError(
+                                "课件解压后的内容过大，请拆分后重新导入。"
+                            )
+                    candidate = await convert_pptx(original, temporary)
+                else:
+                    candidate = original
+                count = await asyncio.to_thread(read_pdf, candidate)
+            except (ValueError, zipfile.BadZipFile, PdfReadError) as error:
+                raise MaterialError(
+                    "无法读取此文件，原件已保留。请检查文件是否损坏。",
+                    "material_unreadable",
+                ) from error
+            if candidate != base:
+                os.replace(candidate, base)
+            return count
 
     def retry(self, ident):
         record = self.get(ident)
-        if (
-            ident in self.tasks
-            or record["version"]["status"] == "ready"
-            and record["availability"]["readerAvailable"]
-        ):
+        status = record["availability"].get("processing")
+        if not status and record["availability"]["readerAvailable"]:
             return record
-        original = self.folder(record) / record["version"]["originalAssetId"]
-        if not original.is_file():
-            raise MaterialError(
-                "原文件缺失，请恢复文件后刷新。", "original_missing", 404
-            )
-        with original.open("rb") as source:
-            if (
-                hashlib.file_digest(source, "sha256").hexdigest()
-                != record["version"]["sha256"]
-            ):
-                raise MaterialError(
-                    "原文件与保存的版本不一致，请重新导入，原记录仍保留。",
-                    "original_changed",
-                    409,
-                )
-        self.runtime_errors.pop(ident, None)
-        record["version"].update(status="processing", error=None)
-        self.save(record)
-        self.start(ident)
-        return record
+        self.processing.control(ident, record["currentVersion"], "retry")
+        return self.get(ident)
 
     def reader_path(self, ident, version):
         record = self.get(ident, version)
+        if record["availability"].get("copiesRemoved"):
+            raise MaterialError("资料副本已删除。", "material_copies_removed", 410)
+        if record["version"]["status"] == "processing":
+            raise MaterialError(
+                "资料正在解析，请在资料列表查看进度。", "ocr_pending", 409
+            )
         name = record["version"]["readerAssetId"]
         if record["version"]["status"] != "ready" or not name:
             raise MaterialError(
@@ -369,11 +431,23 @@ class Materials:
         return record, path
 
     def page(self, ident, version, page_number):
-        record, path = self.reader_path(ident, version)
-        if record["kind"] != "textbooks":
-            raise MaterialError("该资料不使用页码定位。")
-        if page_number < 1 or page_number > record["version"]["pageCount"]:
-            raise MaterialError("页码超出资料范围。", "page_out_of_range")
+        with self.repository.transaction():
+            record, path = self.reader_path(ident, version)
+            if record["kind"] != "textbooks":
+                raise MaterialError("该资料不使用页码定位。")
+            if page_number < 1 or page_number > record["version"]["pageCount"]:
+                raise MaterialError("页码超出资料范围。", "page_out_of_range")
+            stream = path.open("rb")
+            revision = path.name if path.name.startswith("ocr-") else None
+        try:
+            return self._page_text(record, path, stream, revision, page_number)
+        finally:
+            if stream:
+                stream.close()
+
+    def _page_text(self, record, path, stream, revision, page_number):
+        ident = record["id"]
+        version = record["version"]["contentVersion"]
         cache = self.folder(record) / "text" / f"{page_number}.json"
         if cache.is_file():
             try:
@@ -382,14 +456,23 @@ class Materials:
                     saved.get("materialId") == ident
                     and saved.get("contentVersion") == version
                     and saved.get("pageNumber") == page_number
+                    and saved.get("readerRevision") == revision
                     and isinstance(saved.get("text"), str)
                 ):
-                    return saved
+                    return {
+                        key: saved[key]
+                        for key in (
+                            "materialId",
+                            "contentVersion",
+                            "pageNumber",
+                            "text",
+                        )
+                    }
             except (OSError, ValueError, AttributeError):
                 pass
             log.warning("Rebuilding invalid page cache for material %s", ident)
         try:
-            reader = PdfReader(path)
+            reader = PdfReader(stream or path)
             text = reader.pages[page_number - 1].extract_text(extraction_mode="layout")
             text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
         except Exception as error:
@@ -408,23 +491,15 @@ class Materials:
             with self.lock:
                 temporary = cache.with_suffix(".tmp")
                 temporary.write_text(
-                    json.dumps(result, ensure_ascii=False), encoding="utf-8"
+                    json.dumps(
+                        {**result, "readerRevision": revision}, ensure_ascii=False
+                    ),
+                    encoding="utf-8",
                 )
                 os.replace(temporary, cache)
         except OSError:
             log.warning("Failed to cache extracted page for material %s", ident)
         return result
-
-    def questions(self, ident, version):
-        record, path = self.reader_path(ident, version)
-        if record["kind"] != "questions":
-            raise MaterialError("该资料不是题目集。")
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))["questions"]
-        except (OSError, ValueError, KeyError) as error:
-            raise MaterialError(
-                "题目文件无法读取，请恢复文件或重新下载后重试。", "questions_unreadable"
-            ) from error
 
     def validate_reference(self, reference):
         location = reference.material
@@ -432,15 +507,7 @@ class Materials:
             record = self.get(location["materialId"], location["contentVersion"])
             if record["version"]["status"] != "ready":
                 raise MaterialError("资料尚未处理完成，请稍后引用。")
-            if location.get("questionId"):
-                questions = self.questions(
-                    location["materialId"], location["contentVersion"]
-                )
-                if not any(q["id"] == location["questionId"] for q in questions):
-                    raise MaterialError("引用题目不存在，请重新选择。")
-            elif record["kind"] != "textbooks":
-                raise MaterialError("题目集需使用题号引用，请重新选择。")
-            elif location["pageNumber"] > record["version"]["pageCount"]:
+            if location["pageNumber"] > record["version"]["pageCount"]:
                 raise MaterialError("引用页码超出资料范围，请重新选择。")
             if reference.pageNumbers and (
                 record["kind"] != "textbooks"
@@ -470,7 +537,4 @@ class Materials:
             ) from error
 
     async def close(self):
-        tasks = list(self.tasks.values())
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await self.processing.close()

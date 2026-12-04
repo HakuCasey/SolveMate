@@ -7,6 +7,7 @@ import logging
 import os
 import posixpath
 import re
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -26,7 +27,6 @@ from .models import (
     DiscussionFile,
     LearningFile,
     PublishedCatalog,
-    QuestionFile,
     ReleaseManifest,
     SourceCatalog,
     TeachingTool,
@@ -34,6 +34,7 @@ from .models import (
     ToolCatalogEntry,
 )
 from .repository import ContentRepository, RepositoryError, json_bytes
+from .retire_questions import retained_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -70,16 +71,6 @@ def read_course(data_dir: Path, course: CourseSpec) -> dict[str, bytes]:
             raise ValueError(
                 "Textbook PDF or page index is outdated; export the textbook again."
             )
-    try:
-        questions = QuestionFile.model_validate_json(files[by_kind["questions"].path])
-    except ValidationError as error:
-        raise ValueError(f"Invalid question data for course {course.id}.") from error
-    question_ids = {item.id for item in questions.questions}
-    if questions.course != course.title or len(question_ids) != len(
-        questions.questions
-    ):
-        raise ValueError("Question course or question IDs are invalid.")
-
     for kind, model in [
         ("learning-points", LearningFile),
         ("discussion-points", DiscussionFile),
@@ -104,7 +95,6 @@ def read_course(data_dir: Path, course: CourseSpec) -> dict[str, bytes]:
                 or reference.query
                 or target != by_kind["textbook"].path
                 or reference.fragment not in anchors
-                or not set(point.source.question_ids).issubset(question_ids)
             ):
                 raise ValueError("Memory reference does not match the course content.")
     return files
@@ -190,7 +180,10 @@ def restore_publication(base_url: str, content_dir: Path) -> None:
         if error.code != 404:
             raise
         return
-    catalog = PublishedCatalog.model_validate_json(payload)
+    catalog, _ = retained_catalog(
+        payload,
+        lambda course, version: fetch(f"courses/{course}/{version}/manifest.json"),
+    )
     content_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=content_dir.parent) as temporary:
         staging = Path(temporary)
@@ -213,7 +206,7 @@ def restore_publication(base_url: str, content_dir: Path) -> None:
                 destination = staging / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(fetch(path))
-        (staging / "catalog.json").write_bytes(payload)
+        (staging / "catalog.json").write_bytes(json_bytes(catalog))
         ContentRepository(staging).validate()
         staging.rename(content_dir)
 
@@ -257,11 +250,17 @@ def publish(data_dir: Path, content_dir: Path) -> PublishedCatalog:
         ) from error
     try:
         repository = ContentRepository(content_dir)
-        previous = (
-            repository.validate()
-            if (content_dir / "catalog.json").exists()
-            else PublishedCatalog(courses=[])
-        )
+        retired = []
+        if (content_dir / "catalog.json").exists():
+            previous, retired = retained_catalog(
+                (content_dir / "catalog.json").read_bytes(),
+                lambda course, version: (
+                    content_dir / "courses" / course / version / "manifest.json"
+                ).read_bytes(),
+            )
+            repository.validate(previous)
+        else:
+            previous = PublishedCatalog(courses=[])
         entries: list[CatalogEntry] = []
         for course, (manifest, payload) in zip(
             definition.courses, releases, strict=True
@@ -351,6 +350,19 @@ def publish(data_dir: Path, content_dir: Path) -> PublishedCatalog:
         )
         # 完整包全部落盘后才提交新目录；请求始终读到完整的旧目录或新目录。
         atomic_write(content_dir / "catalog.json", json_bytes(catalog))
+        for course, version in retired:
+            shutil.rmtree(content_dir / "courses" / course / version)
+        # 下线技能的历史包也一并清理；仍在目录中的技能保留全部已发布版本。
+        published_tools = {item.id for item in tool_entries}
+        tools_directory = content_dir / "tools"
+        if tools_directory.is_dir():
+            for directory in tools_directory.iterdir():
+                if (
+                    directory.is_dir()
+                    and not directory.is_symlink()
+                    and directory.name not in published_tools
+                ):
+                    shutil.rmtree(directory)
         logger.info("Published content catalog: courses=%d", len(entries))
         return catalog
     finally:

@@ -3,10 +3,17 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useSearch, useSearchState } from "@embedpdf/react/search";
 import styles from "./MaterialReader.module.css";
 
-export function PdfFind({ onClose }: { onClose: () => void }) {
+export function PdfFind({
+  query,
+  onQuery,
+  onClose,
+}: {
+  query: string;
+  onQuery: (query: string) => void;
+  onClose: () => void;
+}) {
   const search = useSearch();
   const state = useSearchState((value) => value);
-  const [query, setQuery] = useState("");
   const [error, setError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -59,7 +66,7 @@ export function PdfFind({ onClose }: { onClose: () => void }) {
         value={query}
         onChange={(event) => {
           setError(false);
-          setQuery(event.target.value);
+          onQuery(event.target.value);
         }}
       />
       <output aria-live="polite">

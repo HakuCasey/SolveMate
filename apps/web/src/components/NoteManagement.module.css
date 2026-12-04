@@ -14,7 +14,6 @@
   gap: 9px;
   padding: 9px 12px;
   border-radius: 6px;
-  font-size: 13px;
   outline: none;
   cursor: default;
 }
@@ -75,7 +74,6 @@
   overflow-wrap: anywhere;
 }
 .dialog p {
-  font-size: 13px;
   line-height: 1.7;
   color: var(--sm-soft);
 }
@@ -84,7 +82,6 @@
   flex-direction: column;
   gap: 8px;
   margin-top: 20px;
-  font-size: 13px;
 }
 .dialog input {
   width: 100%;
@@ -94,7 +91,6 @@
   background: var(--sm-ground);
   color: var(--sm-ink);
   font: inherit;
-  font-size: 14px;
 }
 .dialog .error {
   color: var(--sm-danger);
@@ -110,7 +106,6 @@
   padding: 8px 18px;
   border: 1px solid var(--sm-line);
   border-radius: 8px;
-  font-size: 13px;
 }
 .actions .primary {
   background: var(--sm-accent);
@@ -220,4 +215,30 @@
   font-size: 13px;
   line-height: 1.8;
   overflow-wrap: anywhere;
+}
+
+.creation {
+  padding: 16px;
+}
+.creation form > .creationField,
+.creation form > .name {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.creation .creationField label {
+  margin: 0;
+}
+.creation .creationField input,
+.creation .name input {
+  padding: 6px 9px;
+}
+.creation .actions {
+  margin-top: 12px;
+  gap: 8px;
+}
+.creation .actions button {
+  padding: 6px 11px;
 }

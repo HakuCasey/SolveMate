@@ -60,7 +60,7 @@ describe("conversation and robot changes", () => {
     expect(session.selection).toBeNull();
     expect(session.robotId).toBe("calculus-teacher");
     expect(createConversation(data).selection).toBeNull();
-    expect(data.selection.itemId).toBe("M001");
+    expect(data.selection.itemId).toBe("B001");
     expect(sameContent(session.selection, data.selection)).toBe(false);
   });
 
@@ -69,8 +69,8 @@ describe("conversation and robot changes", () => {
     const session = createConversation(data, data.selection);
     expect(session.selection).toEqual(data.selection);
     expect(session.selection).not.toBe(data.selection);
-    data.selection.itemId = "M005";
-    expect(session.selection?.itemId).toBe("M001");
+    data.selection.itemId = "another-document";
+    expect(session.selection?.itemId).toBe("B001");
   });
   it("archives and labels a session without changing its identity, binding or messages", () => {
     const data = createStudyFixture();
@@ -153,20 +153,16 @@ describe("conversation and robot changes", () => {
     expect(data.robots).toHaveLength(3);
   });
 
-  it("separates textbook chapters and courses when selecting a conversation", () => {
+  it("keeps pages of the same PDF together and separates documents, versions and courses", () => {
     const selection = createStudyFixture().selection;
     expect(
-      sameContent(selection, { ...selection, courseId: "c-language" }),
-    ).toBe(false);
-    expect(
-      sameContent(
-        { ...selection, kind: "textbooks" },
-        {
-          ...selection,
-          kind: "textbooks",
-          chapterIndex: 1,
-        },
-      ),
-    ).toBe(false);
+      sameContent(selection, { ...selection, pageNumber: 2, chapterIndex: 1 }),
+    ).toBe(true);
+    for (const changed of [
+      { ...selection, courseId: "c-language" },
+      { ...selection, itemId: "another-document" },
+      { ...selection, version: "another-version" },
+    ])
+      expect(sameContent(selection, changed)).toBe(false);
   });
 });

@@ -18,7 +18,7 @@ export function StartupUpdate() {
       setError(
         failure instanceof Error
           ? failure.message
-          : "无法重新打开，请重试。原记录未修改。",
+          : "无法重新打开，请重试。原有用户数据未修改。",
       );
       setBusy(false);
     }

@@ -8,10 +8,10 @@ version = "0.1.0"
 description = "SolveMate local AI connections and Harness sessions"
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = ["fastapi>=0.162,<1", "pydantic>=2.14,<3", "uvicorn>=0.54,<1", "PyYAML>=6.0.3,<7", "jsonschema>=4.26,<5", "referencing>=0.37,<1", "pypdf>=6.21.4,<7", "websockets>=17.3,<18"]
+dependencies = ["fastapi>=0.162,<1", "pydantic>=2.14,<3", "uvicorn>=0.54,<1", "PyYAML>=6.0.3,<7", "jsonschema>=4.26,<5", "referencing>=0.37,<1", "pypdf>=6.21.4,<7", "websockets>=17.3,<18", "httpx2>=2.16,<3", "filelock>=3.29,<4", "pillow>=13,<14", "pypdfium2>=5.15,<6", "rapidocr>=3.10,<4", "onnxruntime>=1.32,<2", "reportlab>=5.1,<6"]
 
 [project.optional-dependencies]
-dev = ["httpx2>=2.16,<3", "pytest>=9,<10", "ruff>=0.17,<1"]
+dev = ["pytest>=9,<10", "ruff>=0.17,<1"]
 
 [project.scripts]
 solvemate-local-desktop = "solvemate_local.desktop:main"
@@ -28,4 +28,4 @@ addopts = "-q"
 target-version = "py312"
 
 [tool.setuptools.package-data]
-solvemate_local = ["schemas/*.json"]
+solvemate_local = ["schemas/*.json", "assets/ppt/*.pptx", "assets/notes/*.png"]

@@ -15,7 +15,11 @@ def test_snapshot_api_checksum_etag_and_republication(client, content_settings):
     response = client.get(f"/api/v1/discovery/{version}.json")
     assert response.status_code == 200
     assert hashlib.sha256(response.content).hexdigest() == version
-    assert len(response.json()["entries"]) == 20
+    assert len(response.json()["entries"]) == len(
+        json.loads((content_settings.data_dir / "discovery.json").read_bytes())[
+            "entries"
+        ]
+    )
     assert (
         client.get(
             f"/api/v1/discovery/{version}.json",

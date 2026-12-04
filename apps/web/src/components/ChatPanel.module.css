@@ -9,10 +9,12 @@
 .heading {
   composes: frame from "../components/PaneHeader.module.css";
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
+/* 所有栏共用包含滚动条余量的高度，页签溢出时不再单独撑高。 */
 .chatSettings {
+  height: calc(var(--pane-toolbar-control-height) - 1px);
   margin-left: auto;
   max-width: 40%;
   min-width: 0;
@@ -287,23 +289,54 @@
 }
 .conversationTab {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 3px;
   flex: 1;
   min-width: 0;
+  height: 100%;
 }
 .tabList {
   flex: 0 1 auto;
   min-width: 0;
+  height: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
-  scrollbar-width: none;
+  scrollbar-width: auto;
+}
+.tabList::-webkit-scrollbar {
+  height: 6px;
+}
+.tabList::-webkit-scrollbar-track {
+  background: var(--sm-ground);
+  border-radius: 6px;
+}
+.tabList::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--sm-soft) 65%, var(--sm-paper));
+  border-radius: 6px;
+}
+.tabList::-webkit-scrollbar-thumb:hover {
+  background: var(--sm-soft);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .tabList {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sm-soft) var(--sm-ground);
+  }
+}
+.tabActions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: calc(var(--pane-toolbar-control-height) - 1px);
 }
 .tabRow {
   display: flex;
   align-items: center;
   gap: 3px;
   width: max-content;
+  height: calc(var(--pane-toolbar-control-height) - 1px);
 }
 .emptyTab {
   white-space: nowrap;
@@ -399,16 +432,32 @@
   width: 16px;
   height: 16px;
 }
+.composerStack {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  margin-block-start: 2px;
+}
+.composerStack:has(> .compose:only-child) {
+  margin-block-start: 16px;
+}
+.recommendations + .composerStack:has(> .compose:only-child) {
+  margin-block-start: 0;
+}
 .compose {
   position: relative;
   flex: none;
   border: 1px solid var(--sm-line);
   border-radius: 13px;
   padding: 11px 12px 9px;
-  margin: 16px 0 0;
+  background: var(--sm-paper);
 }
-.recommendations + .compose {
-  margin-top: 0;
+.composerStack > :not(.compose) + .compose {
+  z-index: 1;
+  margin-block-start: -13px;
+}
+.recommendations + .composerStack > .compose:only-child {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
@@ -465,7 +514,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+}
+.composerModel {
+  min-inline-size: 0;
+  max-inline-size: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sm-soft);
 }
 .composeMeta {
   display: flex;
@@ -511,6 +568,33 @@
 .send:disabled {
   opacity: 0.4;
 }
+.activityControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.restoreDraft {
+  display: grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  flex: none;
+  color: var(--sm-soft);
+  border-radius: 8px;
+}
+.restoreDraft:hover {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+.restoreDraft svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.imageStatus {
+  color: var(--sm-soft);
+  font-size: 12px;
+}
 .notice {
   font-size: 11px;
   color: var(--sm-soft);
@@ -534,18 +618,17 @@
   color: var(--sm-danger);
 }
 .stopButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--sm-line);
-  border-radius: 7px;
-  font-size: 12px;
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+.stopButton:hover:not(:disabled) {
+  color: var(--sm-accent);
+  background: var(--sm-active);
 }
 .stopButton svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
 }
 @media (max-width: 800px) {
   .chat {
@@ -683,8 +766,39 @@
   gap: 3px;
   max-height: min(134px, 24vh);
   overflow: auto;
-  margin: 12px 0 5px;
+  margin-block-end: 6px;
 }
-.quoteList + .compose {
-  margin-top: 0;
+
+.skillLine {
+  display: flex;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 5px 3px 8px;
+  border-radius: 6px;
+  background: var(--sm-active);
+  color: var(--sm-accent);
+  font: var(--sm-ui-body-font);
+}
+.skillChip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skillChip svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.skillChip button {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  color: inherit;
 }

@@ -12,11 +12,7 @@
       ],
       "guidance": "区分运算时的操作数类型、赋值转换和可变参数格式匹配；整数运算丢失的小数不会在后续赋值时恢复。",
       "source": {
-        "textbook": "../textbooks/primer.md#types-and-io",
-        "question_ids": [
-          "C001",
-          "C002"
-        ]
+        "textbook": "../textbooks/primer.md#types-and-io"
       }
     },
     {
@@ -29,11 +25,7 @@
       ],
       "guidance": "用迭代表记录 i 与 sum，逐次检查边界；条件是否包含终点会影响累加结果。",
       "source": {
-        "textbook": "../textbooks/primer.md#control-flow",
-        "question_ids": [
-          "C003",
-          "C004"
-        ]
+        "textbook": "../textbooks/primer.md#control-flow"
       }
     },
     {
@@ -46,11 +38,7 @@
       ],
       "guidance": "说明按值传递、返回值、调用过程和回退过程，指出有限整数范围带来的限制。",
       "source": {
-        "textbook": "../textbooks/primer.md#functions",
-        "question_ids": [
-          "C005",
-          "C006"
-        ]
+        "textbook": "../textbooks/primer.md#functions"
       }
     },
     {
@@ -63,11 +51,7 @@
       ],
       "guidance": "结合数组的初始化规则、有效下标、空字符和 sizeof 的操作对象进行解释。",
       "source": {
-        "textbook": "../textbooks/primer.md#arrays-and-strings",
-        "question_ids": [
-          "C007",
-          "C008"
-        ]
+        "textbook": "../textbooks/primer.md#arrays-and-strings"
       }
     },
     {
@@ -80,11 +64,7 @@
       ],
       "guidance": "区分地址副本与原对象；按元素理解指针运算，并明确数组边界与解引用条件。",
       "source": {
-        "textbook": "../textbooks/primer.md#pointers",
-        "question_ids": [
-          "C009",
-          "C010"
-        ]
+        "textbook": "../textbooks/primer.md#pointers"
       }
     },
     {
@@ -97,11 +77,7 @@
       ],
       "guidance": "先解释本例的值成员复制，再讨论指针成员的共享指向；用文件位置说明写入后如何开始读取。",
       "source": {
-        "textbook": "../textbooks/primer.md#structs-and-files",
-        "question_ids": [
-          "C011",
-          "C012"
-        ]
+        "textbook": "../textbooks/primer.md#structs-and-files"
       }
     }
   ]

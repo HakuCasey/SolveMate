@@ -1,4 +1,4 @@
-import { GripVertical } from "lucide-react";
+import { Equal } from "lucide-react";
 import type { ListReorder } from "./useListReorder";
 import styles from "./ReorderGrip.module.css";
 
@@ -15,12 +15,12 @@ export function ReorderGrip({
     <button
       type="button"
       className={styles.handle}
+      data-reorder-handle
       aria-label={`调整顺序：${name}`}
-      title="拖动调整顺序，也可用方向键"
       disabled={disabled}
       {...reorder.handleProps}
     >
-      <GripVertical aria-hidden="true" />
+      <Equal aria-hidden="true" />
     </button>
   );
 }

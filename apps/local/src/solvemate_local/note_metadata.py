@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 from .metadata import MAX_NOTE_TITLE_LENGTH, validate_metadata
+from .question_retirement import question_target
 
 LEGACY_FIELDS = {"courseId", "questionId", "summary", "source", "excerpt"}
 
@@ -36,15 +37,6 @@ def reading_origins(source, excerpt=None):
             }
         ]
     version = location.get("version", "example-1")
-    if location["kind"] == "questions":
-        return [
-            {
-                "kind": "question",
-                "materialId": f"{location['courseId']}:questions",
-                "version": version,
-                "questionId": location["itemId"],
-            }
-        ]
     return [
         {
             "kind": "document",
@@ -87,6 +79,8 @@ def migrate_note_metadata(value):
         changed = True
         origins = []
         for item in note.get("origins", []):
+            if question_target(item):
+                continue
             origins.extend(
                 [
                     {
@@ -96,19 +90,16 @@ def migrate_note_metadata(value):
                     }
                 ]
                 if "kind" in item
-                else reading_origins(item.get("source"), item.get("excerpt"))
+                else reading_origins(
+                    None if question_target(item.get("source")) else item.get("source"),
+                    item.get("excerpt"),
+                )
             )
         if note.get("source") or note.get("excerpt"):
-            origins.extend(reading_origins(note.get("source"), note.get("excerpt")))
-        elif "source" not in note and note.get("courseId") and note.get("questionId"):
             origins.extend(
                 reading_origins(
-                    {
-                        "courseId": note["courseId"],
-                        "kind": "questions",
-                        "itemId": note["questionId"],
-                        "version": "example-1",
-                    }
+                    None if question_target(note.get("source")) else note.get("source"),
+                    note.get("excerpt"),
                 )
             )
         unique, seen = [], set()

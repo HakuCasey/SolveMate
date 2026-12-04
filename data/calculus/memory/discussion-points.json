@@ -12,13 +12,7 @@
       ],
       "guidance": "先区分点值与邻域行为，再检查趋近方向。M002 中 \\(\\sqrt{x^2}=|x|\\)，负无穷方向时原式趋于负无穷；M004 必须保留三阶项才能得到 -1/3。",
       "source": {
-        "textbook": "../textbooks/primer.md#limits",
-        "question_ids": [
-          "M001",
-          "M002",
-          "M003",
-          "M004"
-        ]
+        "textbook": "../textbooks/primer.md#limits"
       }
     },
     {
@@ -31,13 +25,7 @@
       ],
       "guidance": "结合变量指数、乘积和隐函数结构解释求导规则，再用导数符号、定义域以及端点比较说明最值结论。",
       "source": {
-        "textbook": "../textbooks/primer.md#derivatives",
-        "question_ids": [
-          "M005",
-          "M006",
-          "M007",
-          "M008"
-        ]
+        "textbook": "../textbooks/primer.md#derivatives"
       }
     },
     {
@@ -50,13 +38,7 @@
       ],
       "guidance": "指出 M009 的二次式恒正；定积分换元同时改变变量和取值范围；反常积分应在共同有限上限下合并计算后取极限。",
       "source": {
-        "textbook": "../textbooks/primer.md#integrals",
-        "question_ids": [
-          "M009",
-          "M010",
-          "M011",
-          "M012"
-        ]
+        "textbook": "../textbooks/primer.md#integrals"
       }
     },
     {
@@ -69,13 +51,7 @@
       ],
       "guidance": "从部分和定义入手，以调和级数为反例。说明和函数公式仅在指定收敛区间内成立；绝对收敛需要绝对值级数也收敛。",
       "source": {
-        "textbook": "../textbooks/primer.md#series",
-        "question_ids": [
-          "M013",
-          "M014",
-          "M015",
-          "M016"
-        ]
+        "textbook": "../textbooks/primer.md#series"
       }
     },
     {
@@ -88,13 +64,7 @@
       ],
       "guidance": "用相同单位方向解释方向导数，用配方证明约束下的全局下界；极坐标小扇形的边长近似为 dr 和 r·dθ，因此面积元含 r。",
       "source": {
-        "textbook": "../textbooks/primer.md#multivariable",
-        "question_ids": [
-          "M017",
-          "M018",
-          "M019",
-          "M020"
-        ]
+        "textbook": "../textbooks/primer.md#multivariable"
       }
     },
     {
@@ -107,13 +77,7 @@
       ],
       "guidance": "先通过初值解出常数，并将结果代回检验。除法排除了平衡分支；稳定性考察的是附近初值对应的解如何随时间变化。",
       "source": {
-        "textbook": "../textbooks/primer.md#odes",
-        "question_ids": [
-          "M021",
-          "M022",
-          "M023",
-          "M024"
-        ]
+        "textbook": "../textbooks/primer.md#odes"
       }
     }
   ]

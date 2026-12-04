@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppUpdateController, type UpdateState } from "./update-controller";
 import { clearReloadCheckpoint } from "./reload-checkpoint";
 import { logError } from "../logger";
@@ -26,14 +26,16 @@ declare global {
 }
 
 /** 原生更新事件集中在此处理；只有用户确认的当前窗口能够重载。 */
-export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
+export function useAppUpdate(
+  prepareReload: () => boolean,
+  onReady: () => void,
+) {
   const callbacks = useRef({ prepareReload, onReady });
-  useEffect(() => {
+  useLayoutEffect(() => {
     callbacks.current = { prepareReload, onReady };
   }, [prepareReload, onReady]);
   const [state, setState] = useState<DesktopUpdateState>(initial);
   const [offlineReady, setOfflineReady] = useState(false);
-  const controller = useRef<AppUpdateController | null>(null);
   const reloadAction = useRef<() => void>(() => undefined);
   const checkAction = useRef<() => void>(() => undefined);
   const desktop = import.meta.env.VITE_DESKTOP === "1";
@@ -98,7 +100,6 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
         fetch(script, { cache: "no-store", signal }),
       online: () => navigator.onLine,
     });
-    controller.current = updates;
     const unsubscribe = updates.subscribe(() => {
       const next = updates.snapshot();
       setState(next);
@@ -114,6 +115,24 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
         callbacks.current.onReady();
       }
     });
+    function clearWaiting() {
+      stopWaiting?.();
+      stopWaiting = undefined;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = undefined;
+    }
+    function cancelReload(error = "") {
+      clearWaiting();
+      clearReloadCheckpoint();
+      committingReload = false;
+      updates.reloadFailed(error);
+    }
+    function prepare() {
+      if (callbacks.current.prepareReload()) return true;
+      // 保存状态会变化，提示由当前表单和保存状态决定。
+      cancelReload();
+      return false;
+    }
     const finishReload = () => {
       if (
         !active ||
@@ -124,16 +143,15 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
       committingReload = true;
       try {
         // 等待版本启用期间，保存状态和用户输入仍可能变化，因此重载前再次核对。
-        callbacks.current.prepareReload();
+        if (!prepare()) return;
+        clearWaiting();
         window.location.reload();
       } catch (failure) {
-        clearReloadCheckpoint();
-        updates.reloadFailed(
+        cancelReload(
           failure instanceof Error
             ? failure.message
             : "无法保存当前内容，请重试。",
         );
-        committingReload = false;
       }
     };
     const check = () => {
@@ -159,7 +177,7 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
     reloadAction.current = () => {
       if (updates.snapshot().status !== "ready") return;
       try {
-        callbacks.current.prepareReload();
+        if (!prepare()) return;
         updates.beginReload();
         const waiting = updates.waitingWorker();
         if (!waiting) {
@@ -174,24 +192,20 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
           )
             finishReload();
           else if (waiting.state === "redundant") {
-            clearReloadCheckpoint();
-            updates.reloadFailed("新版启用失败，请再次点击“更新应用”。");
+            cancelReload("新版启用失败，请再次点击“更新应用”。");
           }
         };
-        stopWaiting?.();
-        if (reloadTimer) clearTimeout(reloadTimer);
+        clearWaiting();
         waiting.addEventListener("statechange", changed);
         stopWaiting = () => waiting.removeEventListener("statechange", changed);
-        waiting.postMessage({ type: "SKIP_WAITING" });
         reloadTimer = setTimeout(() => {
           if (updates.snapshot().status === "reloading") {
-            clearReloadCheckpoint();
-            updates.reloadFailed("新版启用超时，请再次点击“更新应用”。");
+            cancelReload("新版启用超时，请再次点击“更新应用”。");
           }
         }, 15000);
+        waiting.postMessage({ type: "SKIP_WAITING" });
       } catch (failure) {
-        clearReloadCheckpoint();
-        updates.reloadFailed(
+        cancelReload(
           failure instanceof Error ? failure.message : "应用更新失败，请重试。",
         );
       }
@@ -208,8 +222,7 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
       active = false;
       unsubscribe();
       updates.dispose();
-      stopWaiting?.();
-      if (reloadTimer) clearTimeout(reloadTimer);
+      clearWaiting();
       if (retryTimer) clearTimeout(retryTimer);
       clearInterval(interval);
       navigator.serviceWorker.removeEventListener(
@@ -218,7 +231,6 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
       );
       window.removeEventListener("focus", focused);
       window.removeEventListener("online", check);
-      if (controller.current === updates) controller.current = null;
     };
   }, [webSupported]);
   function desktopAction(
@@ -255,9 +267,5 @@ export function useAppUpdate(prepareReload: () => void, onReady: () => void) {
       desktopAction(action, "无法打开安装包或其所在的文件夹。");
     },
     reload: () => reloadAction.current(),
-    clearReloadError: () => {
-      if (controller.current?.snapshot().status === "ready")
-        controller.current.markReady();
-    },
   };
 }

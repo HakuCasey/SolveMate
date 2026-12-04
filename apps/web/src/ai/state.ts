@@ -67,7 +67,10 @@ export function liveTurnFor(
 }
 
 /** 本机结果只更新执行和已确认绑定，不改写当前模型选择或复活已删除对话。 */
-export function mergeAiTurn(data: AppData, turn: AiTurn): AppData {
+export function mergeAiTurn<T extends Pick<AppData, "conversations">>(
+  data: T,
+  turn: AiTurn,
+): T {
   const conversations = data.conversations.map((conversation) => {
     if (
       conversation.id !== turn.conversationId ||
@@ -103,6 +106,8 @@ export function mergeAiTurn(data: AppData, turn: AiTurn): AppData {
         id: turn.userMessageId,
         role: "user",
         content: turn.text,
+        ...(turn.files?.length ? { files: structuredClone(turn.files) } : {}),
+        ...(turn.imageIds?.length ? { imageIds: [...turn.imageIds] } : {}),
         ...(turn.research ? { research: structuredClone(turn.research) } : {}),
         createdAt: turn.startedAt,
         turnId: turn.id,
@@ -161,35 +166,6 @@ export function mergeAiTurn(data: AppData, turn: AiTurn): AppData {
       result,
     ].toSorted((a, b) => a.startedAt - b.startedAt);
     messages.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-    // 重试较早的问题时，回复仍紧随原问题；执行时间不能改变问题与回复的对应关系。
-    const questionIds = new Set(
-      messages.filter((item) => item.role === "user").map((item) => item.id),
-    );
-    const questionByTurn = new Map(
-      turns.map((item) => [item.id, item.userMessageId]),
-    );
-    const replies = new Map<string, Message[]>();
-    const linkedReplies = new Set<string>();
-    for (const message of messages) {
-      const questionId = message.turnId
-        ? questionByTurn.get(message.turnId)
-        : undefined;
-      if (
-        message.role === "assistant" &&
-        questionId &&
-        questionIds.has(questionId)
-      ) {
-        const group = replies.get(questionId) ?? [];
-        group.push(message);
-        replies.set(questionId, group);
-        linkedReplies.add(message.id);
-      }
-    }
-    const orderedMessages = messages.flatMap((message) =>
-      linkedReplies.has(message.id)
-        ? []
-        : [message, ...(replies.get(message.id) ?? [])],
-    );
     return {
       ...bound,
       revision: conversation.revision + 1,
@@ -201,7 +177,7 @@ export function mergeAiTurn(data: AppData, turn: AiTurn): AppData {
             modelId: turn.snapshot.requestedModelId,
             reasoningEffort: turn.snapshot.reasoningEffort,
           },
-      messages: orderedMessages,
+      messages: orderConversationMessages(messages, turns),
       turns,
       updatedAt: Math.max(
         conversation.updatedAt,
@@ -219,4 +195,46 @@ export function mergeAiTurn(data: AppData, turn: AiTurn): AppData {
   )
     ? data
     : { ...data, conversations };
+}
+
+/** 显示时把重试所得回复放到原问题下方，存储顺序继续对应实际收发顺序。 */
+export function orderConversationMessages(
+  messages: Message[],
+  turns: SessionTurn[],
+) {
+  const questionIds = new Set(
+    messages.filter((item) => item.role === "user").map((item) => item.id),
+  );
+  const questionByTurn = new Map(
+    turns.map((item) => [item.id, item.userMessageId]),
+  );
+  for (const message of messages)
+    if (
+      message.role === "user" &&
+      message.turnId &&
+      questionByTurn.has(message.turnId)
+    )
+      questionByTurn.set(message.turnId, message.id);
+  const replies = new Map<string, Message[]>();
+  const linkedReplies = new Set<string>();
+  for (const message of messages) {
+    const questionId = message.turnId
+      ? questionByTurn.get(message.turnId)
+      : undefined;
+    if (
+      message.role !== "assistant" ||
+      !questionId ||
+      !questionIds.has(questionId)
+    )
+      continue;
+    const group = replies.get(questionId) ?? [];
+    group.push(message);
+    replies.set(questionId, group);
+    linkedReplies.add(message.id);
+  }
+  return messages.flatMap((message) =>
+    linkedReplies.has(message.id)
+      ? []
+      : [message, ...(replies.get(message.id) ?? [])],
+  );
 }

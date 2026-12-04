@@ -11,6 +11,7 @@ export type NoteFormat =
   | "bullet"
   | "ordered"
   | "table"
+  | "inline-formula"
   | "formula";
 
 export function formatNoteSource(
@@ -20,6 +21,17 @@ export function formatNoteSource(
   format: NoteFormat,
 ) {
   const selected = value.slice(from, to);
+  if (format === "inline-formula") {
+    const formula = selected.includes("\n") ? "x" : selected || "x";
+    const end = selected.includes("\n") ? from : to;
+    return {
+      from,
+      to: end,
+      insert: `$${formula}$`,
+      anchor: from + 1,
+      head: from + formula.length + 1,
+    };
+  }
   const delimiter =
     format === "bold"
       ? "**"

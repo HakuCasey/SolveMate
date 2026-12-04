@@ -1,0 +1,51 @@
+.menu {
+  z-index: 100;
+  width: 228px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid var(--sm-line);
+  border-radius: 10px;
+  background: var(--sm-paper);
+  color: var(--sm-ink);
+  box-shadow: var(--sm-shadow-menu);
+  font-size: 13px;
+  font-weight: 400;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  line-height: 20px;
+  outline: none;
+  cursor: default;
+}
+.item svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--sm-soft);
+}
+.item[data-highlighted] {
+  background: var(--sm-active);
+  color: var(--sm-accent);
+}
+.item[data-disabled] {
+  opacity: 0.45;
+}
+.defaultAction {
+  margin-left: auto;
+  color: var(--sm-soft);
+}
+.separator {
+  height: 1px;
+  margin: 4px 7px;
+  background: var(--sm-line);
+}
+.copyFeedback {
+  margin-left: 8px;
+  color: var(--sm-soft);
+  font-size: 13px;
+}

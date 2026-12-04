@@ -31,10 +31,14 @@ class Generation:
                 asyncio.get_running_loop().time() + GENERATION_IDLE_TIMEOUT
             )
 
-    async def run(self, text, request_id):
+    async def run(self, text, request_id, images=()):
         task = asyncio.create_task(
             self.adapter.prompt(
-                self.process, self.session_id, text, request_id=request_id
+                self.process,
+                self.session_id,
+                text,
+                request_id=request_id,
+                **({"images": images} if images else {}),
             )
         )
         try:

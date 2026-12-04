@@ -56,3 +56,24 @@ def downloads_directory():
                     if value.is_absolute():
                         return value
     return Path.home() / "Downloads"
+
+
+def documents_directory():
+    """读取系统文稿目录；Windows 尊重重定向，macOS 由系统服务返回。"""
+    if sys.platform == "win32":
+        value = windows_known_folder("FDD39AD0-238F-46AF-ADB4-6C85480369C7")
+        if not value:
+            raise OSError("Windows Documents folder is unavailable.")
+        return Path(value)
+    if sys.platform == "darwin":
+        import subprocess
+
+        result = subprocess.run(
+            ["osascript", "-e", "POSIX path of (path to documents folder)"],
+            capture_output=True,
+            check=True,
+            timeout=8,
+            encoding="utf-8",
+        )
+        return Path(result.stdout.strip())
+    return Path.home() / "Documents"

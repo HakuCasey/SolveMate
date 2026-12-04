@@ -1,7 +1,6 @@
 import { unzipSync } from "fflate";
 import type {
   Course,
-  Question,
   LearningPoint,
   DiscussionPoint,
   MemorySource,
@@ -33,10 +32,7 @@ function json(bytes: Uint8Array): unknown {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 function source(value: unknown): MemorySource {
-  const data = record(value),
-    ids = items(data.question_ids).map(text);
-  if (!ids.length) throw new ContentError("课程记忆缺少来源题目。");
-  return { textbook: text(data.textbook), question_ids: ids };
+  return { textbook: text(record(value).textbook) };
 }
 function normalizeReference(
   memoryPath: string,
@@ -155,23 +151,6 @@ export async function readPackage(
     book.pdf = bundledTextbookPdf(book.id, textbookFile.sha256)?.metadata;
   }
 
-  const questionsFile = record(json(files[byKind("questions").path]));
-  if (questionsFile.course !== manifest.course.title)
-    throw new ContentError("题库不属于当前课程。");
-  const questions: Question[] = items(questionsFile.questions).map((value) => {
-    const row = record(value);
-    return {
-      id: text(row.id),
-      title: text(row.title),
-      topic: text(row.topic),
-      difficulty: text(row.difficulty),
-      question: text(row.question),
-      answer: text(row.answer),
-      explanation: text(row.explanation),
-    };
-  });
-  if (!questions.length) throw new ContentError("题库不能为空。");
-  unique(questions.map((question) => question.id));
   const memory = (kind: "learning-points" | "discussion-points") => {
     const file = byKind(kind),
       data = record(json(files[file.path]));
@@ -184,12 +163,9 @@ export async function readPackage(
       const [path, anchor] = normalizeReference(file.path, origin.textbook);
       if (
         path !== textbookFile.path ||
-        !book.chapters.some((chapter) => chapter.id === anchor) ||
-        !origin.question_ids.every((id) =>
-          questions.some((question) => question.id === id),
-        )
+        !book.chapters.some((chapter) => chapter.id === anchor)
       )
-        throw new ContentError("课程记忆引用了不存在的题目或教材章节。");
+        throw new ContentError("课程记忆引用了不存在的教材章节。");
       return { row, origin, id: text(row.id), title: text(row.title) };
     });
     if (!rows.length) throw new ContentError("课程记忆不能为空。");
@@ -223,7 +199,6 @@ export async function readPackage(
     id: manifest.course.id,
     title: manifest.course.title,
     version: manifest.version,
-    questions,
     textbooks: [book],
     memory: { learningPoints, discussionPoints },
   };

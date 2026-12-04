@@ -1,7 +1,6 @@
 """桌面安装版的本机服务入口。"""
 
 import argparse
-import ctypes
 import logging
 import os
 import sys
@@ -11,40 +10,22 @@ import time
 import uvicorn
 
 from .main import create_app
+from .processes import parent_is_running
 
 
 def arguments():
     parser = argparse.ArgumentParser(description="Run the SolveMate desktop service.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--port", type=int)
     parser.add_argument("--parent-pid", type=int)
-    return parser.parse_args()
-
-
-def parent_is_running(parent_pid: int) -> bool:
-    """检查桌面主进程是否仍然存在，避免异常退出后留下本机服务。"""
-    if sys.platform == "win32":
-        synchronize = 0x00100000
-        wait_timeout = 0x00000102
-        kernel32 = ctypes.windll.kernel32
-        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-        kernel32.OpenProcess.restype = ctypes.c_void_p
-        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
-        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-        kernel32.CloseHandle.restype = ctypes.c_int
-        handle = kernel32.OpenProcess(synchronize, False, parent_pid)
-        if not handle:
-            return False
-        try:
-            return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(parent_pid, 0)
-    except (OSError, ProcessLookupError):
-        return False
-    return True
+    parser.add_argument("--data-directory")
+    parser.add_argument("--location-output")
+    parser.add_argument("--delete-data")
+    parser.add_argument("--store-id")
+    values = parser.parse_args()
+    if not (values.port or values.data_directory):
+        parser.error("--port or --data-directory is required")
+    return values
 
 
 def stop_after_parent_exit(server: uvicorn.Server, parent_pid: int):
@@ -59,6 +40,12 @@ def stop_after_parent_exit(server: uvicorn.Server, parent_pid: int):
 
 def main():
     values = arguments()
+    if values.data_directory:
+        from .data_cleanup import run_cleanup_command
+
+        if sys.stdout is not None:
+            sys.stdout.reconfigure(encoding="utf-8")
+        sys.exit(run_cleanup_command(values))
     logging.basicConfig(
         level=os.environ.get("SOLVEMATE_LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -66,7 +53,7 @@ def main():
     server = uvicorn.Server(
         uvicorn.Config(
             create_app(
-                startup_progress=lambda: print("data-copy-progress", flush=True)
+                startup_progress=lambda: print("data-copy-progress", flush=True),
             ),
             host=values.host,
             port=values.port,

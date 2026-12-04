@@ -18,16 +18,9 @@
   flex: 0 0 auto;
   min-height: 0;
 }
-.activeGroup {
-  flex: 0 1 auto;
-  /* 条目少或收起时保留半栏；条目增多后才把归档标题向下推。 */
-  min-height: calc((100% - 8px) / 2);
-}
-.activeGroup .list {
-  flex: 0 1 auto;
-}
-.archivedGroup {
-  flex: 1 1 auto;
+/* 展开的分组平分可用高度，条目数量不参与高度分配。 */
+.group[data-open="true"] {
+  flex: 1 1 0;
   min-height: 42px;
 }
 .groupHeading {
@@ -63,31 +56,6 @@
   padding: 10px 12px;
   font-size: 12px;
 }
-.item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border-radius: 10px;
-  padding: 10px;
-  margin: 2px 0;
-  text-align: left;
-}
-.item:hover {
-  background: var(--sm-ground);
-}
-.item[data-active="true"] {
-  background: var(--sm-active);
-}
-.openItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  text-align: left;
-}
 .returnButton {
   display: inline-flex;
   align-items: center;
@@ -108,36 +76,15 @@
   width: 12px;
   height: 12px;
 }
-.icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--sm-line);
-  border-radius: 9px;
-  color: var(--sm-soft);
-}
-.copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
 .titleRow {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.titleRow strong {
+.title {
+  composes: title from "./ListRow.module.css";
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--sm-ui-body-font);
 }
 .label {
   max-width: 40%;
@@ -148,7 +95,7 @@
   font-size: 11px;
   color: var(--sm-soft);
   background: var(--sm-ground);
-  padding: 1px 6px;
+  padding: 0 6px;
   border-radius: 4px;
 }
 .label[data-important="true"] {
@@ -156,12 +103,10 @@
   background: var(--sm-active);
 }
 .details {
+  composes: meta from "./ListRow.module.css";
   display: flex;
   align-items: baseline;
   gap: 5px;
-  min-width: 0;
-  color: var(--sm-soft);
-  font-size: 11px;
 }
 .context {
   flex: 0 1 auto;
@@ -187,13 +132,6 @@
 @media (max-width: 480px) {
   .groups {
     padding-inline: 6px;
-  }
-  .item {
-    gap: 6px;
-    padding: 10px 5px;
-  }
-  .icon {
-    display: none;
   }
   .label {
     max-width: 45%;

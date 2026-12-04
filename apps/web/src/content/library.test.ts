@@ -23,7 +23,7 @@ describe("community catalog uses the shared material metadata", () => {
     expect(library.get(id).listed).toBe(false);
     expect(library.get(id).downloaded).toBe(false);
     expect(library.get(id).canAcquire).toBe(true);
-    expect(library.get("calculus:questions").listed).toBe(true);
+    expect(library.get("c-language:textbooks:CB001").listed).toBe(true);
     expect(() => library.get(id).selection()).toThrow("已从资料库删除");
     expect(snapshot.installed).toHaveLength(1);
   });

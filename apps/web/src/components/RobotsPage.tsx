@@ -1,6 +1,6 @@
+import type { ReactNode } from "react";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
-import { SidebarToggle } from "./SidebarLayout";
-import { useEditRevision } from "../refresh/useEditRevision";
+import { useEditValue } from "../refresh/useEditRevision";
 import {
   useId,
   useRef,
@@ -14,7 +14,9 @@ import {
   FileDown,
   FileUp,
   GraduationCap,
+  MessageSquarePlus,
   Plus,
+  RotateCcw,
   Sparkles,
   Star,
   Trash2,
@@ -22,6 +24,7 @@ import {
 import { ContextMenu, Tabs } from "radix-ui";
 import { AiSelectionFields } from "./AiSelectionFields";
 import { useSaveFeedback } from "./SaveFeedback";
+import { EditorSaveBar } from "./EditorSaveBar";
 import type { AiSettings } from "../ai/local-api";
 import {
   isRobotAiModified,
@@ -46,15 +49,27 @@ import {
   robotConfigurationBlob,
 } from "../state/robot-transfer";
 import paneHeader from "../components/PaneHeader.module.css";
+import listRow from "./ListRow.module.css";
+import {
+  ResizableTextFields,
+  ResetTextFieldHeights,
+} from "./ResizableTextFields";
+import { useTextFieldSizes } from "./useTextFieldSizes";
 import styles from "./RobotsPage.module.css";
 import { useListReorder } from "./useListReorder";
 import { ReorderError, ReorderGrip } from "./ReorderGrip";
 import type { EntryMove } from "../state/entry-order";
 
 interface RobotsPageProps {
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  workspaceSwitch: ReactNode;
   robots: Robot[];
   defaultRobotId: string | null;
-  onChange: (robots: Robot[], defaultRobotId: string | null) => Promise<void>;
+  onChange: (
+    robots: Robot[],
+    defaultRobotId: string | null,
+  ) => Promise<Robot[]>;
   onReorder: (move: EntryMove) => Promise<void>;
   onUse: (robot: Robot) => Promise<void>;
   onImport: (robot: Robot) => Promise<Robot>;
@@ -65,7 +80,6 @@ interface RobotsPageProps {
 }
 
 const skills: { value: Robot["skills"][number]; label: string }[] = [
-  { value: "questions", label: "题目讲解" },
   { value: "textbooks", label: "教材阅读" },
   { value: "notes", label: "笔记讨论" },
 ];
@@ -87,6 +101,9 @@ function RobotAvatar({
 }
 
 export function RobotsPage({
+  selectedId,
+  onSelect: setSelectedId,
+  workspaceSwitch,
   robots,
   defaultRobotId,
   onChange,
@@ -100,9 +117,6 @@ export function RobotsPage({
 }: RobotsPageProps) {
   const showSaved = useSaveFeedback();
   const atRobotLimit = robots.length >= maxRobots;
-  const [selectedId, setSelectedId] = useState<string | null>(
-    robots[0]?.id ?? null,
-  );
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -122,6 +136,8 @@ export function RobotsPage({
   const nameInput = useRef<HTMLInputElement>(null);
   const nameErrorId = useId();
   const promptInput = useRef<HTMLTextAreaElement>(null);
+  const promptId = useId();
+  const textFieldLayout = useTextFieldSizes();
 
   const selected =
     robots.find((robot) => robot.id === selectedId) ??
@@ -134,22 +150,22 @@ export function RobotsPage({
     if (selected && selectedId !== selected.id) setSelectedId(selected.id);
     return onReorder(move);
   });
-  const getRevision = useEditRevision(
-    draft ?? { revision: 0 },
-    removed ? undefined : selected,
+  const checkRevision = useEditValue(
+    draft?.revision,
+    removed ? undefined : selected?.revision,
     selected?.id,
   );
 
   const hasChanges =
     removed || (!!selected && isRobotModified(selected, draft));
 
-  function setDraft(next: Robot) {
-    if (!selected) return;
+  function setDraft(next: Robot, original = selected) {
+    if (!original) return;
     setDrafts((previous) => {
       const remaining = { ...previous };
       // 输入改回原值时也移除草稿，避免列表留下错误的未保存提示。
-      if (isRobotModified(selected, next)) remaining[selected.id] = next;
-      else delete remaining[selected.id];
+      if (isRobotModified(original, next)) remaining[original.id] = next;
+      else delete remaining[original.id];
       return remaining;
     });
     setInvalidField(null);
@@ -158,6 +174,7 @@ export function RobotsPage({
 
   function cancelChanges() {
     if (!selected) return;
+    checkRevision.accept(selected.revision);
     setDrafts((previous) => {
       const remaining = { ...previous };
       delete remaining[selected.id];
@@ -167,13 +184,15 @@ export function RobotsPage({
     setStatus("已取消修改。");
   }
 
-  function restoreDefaults() {
-    if (!selected) return;
-    const defaults = restoreRobotDefaults(selected);
-    setDraft(defaults);
+  function restoreDefaults(robot: Robot) {
+    const defaults = restoreRobotDefaults(robot);
+    if (selected?.id === robot.id) checkRevision.accept(robot.revision);
+    setDraft(defaults, robot);
+    setSelectedId(robot.id);
+    setTab("persona");
     setStatus(
-      isRobotModified(selected, defaults)
-        ? "已恢复默认配置，点击“保存配置”后生效。"
+      isRobotModified(robot, defaults)
+        ? "已载入默认配置，保存后生效。"
         : "当前已是默认配置。",
     );
   }
@@ -211,26 +230,36 @@ export function RobotsPage({
     }
   }
 
+  async function createAndSelectRobot(robot: Robot, message: string) {
+    // 创建提交与表单归属切换是同一操作，完成前不允许编辑旧对象。
+    setSaving(true);
+    setStatus("正在保存机器人…");
+    try {
+      await onChange([...robots, robot], defaultRobotId ?? robot.id);
+      setSelectedId(robot.id);
+      setTab("persona");
+      setInvalidField(null);
+      setStatus(message);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "保存失败，请重试。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function addRobot() {
     if (atRobotLimit) {
       setImportError(robotLimitMessage);
       return;
     }
-    const robot = { ...createRobot(), name: newRobotName(robots) };
-    try {
-      await onChange([...robots, robot], defaultRobotId ?? robot.id);
-    } catch (error) {
-      setStatus(String(error));
-      return;
-    }
-    setSelectedId(robot.id);
-    setTab("persona");
-    setInvalidField(null);
-    setStatus("已新建，可以编辑配置。");
+    await createAndSelectRobot(
+      { ...createRobot(), name: newRobotName(robots) },
+      "已新建，可以编辑配置。",
+    );
   }
 
   async function saveRobot(): Promise<Robot | null> {
-    if (!draft || removed) return null;
+    if (!draft || !selected || removed) return null;
     const next = {
       ...draft,
       name: draft.name.trim(),
@@ -265,12 +294,18 @@ export function RobotsPage({
       return null;
     }
     setSaving(true);
+    let saved: Robot;
     try {
-      next.revision = getRevision();
-      await onChange(
+      checkRevision();
+      next.revision = selected.revision;
+      const savedRobots = await onChange(
         robots.map((robot) => (robot.id === next.id ? next : robot)),
         defaultRobotId,
       );
+      const applied = savedRobots.find((robot) => robot.id === next.id);
+      if (!applied) throw new Error("保存后找不到该机器人。");
+      saved = applied;
+      checkRevision.accept(saved.revision);
     } catch (error) {
       if (
         error instanceof DataRequestError &&
@@ -296,7 +331,7 @@ export function RobotsPage({
     setInvalidField(null);
     setStatus("配置已更新。");
     showSaved();
-    return next;
+    return saved;
   }
 
   async function copyRobot(robot: Robot) {
@@ -316,15 +351,7 @@ export function RobotsPage({
       name,
       skills: [...robot.skills],
     };
-    try {
-      await onChange([...robots, copy], defaultRobotId);
-    } catch (error) {
-      setStatus(String(error));
-      return;
-    }
-    setSelectedId(copy.id);
-    setInvalidField(null);
-    setStatus(`已复制“${robot.name}”的已保存配置。`);
+    await createAndSelectRobot(copy, `已复制“${robot.name}”的已保存配置。`);
   }
 
   async function deleteRobot(robot: Robot) {
@@ -372,14 +399,7 @@ export function RobotsPage({
       )}
       <aside className={styles.roster}>
         <header className={styles.listHeading}>
-          <div className={styles.listTitle}>
-            <SidebarToggle />
-            <Bot className={paneHeader.titleIcon} aria-hidden="true" />
-            <h2>机器人</h2>
-            <span>
-              {robots.length}/{maxRobots}
-            </span>
-          </div>
+          <div className={styles.listTitle}>{workspaceSwitch}</div>
           <div className={styles.listActions}>
             <input
               ref={importInput}
@@ -430,110 +450,126 @@ export function RobotsPage({
           data-reorder-scroll
         >
           <ReorderError reorder={reorder} />
-          {robots.map((robot) => (
-            <ContextMenu.Root key={robot.id}>
-              <div
-                className={styles.robotRow}
-                data-active={robot.id === selected?.id}
-                {...reorder.rowProps(robot.id)}
-              >
-                <ContextMenu.Trigger asChild disabled={disabled}>
-                  <button
-                    type="button"
-                    className={styles.robotCard}
-                    aria-label={robot.name}
-                    aria-pressed={robot.id === selected?.id}
-                    disabled={disabled}
-                    onClick={() => {
-                      // 草稿按机器人分别保留，切换条目或配置页签不会丢失未保存的输入。
-                      setSelectedId(robot.id);
-                      setInvalidField(null);
-                      setStatus("");
-                    }}
-                  >
-                    <span className={styles.avatar}>
-                      <RobotAvatar icon={robot.icon} />
-                    </span>
-                    <span className={styles.cardCopy}>
-                      <span className={styles.cardName}>
-                        <span>{robot.name}</span>
-                        {robot.id === defaultRobotId && (
-                          <span className={styles.defaultBadge}>默认</span>
-                        )}
-                      </span>
-                      <span className={styles.cardDescription}>
-                        {aiSettings?.enabled
-                          ? resolveRobotAi(robot, aiSettings).label
-                          : "AI 未配置"}
-                      </span>
-                      {isRobotModified(robot, drafts[robot.id]) && (
-                        <span className={styles.draftHint}>有未保存的修改</span>
-                      )}
-                    </span>
-                  </button>
-                </ContextMenu.Trigger>
-                {robots.length > 1 && (
-                  <ReorderGrip
-                    name={robot.name}
-                    reorder={reorder}
-                    disabled={disabled}
-                  />
-                )}
-              </div>
-              <ContextMenu.Portal container={portalContainer}>
-                <ContextMenu.Content
-                  className={styles.contextMenu}
-                  collisionPadding={12}
-                  aria-label={`${robot.name}的操作`}
+          {robots.map((robot) => {
+            const modelLabel = aiSettings?.enabled
+              ? resolveRobotAi(robot, aiSettings).label
+              : "AI 未配置";
+            return (
+              <ContextMenu.Root key={robot.id}>
+                <div
+                  className={listRow.row}
+                  data-active={robot.id === selected?.id}
+                  {...reorder.rowProps(robot.id)}
                 >
-                  <ContextMenu.Item
-                    className={styles.menuItem}
-                    disabled={disabled || robot.id === defaultRobotId}
-                    onSelect={async () => {
-                      try {
-                        await onChange(robots, robot.id);
-                      } catch (error) {
-                        setStatus(String(error));
-                        return;
-                      }
-                      setStatus(
-                        `已将“${robot.name}”设为默认，新对话将使用它。`,
-                      );
-                    }}
+                  {robots.length > 1 && (
+                    <ReorderGrip
+                      name={robot.name}
+                      reorder={reorder}
+                      disabled={disabled}
+                    />
+                  )}
+                  <ContextMenu.Trigger asChild disabled={disabled}>
+                    <button
+                      type="button"
+                      className={styles.robotCard}
+                      aria-label={robot.name}
+                      aria-pressed={robot.id === selected?.id}
+                      disabled={disabled}
+                      onClick={() => {
+                        // 草稿按机器人分别保留，切换条目或配置页签不会丢失未保存的输入。
+                        setSelectedId(robot.id);
+                        setInvalidField(null);
+                        setStatus("");
+                      }}
+                    >
+                      <RobotAvatar icon={robot.icon} />
+                      <span className={listRow.copy}>
+                        <span className={styles.cardName}>
+                          <span className={listRow.title} title={robot.name}>
+                            {robot.name}
+                          </span>
+                          {robot.id === defaultRobotId && (
+                            <span className={styles.defaultBadge}>默认</span>
+                          )}
+                          {isRobotModified(robot, drafts[robot.id]) && (
+                            <span
+                              className={styles.draftHint}
+                              role="img"
+                              aria-label="有未保存的修改"
+                              title="有未保存的修改"
+                            />
+                          )}
+                        </span>
+                        <span className={listRow.meta} title={modelLabel}>
+                          {modelLabel}
+                        </span>
+                      </span>
+                    </button>
+                  </ContextMenu.Trigger>
+                </div>
+                <ContextMenu.Portal container={portalContainer}>
+                  <ContextMenu.Content
+                    className={styles.contextMenu}
+                    collisionPadding={12}
+                    aria-label={`${robot.name}的操作`}
                   >
-                    <Star aria-hidden="true" />
-                    设为默认
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    className={styles.menuItem}
-                    disabled={disabled || atRobotLimit}
-                    title={atRobotLimit ? robotLimitMessage : undefined}
-                    onSelect={() => copyRobot(robot)}
-                  >
-                    <Copy aria-hidden="true" />
-                    复制
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    className={styles.menuItem}
-                    disabled={disabled}
-                    onSelect={() => setExportedRobot(structuredClone(robot))}
-                  >
-                    <FileDown aria-hidden="true" />
-                    导出配置
-                  </ContextMenu.Item>
-                  <ContextMenu.Separator className={styles.menuSeparator} />
-                  <ContextMenu.Item
-                    className={`${styles.menuItem} ${styles.deleteItem}`}
-                    disabled={disabled}
-                    onSelect={() => setDeletingRobot(robot)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    删除
-                  </ContextMenu.Item>
-                </ContextMenu.Content>
-              </ContextMenu.Portal>
-            </ContextMenu.Root>
-          ))}
+                    <ContextMenu.Item
+                      className={styles.menuItem}
+                      disabled={disabled || robot.id === defaultRobotId}
+                      onSelect={async () => {
+                        try {
+                          await onChange(robots, robot.id);
+                        } catch (error) {
+                          setStatus(String(error));
+                          return;
+                        }
+                        setStatus(
+                          `已将“${robot.name}”设为默认，新对话将使用它。`,
+                        );
+                      }}
+                    >
+                      <Star aria-hidden="true" />
+                      设为默认
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={styles.menuItem}
+                      disabled={disabled || atRobotLimit}
+                      title={atRobotLimit ? robotLimitMessage : undefined}
+                      onSelect={() => copyRobot(robot)}
+                    >
+                      <Copy aria-hidden="true" />
+                      复制
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={styles.menuItem}
+                      disabled={disabled}
+                      onSelect={() => setExportedRobot(structuredClone(robot))}
+                    >
+                      <FileDown aria-hidden="true" />
+                      导出配置
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={styles.menuItem}
+                      disabled={disabled}
+                      onSelect={() => restoreDefaults(robot)}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      恢复默认配置
+                    </ContextMenu.Item>
+                    <ContextMenu.Separator className={styles.menuSeparator} />
+                    <ContextMenu.Item
+                      className={`${styles.menuItem} ${styles.deleteItem}`}
+                      disabled={disabled}
+                      onSelect={() => setDeletingRobot(robot)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      删除
+                    </ContextMenu.Item>
+                  </ContextMenu.Content>
+                </ContextMenu.Portal>
+              </ContextMenu.Root>
+            );
+          })}
         </div>
       </aside>
 
@@ -546,9 +582,12 @@ export function RobotsPage({
                 {draft.name || "未命名机器人"}
               </h1>
             </div>
+            {tab === "persona" && (
+              <ResetTextFieldHeights layout={textFieldLayout} />
+            )}
             <button
               type="button"
-              className={styles.secondaryButton}
+              className={styles.startChatButton}
               disabled={disabled || removed}
               title="保存当前配置并新建对话"
               onClick={async () => {
@@ -562,7 +601,8 @@ export function RobotsPage({
                   }
               }}
             >
-              使用此机器人
+              <MessageSquarePlus aria-hidden="true" />
+              开始对话
             </button>
           </header>
           <Tabs.Root
@@ -587,7 +627,10 @@ export function RobotsPage({
             </Tabs.List>
             <div className={styles.fields}>
               <fieldset className={styles.fieldset} disabled={disabled}>
-                <Tabs.Content value="persona" className={styles.panel}>
+                <Tabs.Content
+                  value="persona"
+                  className={`${styles.panel} ${styles.personaPanel}`}
+                >
                   <label className={styles.field}>
                     <span className={styles.nameLabel}>
                       名称
@@ -620,19 +663,23 @@ export function RobotsPage({
                       }
                     />
                   </label>
-                  <label className={styles.field}>
-                    角色指令
-                    <textarea
-                      ref={promptInput}
-                      value={draft.prompt}
-                      rows={9}
-                      maxLength={1600}
-                      aria-invalid={invalidField === "prompt"}
-                      onChange={(event) =>
-                        updateDraft("prompt", event.target.value)
-                      }
-                    />
-                  </label>
+                  <ResizableTextFields
+                    layout={textFieldLayout}
+                    fields={[
+                      {
+                        id: promptId,
+                        label: "角色指令",
+                        input: {
+                          ref: promptInput,
+                          value: draft.prompt,
+                          maxLength: 1600,
+                          "aria-invalid": invalidField === "prompt",
+                          onChange: (event) =>
+                            updateDraft("prompt", event.target.value),
+                        },
+                      },
+                    ]}
+                  />
                   <p className={styles.hint}>
                     定义机器人的角色、职责，以及回答时需要遵守的要求。也可以写明回复模板，让它按固定格式回答。
                   </p>
@@ -698,44 +745,19 @@ export function RobotsPage({
               </fieldset>
             </div>
           </Tabs.Root>
-          <footer className={styles.footer}>
-            <p
-              className={invalidField ? styles.error : styles.status}
-              role={invalidField ? "alert" : "status"}
-            >
-              {removed
+          <EditorSaveBar
+            status={
+              removed
                 ? "机器人已删除，请先复制当前输入，再选择其他机器人。"
-                : hasChanges && !invalidField
-                  ? "有未保存的修改"
-                  : status}
-            </p>
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                disabled={disabled}
-                onClick={restoreDefaults}
-              >
-                恢复默认
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                disabled={disabled || !hasChanges}
-                onClick={cancelChanges}
-              >
-                取消修改
-              </button>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                disabled={disabled || removed || !hasChanges}
-                onClick={saveRobot}
-              >
-                {saving ? "保存中…" : "保存配置"}
-              </button>
-            </div>
-          </footer>
+                : status || (hasChanges ? "有未保存的修改" : "")
+            }
+            error={!!invalidField}
+            cancelDisabled={disabled || !hasChanges}
+            saveDisabled={disabled || removed || !hasChanges}
+            saveLabel={saving ? "保存中…" : undefined}
+            onCancel={cancelChanges}
+            onSave={() => void saveRobot()}
+          />
         </div>
       ) : (
         <div className={styles.empty}>

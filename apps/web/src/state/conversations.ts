@@ -61,7 +61,7 @@ export function latestConversation(conversations: Conversation[]) {
   }, undefined);
 }
 
-/** 同一资料版本的各页共用页签，题目按题号区分。标题与最近活动不影响排列。 */
+/** 同一资料版本的各页共用页签。标题与最近活动不影响排列。 */
 export function conversationsForSource(
   conversations: Conversation[],
   source: LearningLocation | null,
@@ -76,7 +76,12 @@ export function conversationsForSource(
   const target = source && location(source);
   return conversations
     .filter((item) => {
-      if (item.status !== "active" || !!item.research !== research)
+      if (
+        item.status !== "active" ||
+        (research
+          ? item.research?.kind !== "question-research"
+          : !!item.research)
+      )
         return false;
       const origin = item.material ?? item.selection;
       if (!source || !origin) return !source && !origin;
@@ -84,8 +89,7 @@ export function conversationsForSource(
       return (
         !!target &&
         candidate?.materialId === target.materialId &&
-        candidate.contentVersion === target.contentVersion &&
-        candidate.questionId === target.questionId
+        candidate.contentVersion === target.contentVersion
       );
     })
     .sort(

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useUnsavedForm } from "../refresh/drafts";
 import { Dialog } from "radix-ui";
 import { UserRoundCog } from "lucide-react";
 import {
@@ -53,8 +54,9 @@ export function AccountSettingsDialog({
   if (signature.trim() !== initial.signature)
     changes.profileSignature = signature.trim();
   if (avatar !== initial.avatar) changes.profileAvatar = avatar;
-  const canSave =
-    !!value && Object.keys(changes).length > 0 && !reading && !saving;
+  const dirty = Object.keys(changes).length > 0;
+  useUnsavedForm("account-settings", dirty || reading || saving);
+  const canSave = !!value && dirty && !reading && !saving;
 
   async function selectAvatar(file?: File) {
     if (!file) return;

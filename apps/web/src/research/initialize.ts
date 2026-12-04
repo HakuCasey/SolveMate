@@ -1,11 +1,13 @@
-import type { AppData, TeachingTool } from "@solvemate/contracts";
-import lecture from "../../../../data/tools/lecture-development.json";
+import type { AppData, TeachingSkill } from "@solvemate/contracts";
 import question from "../../../../data/tools/question-development.json";
 import explanation from "../../../../data/tools/question-explanation.json";
+import { decodePublishedSkill } from "./catalog";
 import { sha256 } from "../content/package";
 import { changeResearch, researchWorkspace } from "./state";
 
-const official = [lecture, question, explanation];
+import ppt from "../../../../packages/contracts/ppt-generation.json";
+
+const official = [question, explanation];
 const comprehensive = {
   id: "template-comprehensive",
   title: "综合题模板",
@@ -25,40 +27,48 @@ function sortedJson(value: unknown): string {
 }
 
 // 只替换完整匹配的旧预置项；用户改过正文、名称或技能的记录继续保留。
-function isOldPreset(tool: TeachingTool): boolean {
+function isOldPreset(skill: TeachingSkill): boolean {
   return (
-    tool.id.startsWith("legacy-") &&
-    tool.updatedAt === 0 &&
-    sortedJson(tool.skill) === sortedJson(question.skill) &&
+    skill.id.startsWith("legacy-") &&
+    skill.updatedAt === 0 &&
+    sortedJson(skill.instructions) === sortedJson(question.skill) &&
     [question.template, comprehensive].some(
       (template) =>
-        tool.title === template.title &&
-        sortedJson(tool.template) === sortedJson(template),
+        skill.title === template.title &&
+        sortedJson(skill.template) === sortedJson(template),
     )
   );
 }
 
-export async function initializeTeachingTools(data: AppData): Promise<AppData> {
+export async function initializeTeachingSkills(
+  data: AppData,
+): Promise<AppData> {
   const workspace = researchWorkspace(data);
-  const replaced = workspace.tools.filter(isOldPreset);
-  // 已有目录（包括用户删空的目录）不重复补回工具，也不覆盖下载的更新版本。
-  if (data.questionResearch?.tools && !replaced.length) return data;
-  const kept = workspace.tools.filter((tool) => !isOldPreset(tool));
+  const replaced = workspace.skills.filter(isOldPreset);
+  // 已有目录（包括用户删空的目录）不重复补回技能，也不覆盖下载的更新版本。
+  if (data.questionResearch?.skills && !replaced.length) return data;
+  const kept = workspace.skills.filter((skill) => !isOldPreset(skill));
   const bundled = await Promise.all(
-    official.map(async (tool) => ({
-      ...structuredClone(tool),
-      source: "official" as const,
-      version: await sha256(new TextEncoder().encode(sortedJson(tool))),
-    })),
+    official.map(async (item) =>
+      decodePublishedSkill(
+        item,
+        await sha256(new TextEncoder().encode(sortedJson(item))),
+      ),
+    ),
   );
-  const tools = [
-    ...bundled.map((tool) => kept.find((item) => item.id === tool.id) ?? tool),
-    ...kept.filter((tool) => !bundled.some((item) => item.id === tool.id)),
+  const skills: TeachingSkill[] = [
+    ...(!data.questionResearch
+      ? [{ ...structuredClone(ppt), source: "user" as const }]
+      : []),
+    ...bundled.map(
+      (skill) => kept.find((item) => item.id === skill.id) ?? skill,
+    ),
+    ...kept.filter((skill) => !bundled.some((item) => item.id === skill.id)),
   ];
-  const selectedToolId = tools.some(
-    (tool) => tool.id === workspace.selectedToolId,
+  const selectedSkillId = skills.some(
+    (skill) => skill.id === workspace.selectedSkillId,
   )
-    ? workspace.selectedToolId
-    : question.id;
-  return changeResearch(data, { tools, selectedToolId });
+    ? workspace.selectedSkillId
+    : null;
+  return changeResearch(data, { skills, selectedSkillId });
 }

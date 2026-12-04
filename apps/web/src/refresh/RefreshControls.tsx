@@ -1,6 +1,6 @@
-import { UserStorageRecovery } from "../storage/UserStorageGate";
 import { useState, useSyncExternalStore } from "react";
 import type { AppData } from "@solvemate/contracts";
+import { FileDown, ScanLine } from "lucide-react";
 import { valueAt, type DataConflict } from "./merge";
 import { operations } from "../operations/store";
 import {
@@ -8,6 +8,8 @@ import {
   diagnosticSummary,
   exportOperationDiagnostics,
 } from "../operations/diagnostics";
+import { BackupActionRow } from "../components/BackupActionRow";
+import rowStyles from "../components/BackupActionRow.module.css";
 import styles from "./RefreshControls.module.css";
 
 const labels: Record<string, string> = {
@@ -16,7 +18,7 @@ const labels: Record<string, string> = {
   noteLibrary: "笔记",
   notes: "笔记",
   notebooks: "笔记本",
-  tools: "教研工具",
+  skills: "教研技能",
   "#order": "顺序",
   subjects: "学科",
   settings: "显示设置",
@@ -95,11 +97,9 @@ export function RefreshControls({
   onResolve,
   loadFailure,
   readError,
-  onReload,
   onRetry,
   onRefresh,
   refreshing,
-  needsAttention,
   conflict,
 }: {
   data: AppData | null;
@@ -107,119 +107,178 @@ export function RefreshControls({
   onResolve: (index: number, choice: "local" | "remote") => void;
   loadFailure?: unknown;
   readError?: string;
-  onReload: () => Promise<void>;
   onRetry: (key?: string) => void;
   onRefresh: () => Promise<boolean>;
   refreshing: boolean;
   conflict: boolean;
-  needsAttention: boolean;
 }) {
   const snapshot = useSyncExternalStore(
     operations.subscribe,
     operations.snapshot,
     operations.snapshot,
   );
-  const [checking, setChecking] = useState(false);
-  const [diagnosis, setDiagnosis] = useState("");
-  async function diagnose(download: boolean) {
-    setChecking(true);
-    setDiagnosis("");
-    let report;
+  const [running, setRunning] = useState<"check" | "export" | null>(null);
+  const [checkResult, setCheckResult] = useState("");
+  const [exportResult, setExportResult] = useState("");
+  const loadError =
+    loadFailure instanceof Error &&
+    !snapshot.failures.some((item) => item.key === "records:load")
+      ? loadFailure.message
+      : "";
+  const hasIssues =
+    readError ||
+    loadError ||
+    conflicts.length > 0 ||
+    snapshot.failures.length > 0;
+
+  async function diagnose(action: "check" | "export") {
+    setRunning(action);
+    const report = await checkLocalDiagnostics().catch(() => undefined);
     try {
-      report = await checkLocalDiagnostics();
-      setDiagnosis(diagnosticSummary(report));
+      if (action === "check") {
+        setCheckResult(
+          report
+            ? diagnosticSummary(report)
+            : "无法取得本机检查结果，请确认本机服务已启动后重试。",
+        );
+      } else {
+        exportOperationDiagnostics(report ?? { unavailable: true });
+        setExportResult(
+          report
+            ? "已发起诊断日志下载。"
+            : "本机服务不可用。已发起浏览器诊断日志下载。",
+        );
+      }
     } catch {
-      setDiagnosis(
-        download
-          ? "未取得本机诊断结果，导出内容仅包含浏览器操作记录。"
-          : "未取得本机诊断结果，请确认本机服务已启动并更新后重试。",
-      );
-    }
-    try {
-      if (download) exportOperationDiagnostics(report ?? { unavailable: true });
-    } catch {
-      setDiagnosis("诊断文件导出失败，请重试。");
+      setExportResult("诊断日志导出失败，请重试。");
     } finally {
-      setChecking(false);
+      setRunning(null);
     }
   }
   return (
-    <div className={styles.records}>
-      {readError && <p>读取社区内容失败：{readError}</p>}
-      {loadFailure instanceof Error &&
-        !snapshot.failures.some((item) => item.key === "records:load") && (
-          <p>读取学习记录失败：{loadFailure.message}</p>
+    <>
+      <BackupActionRow
+        icon={ScanLine}
+        title="检查本机数据"
+        description="检查用户数据和 AI 会话是否能正常读取。"
+        action={
+          <button
+            className={rowStyles.button}
+            data-primary
+            aria-label="检查本机数据"
+            disabled={running !== null}
+            onClick={() => void diagnose("check")}
+          >
+            检查
+          </button>
+        }
+      >
+        {(running === "check" || checkResult) && (
+          <p role="status">{running === "check" ? "正在检查…" : checkResult}</p>
         )}
-      <UserStorageRecovery failure={loadFailure} onReload={onReload} />
-      {conflicts.map((item, index) => (
-        <section key={JSON.stringify(item.path)}>
-          <h3>{titleOf(item.path, data)}</h3>
-          <label>
-            本页修改
-            {conflictValue(item.path, item.local, data)}
-          </label>
-          <label>
-            最新记录
-            {conflictValue(item.path, item.remote, data)}
-          </label>
-          <div className={styles.actions}>
-            {!item.deleted && (
-              <button onClick={() => onResolve(index, "local")}>
-                保留本页修改
-              </button>
-            )}
-            <button onClick={() => onResolve(index, "remote")}>
-              {item.deleted ? "确认条目已删除" : "使用最新内容"}
-            </button>
-          </div>
+      </BackupActionRow>
+      <BackupActionRow
+        icon={FileDown}
+        title="导出诊断日志"
+        description="保存检查结果和错误日志。"
+        action={
+          <button
+            className={rowStyles.button}
+            aria-label="导出诊断日志"
+            disabled={running !== null}
+            onClick={() => void diagnose("export")}
+          >
+            导出
+          </button>
+        }
+      >
+        {(running === "export" || exportResult) && (
+          <p role="status">
+            {running === "export" ? "正在准备诊断日志…" : exportResult}
+          </p>
+        )}
+      </BackupActionRow>
+      {hasIssues && (
+        <section
+          className={styles.issues}
+          aria-labelledby="backup-issues-title"
+        >
+          <h3 id="backup-issues-title">待处理的问题</h3>
+          {readError && <p>读取社区内容失败：{readError}</p>}
+          {loadError && <p>读取用户数据失败：{loadError}</p>}
+          {conflicts.map((item, index) => (
+            <section key={JSON.stringify(item.path)}>
+              <h3>{titleOf(item.path, data)}</h3>
+              <label>
+                本页修改
+                {conflictValue(item.path, item.local, data)}
+              </label>
+              <label>
+                已保存的内容
+                {conflictValue(item.path, item.remote, data)}
+              </label>
+              <div className={styles.actions}>
+                {!item.deleted && (
+                  <button onClick={() => onResolve(index, "local")}>
+                    保留本页修改
+                  </button>
+                )}
+                <button onClick={() => onResolve(index, "remote")}>
+                  {item.deleted ? "确认条目已删除" : "使用最新内容"}
+                </button>
+              </div>
+            </section>
+          ))}
+          {snapshot.failures.map((item) => (
+            <section className={styles.record} key={item.id}>
+              <header>
+                <div>
+                  <strong>
+                    {item.failures?.length === 1
+                      ? `${item.failures[0].label}读取失败`
+                      : `${item.label}失败`}
+                    {item.targetName ? ` · ${item.targetName}` : ""}
+                  </strong>
+                  <time>
+                    {new Date(
+                      item.finishedAt ?? item.startedAt,
+                    ).toLocaleString()}
+                  </time>
+                </div>
+                {item.key.startsWith("records:") &&
+                  !conflict &&
+                  !loadFailure && (
+                    <button onClick={() => onRetry(item.key)}>重试</button>
+                  )}
+                {item.key === "refresh:data" && (
+                  <button
+                    disabled={refreshing}
+                    onClick={() => void onRefresh()}
+                  >
+                    重试刷新
+                  </button>
+                )}
+              </header>
+              {item.failures?.length ? (
+                <details>
+                  <summary>查看详情</summary>
+                  <ul>
+                    {item.failures.map((failure) => (
+                      <li key={failure.label}>
+                        {failure.label}
+                        {failure.message ? `：${failure.message}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <p>{item.error}</p>
+              )}
+              {item.guidance && <p>{item.guidance}</p>}
+            </section>
+          ))}
         </section>
-      ))}
-      {snapshot.failures.map((item) => (
-        <section key={item.id}>
-          <header>
-            <strong>
-              {item.label}失败
-              {item.targetName ? ` · ${item.targetName}` : ""}
-            </strong>
-            <time>
-              {new Date(item.finishedAt ?? item.startedAt).toLocaleString()}
-            </time>
-          </header>
-          {item.failures?.length ? (
-            <ul>
-              {item.failures.map((failure) => (
-                <li key={failure.label}>
-                  <span>{failure.label}</span>
-                  {failure.message ? `：${failure.message}` : ""}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>{item.error}</p>
-          )}
-          {item.guidance && <p>{item.guidance}</p>}
-          {item.key.startsWith("records:") && !conflict && !loadFailure && (
-            <button onClick={() => onRetry(item.key)}>重试</button>
-          )}
-          {item.key === "refresh:data" && (
-            <button disabled={refreshing} onClick={() => void onRefresh()}>
-              重试刷新
-            </button>
-          )}
-        </section>
-      ))}
-      {!needsAttention && <p>当前没有未解决的失败操作。</p>}
-      <div className={styles.actions}>
-        <button disabled={checking} onClick={() => void diagnose(false)}>
-          检查本机数据
-        </button>
-        <button disabled={checking} onClick={() => void diagnose(true)}>
-          导出诊断日志
-        </button>
-      </div>
-      {(checking || diagnosis) && (
-        <p role="status">{checking ? "正在检查…" : diagnosis}</p>
       )}
-    </div>
+    </>
   );
 }

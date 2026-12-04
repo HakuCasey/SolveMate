@@ -73,6 +73,8 @@ def find_codex(value=""):
 
 
 class CodexAdapter(HarnessAdapter):
+    supports_steer = True
+    supports_images = True
     id = "codex-local"
     provider = "codex"
     protocol = "codex-app-server"
@@ -246,6 +248,22 @@ class CodexAdapter(HarnessAdapter):
             "currentReasoning": current,
         }
 
+    async def configure_output(self, process, sid, output_directory):
+        policy = process.sandbox_policies.get(sid)
+        # 只扩展原本允许工作区写入的会话；保留网络、临时目录和其他沙箱设置。
+        # 只读或完全访问会话继续遵从 Harness 自身权限，不能擅自改权限模式。
+        if output_directory and policy and policy.get("type") == "workspaceWrite":
+            process.turn_sandbox[sid] = {
+                **policy,
+                "writableRoots": list(
+                    dict.fromkeys(
+                        [*policy.get("writableRoots", []), str(output_directory)]
+                    )
+                ),
+            }
+        else:
+            process.turn_sandbox.pop(sid, None)
+
     async def new_session(self, process, workspace, model=""):
         options = await self.probe_options(process)
         result = await process.call("thread/start", {"cwd": workspace})
@@ -254,6 +272,8 @@ class CodexAdapter(HarnessAdapter):
             raise ConnectionError(
                 "Codex 未返回有效的原生会话编号，未继续提问。", "session_invalid"
             )
+        if result.get("sandbox"):
+            process.sandbox_policies[sid] = result["sandbox"]
         return HarnessSession(sid, options)
 
     async def resume(self, process, sid, workspace):
@@ -265,6 +285,8 @@ class CodexAdapter(HarnessAdapter):
             raise ConnectionError(
                 "Codex 返回的会话编号与原绑定不同，未继续提问。", "binding_mismatch"
             )
+        if result.get("sandbox"):
+            process.sandbox_policies[sid] = result["sandbox"]
         return HarnessSession(sid, options)
 
     async def select_model(self, process, sid, model, session):
@@ -281,8 +303,15 @@ class CodexAdapter(HarnessAdapter):
             )
         process.selections[sid] = (model, value)
 
-    async def prompt(self, process, sid, text, request_id=None):
-        return await process.prompt(sid, text)
+    async def prompt(self, process, sid, text, request_id=None, images=()):
+        return (
+            await process.prompt(sid, text, images)
+            if images
+            else await process.prompt(sid, text)
+        )
+
+    async def steer(self, process, sid, native_turn, text, request_id, images=()):
+        await process.steer(sid, native_turn, text, images)
 
     async def cancel(self, process, sid):
         await process.interrupt(sid)

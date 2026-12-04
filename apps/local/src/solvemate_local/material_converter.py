@@ -93,20 +93,28 @@ async def convert_pptx(source, output, timeout=120):
             encoding="utf-8",
         )
         environment["FONTCONFIG_FILE"] = str(config)
-    try:
-        process = await asyncio.create_subprocess_exec(
+    launch = asyncio.create_task(
+        asyncio.create_subprocess_exec(
             *args,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
             env=environment,
             **process_options(),
         )
-    except OSError as error:
-        raise MaterialError(
-            "无法启动 LibreOffice，请检查程序路径和执行权限后重试。",
-            "converter_start_failed",
-        ) from error
+    )
+    process = None
     try:
+        try:
+            process = await asyncio.shield(launch)
+        except asyncio.CancelledError:
+            # 转换尚在启动时，取得进程句柄后才能停止。
+            process = await launch
+            raise
+        except OSError as error:
+            raise MaterialError(
+                "无法启动 LibreOffice，请检查程序路径和执行权限后重试。",
+                "converter_start_failed",
+            ) from error
         await asyncio.wait_for(process.wait(), timeout)
     except TimeoutError as error:
         raise MaterialError(
@@ -114,7 +122,7 @@ async def convert_pptx(source, output, timeout=120):
             "conversion_timeout",
         ) from error
     finally:
-        if process.returncode is None:
+        if process is not None and process.returncode is None:
             await stop_process_tree(process, getattr(signal, "SIGKILL", signal.SIGTERM))
             await process.wait()
     result = output / (source.stem + ".pdf")

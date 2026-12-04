@@ -96,6 +96,24 @@ describe("shared robot and conversation AI metadata", () => {
     expect(resolveConversationAi(undefined, robot, settings).model).toBe("b");
     expect(resolveConversationAi(session, robot, settings).model).toBe("a");
   });
+  it("names the missing service when a conversation already knows the connection", () => {
+    const data = createInitialData();
+    const robot = data.robots[0];
+    const conversation = createConversation(
+      data,
+      null,
+      robot.id,
+      aiSettings("hermes"),
+    );
+    const settings = aiSettings();
+    settings.connections = settings.connections.filter(
+      ({ id }) => id === "deepseek-local",
+    );
+    const resolved = resolveConversationAi(conversation, robot, settings);
+    expect(resolved.connectionId).toBe("hermes-local");
+    expect(resolved.model).toBe(conversation.aiConfig.modelId);
+    expect(resolved.error).toContain("未找到 Hermes 的连接配置");
+  });
   it("extracts AI values without publishing unsaved persona fields", () => {
     const robot = createRobot(),
       draft = {

@@ -113,7 +113,7 @@ export function useReadingSelection(
     overlay:
       pending && ready
         ? createPortal(
-            <div ref={menuRef} className={styles.action}>
+            <div ref={menuRef} className={styles.action} data-ui-overlay="">
               <SelectionActionButtons
                 onAdd={add}
                 allowNote={allowNote}

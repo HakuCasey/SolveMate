@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { hasRetiredQuestion } from "../data/retire-question-library";
+import { migrateResearchOwner } from "../data/migrate-app-records";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { assertMetadata, conversationMetadata } from "@solvemate/contracts";
 import type { Conversation, ConversationDraft } from "@solvemate/contracts";
 import {
@@ -7,7 +9,12 @@ import {
 } from "../state/conversation-drafts";
 
 export type ConversationScope =
-  "conversations" | "pdf" | "notes" | "research" | `question:${string}`;
+  | "conversations"
+  | "pdf"
+  | "notes"
+  | "research"
+  | `robot:${string}`
+  | `skill:${string}`;
 export interface ConversationTabs {
   ids: string[];
   activeId: string | null;
@@ -82,10 +89,14 @@ function loadPendingTabs(): PendingTabs {
       if (
         !tab ||
         tab.conversation?.id !== id ||
-        !isConversationDraft(tab.draft)
+        !isConversationDraft(tab.draft) ||
+        hasRetiredQuestion(tab.conversation)
       )
         continue;
       try {
+        tab.conversation = migrateResearchOwner(
+          tab.conversation,
+        ) as unknown as Conversation;
         assertMetadata(
           "ConversationMetadata",
           conversationMetadata(tab.conversation),
@@ -113,6 +124,7 @@ function loadTabs(checkpointId: string | null): Workspaces {
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const entries: [string, ConversationTabs][] = [];
       for (const [key, raw] of Object.entries(value)) {
+        if (key.startsWith("question:")) continue;
         if (!raw || typeof raw !== "object" || !Array.isArray(raw.ids))
           continue;
         const ids = [
@@ -126,7 +138,15 @@ function loadTabs(checkpointId: string | null): Workspaces {
           typeof raw.activeId === "string" && ids.includes(raw.activeId)
             ? raw.activeId
             : (ids[0] ?? null);
-        entries.push([key, { ids, activeId }]);
+        const scope =
+          key.startsWith("robot:") ||
+          (key.startsWith("skill:") && key.endsWith(":skill-authoring"))
+            ? "robot:workspace"
+            : key;
+        const existing = entries.find(([name]) => name === scope);
+        if (existing)
+          existing[1].ids = [...new Set([...existing[1].ids, ...ids])];
+        else entries.push([scope, { ids, activeId }]);
       }
       return Object.fromEntries(entries);
     }
@@ -160,21 +180,20 @@ export function useConversationTabs(checkpointId: string | null) {
     }
   }, [pending]);
 
-  function open(
-    scope: ConversationScope,
-    id: string,
-    expected?: ConversationTabs,
-  ) {
-    const current = tabs.current[scope] ?? emptyConversationTabs;
-    const next = openConversationTab(
-      current,
-      id,
-      !expected || expected === current,
-    );
-    if (next === current) return;
-    tabs.current = { ...tabs.current, [scope]: next };
-    setState(tabs.current);
-  }
+  const open = useCallback(
+    (scope: ConversationScope, id: string, expected?: ConversationTabs) => {
+      const current = tabs.current[scope] ?? emptyConversationTabs;
+      const next = openConversationTab(
+        current,
+        id,
+        !expected || expected === current,
+      );
+      if (next === current) return;
+      tabs.current = { ...tabs.current, [scope]: next };
+      setState(tabs.current);
+    },
+    [],
+  );
 
   function close(
     scope: ConversationScope,

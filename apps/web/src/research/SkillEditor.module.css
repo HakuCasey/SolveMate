@@ -1,0 +1,129 @@
+.form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+
+.field {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font: var(--sm-ui-body-font);
+}
+
+.field input {
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+  font: inherit;
+}
+
+.field input:focus-visible {
+  outline: 1px solid var(--sm-accent);
+}
+
+.import,
+.primary,
+.secondary {
+  padding: 4px 8px;
+  min-height: 28px;
+  border-radius: 7px;
+}
+
+.import {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sm-accent);
+}
+
+.import svg {
+  width: 14px;
+  height: 14px;
+}
+
+.primary {
+  color: var(--sm-on);
+  background: var(--sm-accent);
+}
+
+.secondary,
+.import:hover:not(:disabled) {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+
+.hint {
+  flex: none;
+  margin: 0;
+  color: var(--sm-soft);
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+}
+
+.group {
+  flex: none;
+  min-width: 0;
+}
+.groupHeading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  color: var(--sm-soft);
+  font: var(--sm-ui-body-font);
+}
+.groupHeading svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.groupHeading svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.groupHeading .collapsed {
+  transform: rotate(-90deg);
+}
+.groupEmpty {
+  margin: 4px 12px 10px;
+  color: var(--sm-soft);
+}
+.readOnly {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  font: var(--sm-ui-body-font);
+}
+.readOnly h3 {
+  font: inherit;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.readOnly section > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.readOnlyLabel {
+  font: var(--sm-ui-body-font);
+  color: var(--sm-soft);
+  flex: none;
+}

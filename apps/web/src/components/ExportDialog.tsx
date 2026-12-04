@@ -59,7 +59,9 @@ export function ExportDialog({
     null,
   );
   const [defaultDirectory, setDefaultDirectory] = useState("下载");
-  const [phase, setPhase] = useState<"idle" | "exporting" | "success">("idle");
+  const [phase, setPhase] = useState<
+    "idle" | "generating" | "exporting" | "success"
+  >("idle");
   const [choosing, setChoosing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
@@ -68,7 +70,9 @@ export function ExportDialog({
     pending = useRef(false);
   const closed = useRef(onClose);
   closed.current = onClose;
-  const busy = phase === "exporting" || choosing;
+  const running = phase === "generating" || phase === "exporting";
+  const busy = running || choosing;
+  const canCancel = phase === "generating";
   const picker = (
     window as unknown as { showDirectoryPicker?: DirectoryPicker }
   ).showDirectoryPicker;
@@ -85,14 +89,14 @@ export function ExportDialog({
     };
   }, []);
   useEffect(() => {
-    if (phase !== "exporting") return;
+    if (!running) return;
     const started = Date.now();
     const timer = window.setInterval(
       () => setElapsed(Math.floor((Date.now() - started) / 1000)),
       250,
     );
     return () => clearInterval(timer);
-  }, [phase]);
+  }, [running]);
   useEffect(() => {
     if (phase !== "success") return;
     const timer = window.setTimeout(() => closed.current(), 3000);
@@ -122,18 +126,19 @@ export function ExportDialog({
     pending.current = true;
     setElapsed(0);
     setError("");
-    setPhase("exporting");
+    setPhase(perform ? "exporting" : "generating");
     const controller = new AbortController();
     operation.current = controller;
     try {
-      const result = perform
-        ? await perform(fullName, directory, controller.signal)
-        : await saveExport(
-            await generate!(controller.signal),
-            fullName,
-            directory,
-            controller.signal,
-          );
+      let result: ExportReceipt;
+      if (perform) {
+        result = await perform(fullName, directory, controller.signal);
+      } else {
+        const blob = await generate!(controller.signal);
+        controller.signal.throwIfAborted();
+        setPhase("exporting");
+        result = await saveExport(blob, fullName, directory, controller.signal);
+      }
       controller.signal.throwIfAborted();
       setReceipt(result);
       setPhase("success");
@@ -260,7 +265,13 @@ export function ExportDialog({
             ) : null}
           </div>
           <footer className={styles.actions}>
-            <button disabled={busy} onClick={onClose}>
+            <button
+              disabled={busy && !canCancel}
+              onClick={() => {
+                if (canCancel) operation.current?.abort();
+                onClose();
+              }}
+            >
               {phase === "success" ? "关闭" : "取消"}
             </button>
             <button
@@ -268,7 +279,7 @@ export function ExportDialog({
               disabled={busy || !!invalid || phase === "success"}
               onClick={() => void confirm()}
             >
-              {phase === "exporting" ? (
+              {running ? (
                 <>
                   <LoaderCircle className={styles.spinning} />
                   导出中… {elapsed}s

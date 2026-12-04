@@ -1,37 +1,39 @@
-.records {
-  padding: 12px 16px;
+.issues {
+  padding: 10px 0 14px;
+  border-block-start: 1px solid var(--sm-line);
   color: var(--sm-ink);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.records section {
+.issues section {
   padding-block: 8px;
 }
-.records p,
-.records time {
+.issues p,
+.issues time {
   color: var(--sm-soft);
   margin: 4px 0;
 }
-.records time {
+.issues time {
   display: block;
   font-size: 12px;
 }
-.records h3 {
+.issues h3 {
   margin: 4px 0;
-  font-size: 14px;
+  font: var(--sm-ui-title-font);
 }
-.records label,
-.records textarea {
+.issues label,
+.issues textarea {
   display: block;
   width: 100%;
 }
-.records textarea {
+.issues textarea {
   resize: vertical;
   min-height: 76px;
   font: inherit;
 }
-.records button {
-  margin: 4px 8px 0 0;
+.issues button {
+  flex: none;
+  width: fit-content;
   padding: 5px 8px;
   border: 1px solid var(--sm-line);
   border-radius: 6px;
@@ -40,4 +42,26 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+}
+.record + .record {
+  border-top: 1px solid var(--sm-line);
+}
+.record header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.record time {
+  margin: 2px 0;
+}
+.record details {
+  color: var(--sm-soft);
+  margin-top: 3px;
+}
+.record ul {
+  padding-inline-start: 18px;
+  margin: 4px 0;
 }

@@ -95,7 +95,7 @@ export function useListOrders() {
       throw error;
     }
   }
-  return { arranged, move };
+  return { arranged, move, orders: state?.orders };
 }
 
 export type ListOrders = ReturnType<typeof useListOrders>;

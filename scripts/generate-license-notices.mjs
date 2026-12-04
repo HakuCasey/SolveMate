@@ -118,6 +118,14 @@ for (const path of paths) {
     `${key}\nDeclared license: ${pkg.license}\n\n${body.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "")}`,
   );
 }
+notices.set(
+  "SolveMate Print (derived from Noto Sans SC)",
+  "SolveMate Print (derived from Noto Sans SC)\nDeclared license: OFL-1.1\n\n" +
+    readFileSync(join(root, "apps/web/src/assets/fonts/OFL.txt"), "utf8")
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+$/gm, "")
+      .trim(),
+);
 const text =
   "SolveMate third-party licenses\n\nGenerated from installed production dependencies.\nDependencies retain their respective copyrights and licenses.\n\n" +
   [...notices.entries()]

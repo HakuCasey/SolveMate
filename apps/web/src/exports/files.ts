@@ -1,4 +1,4 @@
-export type ExportExtension = "json" | "pdf" | "zip";
+export type ExportExtension = "json" | "pdf" | "zip" | "md";
 export interface ExportReceipt {
   filename: string;
   directory: string;
@@ -15,11 +15,7 @@ export function exportFilename(
   extension: ExportExtension,
   date = new Date(),
 ) {
-  const safe =
-    Array.from(name.replace(/[<>:"/\\|?*]/g, "_").replace(/[. ]+$/, ""))
-      .map((character) => (character.charCodeAt(0) < 32 ? "_" : character))
-      .slice(0, 60)
-      .join("") || "未命名";
+  const safe = safeExportName(name);
   const day = [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, "0"),
@@ -27,6 +23,15 @@ export function exportFilename(
   ].join("-");
   return `${safe}_${day}.${extension}`;
 }
+export function safeExportName(name: string) {
+  return (
+    Array.from(name.replace(/[<>:"/\\|?*]/g, "_").replace(/[. ]+$/, ""))
+      .map((character) => (character.charCodeAt(0) < 32 ? "_" : character))
+      .slice(0, 60)
+      .join("") || "未命名"
+  );
+}
+
 export function filenameError(filename: string) {
   if (
     !filename.trim() ||

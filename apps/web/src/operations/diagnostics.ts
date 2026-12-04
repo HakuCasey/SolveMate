@@ -27,16 +27,16 @@ export async function checkLocalDiagnostics(): Promise<LocalDiagnostics> {
 export function diagnosticSummary(report: LocalDiagnostics) {
   const problems: string[] = [];
   if (report.learningDatabase === "study_duration_exceeded")
-    problems.push("单日学习时长超过上限，请核对学习记录或从备份恢复");
+    problems.push("单日学习时长超过上限，请核对学习时长或从备份恢复");
   else if (report.learningDatabase !== "ok")
-    problems.push("学习记录库读取或校验失败，请检查用户数据路径，或从备份恢复");
+    problems.push("用户数据库读取或校验失败，请检查用户数据路径，或从备份恢复");
   if (report.aiDatabase !== "ok")
     problems.push("AI 会话库读取或校验失败，请检查用户数据路径，或从备份恢复");
   if (!report.logsAvailable)
     problems.push("近期诊断日志不完整，请检查用户数据目录权限和剩余空间");
   return problems.length
     ? problems.join("。") + "。"
-    : "学习记录库和 AI 会话库检查通过。";
+    : "用户数据库和 AI 会话库检查通过。";
 }
 
 /** 本机服务不可用时仍可导出浏览器保留的失败记录。 */

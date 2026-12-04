@@ -2,11 +2,8 @@ import type { Material, ReadingSelection } from "@solvemate/contracts";
 import type { ReleaseManifest, UpdateResponse } from "./contracts";
 import { storedVersion, type ContentSnapshot } from "./storage";
 
-function files(manifest: ReleaseManifest, kind: ReadingSelection["kind"]) {
-  const kinds =
-    kind === "questions"
-      ? ["questions"]
-      : ["textbook", "textbook-pdf", "textbook-pages"];
+function files(manifest: ReleaseManifest) {
+  const kinds = ["textbook", "textbook-pdf", "textbook-pages"];
   return JSON.stringify(
     manifest.files
       .filter((file) => kinds.includes(file.kind))
@@ -19,7 +16,7 @@ function files(manifest: ReleaseManifest, kind: ReadingSelection["kind"]) {
 export function materialState(
   snapshot: ContentSnapshot,
   courseId: string,
-  kind: ReadingSelection["kind"],
+  _kind: ReadingSelection["kind"],
   version: string | null,
   update?: UpdateResponse,
   material?: Material,
@@ -46,16 +43,15 @@ export function materialState(
       item.version === latestVersion &&
       item.available !== false,
   );
-  const publishedFile = update?.latest.files.find((file) =>
-    kind === "questions"
-      ? file.kind === "questions"
-      : file.kind === "textbook-pdf" &&
-        file.id === `${material?.publisher?.itemId}-pdf`,
+  const publishedFile = update?.latest.files.find(
+    (file) =>
+      file.kind === "textbook-pdf" &&
+      file.id === `${material?.publisher?.itemId}-pdf`,
   );
   const current =
     !!update &&
     (saved
-      ? files(saved.manifest, kind) === files(update.latest, kind)
+      ? files(saved.manifest) === files(update.latest)
       : !!material && publishedFile?.sha256 === material.version.sha256);
   const unknown =
     update?.status === "unknown_version" &&

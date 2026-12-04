@@ -1,13 +1,124 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import ppt from "../packages/contracts/ppt-generation.json" with { type: "json" };
 
-test("机器人页展示预置机器人", async ({ page }) => {
+test("预置内容实际显示新版 PPT 技能与 SVM 笔记", async ({ page }) => {
   test.setTimeout(60_000);
+  // 在首次安装或已明确同步预置内容的实例运行，读取真实保存值，不模拟初始化数据。
   await page.goto("/");
-  await page.waitForTimeout(3000);
-  await page.getByRole("button", { name: "机器人", exact: true }).click();
-  for (const name of ["全科教师", "高数教师", "C 语言教师"]) {
+  await expect(page.getByRole("navigation", { name: "功能菜单" })).toBeVisible();
+  const response = await page.request.get("/local-api/v1/user/state", {
+    headers: { "X-SolveMate-Client": "web" },
+  });
+  expect(response.ok()).toBe(true);
+  const { value } = await response.json();
+  expect(
+    value.robots.some(
+      (robot: { id: string }) => robot.id === "c-language-teacher",
+    ),
+  ).toBe(false);
+  expect(
+    value.questionResearch.skills.some(
+      (skill: { id: string }) => skill.id === "lecture-development",
+    ),
+  ).toBe(false);
+  const installed = value.questionResearch.skills.find(
+    (skill: { id: string }) => skill.id === ppt.id,
+  );
+  expect(installed?.instructions).toEqual(ppt.instructions);
+  expect(installed?.template).toEqual(ppt.template);
+  const note = value.noteLibrary.notes.find(
+    (item: { id: string }) => item.id === "builtin-note-svm",
+  );
+  expect(note?.notebookId).toBe("notebook-unclassified");
+  expect(note?.content).toBe(
+    readFileSync(
+      new URL("../apps/web/src/data/svm-note.md", import.meta.url),
+      "utf8",
+    ),
+  );
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "功能菜单" });
+  await nav.getByRole("button", { name: "机器人", exact: true }).click();
+  for (const name of ["全科教师", "高数教师"]) {
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
   }
+  await page.getByRole("button", { name: "技能", exact: true }).click();
+  const skills = page.getByRole("region", { name: "技能管理" });
+  await skills
+    .locator("aside")
+    .getByRole("button", { name: "PPT 生成", exact: true })
+    .click();
+  await expect(skills.getByLabel("技能指令", { exact: true })).toHaveValue(
+    ppt.instructions.content,
+  );
+  await expect(skills.getByLabel("输出模板", { exact: true })).toHaveValue(
+    ppt.template.content,
+  );
+  await skills.screenshot({ path: "test-results/installed-ppt-skill.png" });
+  await nav.getByRole("button", { name: "笔记", exact: true }).click();
+  const list = page.getByRole("region", { name: "笔记列表" });
+  await list.getByRole("button", { name: "未分类", exact: true }).click();
+  await list.getByRole("button", { name: note.title, exact: true }).click();
+  const reader = page.getByRole("region", { name: "笔记阅读区" });
+  await expect(reader.locator("table")).toHaveCount(1);
+  await expect(reader.locator("pre")).toHaveCount(1);
+  await expect(reader.locator("input[type=checkbox]")).toHaveCount(4);
+  expect(await reader.locator(".katex").count()).toBeGreaterThan(10);
+  await reader
+    .locator("img")
+    .evaluate((image: HTMLImageElement) => image.decode());
+  await reader.screenshot({ path: "test-results/installed-svm-note.png" });
+});
+
+test("NOTE-25 初始 SVM 笔记可视化编辑保存后保留图片、表格和公式", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "功能菜单" });
+  await nav.getByRole("button", { name: "笔记", exact: true }).click();
+  await page
+    .getByRole("region", { name: "笔记列表" })
+    .getByRole("button", { name: "未分类", exact: true })
+    .click();
+  const title = "支持向量机：从间隔到分类";
+  await page
+    .getByRole("region", { name: "笔记列表" })
+    .getByRole("button", { name: title, exact: true })
+    .click();
+  const reader = page.getByRole("region", { name: "笔记阅读区" });
+  const formulaCount = await reader.locator(".katex").count();
+  expect(formulaCount).toBeGreaterThan(10);
+  await expect(reader.locator("table")).toHaveCount(1);
+  await reader
+    .locator("img")
+    .evaluate((image: HTMLImageElement) => image.decode());
+  await reader.getByRole("button", { name: "编辑笔记", exact: true }).click();
+  const editor = reader.locator("[contenteditable=true]");
+  await expect(editor).toBeVisible();
+  const marker = `笔记格式验收 ${Date.now()}`;
+  await editor.locator("p").last().click({ clickCount: 3 });
+  await editor.press("ArrowRight");
+  await editor.pressSequentially(marker);
+  await reader.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    reader.getByRole("button", { name: "编辑笔记", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await nav.getByRole("button", { name: "笔记", exact: true }).click();
+  await nav.getByRole("button", { name: "笔记", exact: true }).click();
+  await page
+    .getByRole("region", { name: "笔记列表" })
+    .getByRole("button", { name: title, exact: true })
+    .click();
+  await expect(reader).toContainText(marker);
+  await expect(reader.locator(".katex")).toHaveCount(formulaCount);
+  await expect(reader.locator("table")).toHaveCount(1);
+  await expect(reader.locator("pre")).toHaveCount(1);
+  await expect(reader.locator("input[type=checkbox]")).toHaveCount(4);
+  await reader
+    .locator("img")
+    .evaluate((image: HTMLImageElement) => image.decode());
 });
 
 test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({ page }) => {
@@ -29,10 +140,15 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await expect(draft).toBeVisible();
   await expect(draft).toHaveValue("");
 
-  await nav.getByRole("button", { name: "学科", exact: true }).click();
+  const subjects = nav.getByRole("button", { name: "学科", exact: true });
+  await subjects.click();
   await page.getByRole("button", { name: /高等数学示例教材/ }).click();
-  for (const title of ["页签测试笔记甲", "页签测试笔记乙"]) {
-    await nav.getByRole("button", { name: "学科", exact: true }).click();
+  const stamp = Date.now().toString(36);
+  const firstNote = `页签测试笔记甲 ${stamp}`;
+  const secondNote = `页签测试笔记乙 ${stamp}`;
+  for (const title of [firstNote, secondNote]) {
+    if ((await subjects.getAttribute("aria-pressed")) !== "true")
+      await subjects.click();
     await page.getByRole("button", { name: "双向引用", exact: true }).click();
     await page.getByRole("button", { name: "记录笔记" }).click();
     const editor = page.getByRole("dialog", { name: "记录笔记" });
@@ -46,8 +162,6 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
 
   const reader = page.getByRole("region", { name: "笔记阅读区" });
   const chat = page.getByRole("region", { name: "聊天栏" });
-  const firstNote = "页签测试笔记甲";
-  const secondNote = "页签测试笔记乙";
   const closeNote = (title: string) =>
     page
       .getByRole("button", { name: `关闭笔记：${title}`, exact: true })
@@ -75,16 +189,16 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await chat.getByRole("button", { name: /^关闭对话：新对话/ }).click();
   await expect(chat.getByRole("tab")).toHaveCount(0);
   await reader.getByRole("button", { name: "双向引用", exact: true }).click();
-  const links = page.getByRole("dialog", { name: "页签测试笔记乙" });
+  const links = page.getByRole("dialog", { name: "双向引用" });
   await expect(
-    links.getByRole("button", { name: /高等数学示例教材 · 第 \d+ 页/ }),
+    links.getByRole("button", { name: /高等数学示例教材\s+第 \d+ 页/ }),
   ).toBeVisible();
-  await links.getByRole("button", { name: "对话 1", exact: true }).click();
-  await links.getByRole("button", { name: /^新对话/ }).click();
+  await links
+    .getByRole("region", { name: "对话" })
+    .getByRole("button", { name: /^新对话/ })
+    .click();
   await expect(links).toHaveCount(0);
-  await expect(
-    reader.getByRole("heading", { name: "页签测试笔记乙" }),
-  ).toBeVisible();
+  await expect(reader.getByRole("heading", { name: secondNote })).toBeVisible();
   const noteViewport = reader.locator('[class*="noteViewport"]');
   await noteViewport.evaluate((element) => {
     element.scrollTop = 430;
@@ -95,9 +209,7 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await expect(draft).toHaveValue("保留在笔记的草稿");
   await nav.getByRole("button", { name: "对话", exact: true }).click();
   await notes.click();
-  await expect(
-    page.getByRole("heading", { name: "页签测试笔记乙" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: secondNote })).toBeVisible();
   await expect
     .poll(() => noteViewport.evaluate((element) => element.scrollTop))
     .toBe(430);
@@ -109,8 +221,10 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await notes.click();
   await expect(chat.getByRole("tab")).toHaveCount(0);
   await reader.getByRole("button", { name: "双向引用", exact: true }).click();
-  await links.getByRole("button", { name: "对话 1", exact: true }).click();
-  await links.getByRole("button", { name: /^新对话/ }).click();
+  await links
+    .getByRole("region", { name: "对话" })
+    .getByRole("button", { name: /^新对话/ })
+    .click();
   await expect(draft).toHaveValue("保留在笔记的草稿");
 
   await page.getByRole("button", { name: "打开笔记", exact: true }).click();
@@ -118,9 +232,7 @@ test("笔记直接显示列表，选择和关闭页签时保留草稿", async ({
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await closeNote(secondNote);
-  await expect(
-    page.getByRole("heading", { name: "页签测试笔记甲" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: firstNote })).toBeVisible();
   await closeNote(firstNote);
   await expect(list).toBeVisible();
   await expect(picker).toHaveCount(0);
@@ -213,8 +325,12 @@ test("独立新建笔记并在离开编辑时处理未保存的内容", async ({
   await expect(title).toHaveValue(second);
 
   let rejectSave = true;
-  await page.route("**/local-api/v1/user/state", async (route) => {
-    if (rejectSave && route.request().method() === "PUT") {
+  await page.route("**/local-api/v1/user/records", async (route) => {
+    if (
+      rejectSave &&
+      route.request().method() === "PUT" &&
+      route.request().postData()?.includes(second)
+    ) {
       rejectSave = false;
       await route.fulfill({
         status: 503,
@@ -274,12 +390,17 @@ test("独立新建笔记并在离开编辑时处理未保存的内容", async ({
   ).toBeVisible();
 });
 
-test("上下拖动笔记本和笔记后，刷新保留顺序", async ({ page }) => {
+test("上下拖动笔记本和笔记、跨笔记本移动后，刷新保留顺序和归属", async ({
+  page,
+}) => {
   await page.goto("/");
   const notes = page.getByRole("button", { name: "笔记", exact: true });
   await notes.click();
   const books = page.getByRole("navigation", { name: "笔记本" });
-  const book = `排序验收 ${Date.now()}`;
+  const stamp = Date.now();
+  const book = `排序验收 ${stamp}`;
+  const firstNote = `排序甲 ${stamp}`;
+  const secondNote = `排序乙 ${stamp}`;
   await books.getByRole("button", { name: "新建笔记本" }).click();
   const createBook = page.getByRole("dialog", { name: "新建笔记本" });
   await createBook.getByRole("textbox", { name: "名称" }).fill(book);
@@ -288,7 +409,7 @@ test("上下拖动笔记本和笔记后，刷新保留顺序", async ({ page }) 
   await expect(bookButton).toHaveAttribute("aria-pressed", "true");
   const list = page.getByRole("group", { name: `${book}条目`, exact: true });
   const reader = page.getByRole("region", { name: "笔记阅读区" });
-  for (const title of ["排序甲", "排序乙"]) {
+  for (const title of [firstNote, secondNote]) {
     await list.getByRole("button", { name: "新建笔记" }).click();
     await page
       .getByRole("dialog", { name: "新建笔记" })
@@ -306,63 +427,84 @@ test("上下拖动笔记本和笔记后，刷新保留顺序", async ({ page }) 
       .getByRole("button", { name: `关闭笔记：${title}`, exact: true })
       .click();
   }
-  const handle = (title: string) =>
-    page.getByRole("button", { name: `调整顺序：${title}`, exact: true });
+  const preview = page.locator("[data-reorder-preview]");
+  const bookRows = books.locator("[data-reorder-id]");
+  const firstBookButton = bookRows.locator("> button[aria-pressed]").first();
+  const firstBookTitle = await firstBookButton.getAttribute("aria-label");
+  if (!firstBookTitle) throw new Error("未找到第一个笔记本");
+  const bookHandle = (name: string) =>
+    books.getByRole("button", { name: `调整顺序：${name}`, exact: true });
+  const noteButton = (name: string) =>
+    list.getByRole("button", { name, exact: true });
   async function drag(
-    source: string,
-    target: string,
-    edge: "before" | "after",
+    source: import("@playwright/test").Locator,
+    target: import("@playwright/test").Locator,
+    edge?: "before" | "after",
   ) {
-    const from = await handle(source).boundingBox();
-    const to = await handle(target).boundingBox();
-    if (!from || !to) throw new Error("未找到拖动把手");
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-    await page.mouse.down();
-    const targetY = edge === "before" ? to.y + 3 : to.y + to.height - 3;
-    await page.mouse.move(to.x + to.width / 2, targetY, { steps: 12 });
-    await expect(handle(target).locator("..")).toHaveAttribute(
-      "data-drop-edge",
-      edge,
+    const from = (await source.boundingBox())!;
+    const to = (await target.boundingBox())!;
+    await page.mouse.move(
+      from.x + Math.min(70, from.width / 2),
+      from.y + from.height / 2,
     );
+    await page.mouse.down();
+    await page.mouse.move(
+      to.x + Math.min(70, to.width / 2),
+      edge === "before"
+        ? to.y + 2
+        : edge === "after"
+          ? to.y + to.height - 2
+          : to.y + to.height / 2,
+      { steps: 12 },
+    );
+    await expect(preview).toBeVisible();
+    if (edge) await expect(target).toHaveAttribute("data-drop-edge", edge);
+    else await expect(target).toHaveAttribute("data-move-active", "true");
     await page.mouse.up();
+    await expect(preview).toHaveCount(0);
   }
-  const firstBook = await books
-    .locator("[data-reorder-id] > button")
-    .first()
-    .getAttribute("aria-label");
-  await drag(book, firstBook!, "before");
-  await expect(
-    books.locator("[data-reorder-id] > button").first(),
-  ).toHaveAttribute("aria-label", book);
-  await expect(bookButton).toHaveAttribute("aria-pressed", "true");
-  await drag("排序甲", "排序乙", "before");
-  const noteButtons = list.locator("[data-reorder-id] > button:first-child");
-  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
-  await drag("排序甲", "排序乙", "after");
-  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序乙");
-  await handle("排序甲").press("ArrowUp");
-  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
-
-  const from = await handle("排序甲").boundingBox();
-  const otherColumn = await handle(firstBook!).boundingBox();
-  if (!from || !otherColumn) throw new Error("未找到拖动把手");
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(
-    otherColumn.x + otherColumn.width / 2,
-    otherColumn.y + otherColumn.height / 2,
-    { steps: 10 },
+  await drag(
+    bookHandle(book),
+    bookHandle(firstBookTitle).locator(".."),
+    "before",
   );
-  await page.mouse.up();
-  await expect(noteButtons).toHaveCount(2);
-  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
+  await expect(firstBookButton).toHaveAttribute("aria-label", book);
+  await drag(
+    noteButton(firstNote),
+    noteButton(secondNote).locator(".."),
+    "before",
+  );
+  const noteButtons = list.locator("[data-reorder-id] > button[aria-pressed]");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", firstNote);
+  await drag(
+    noteButton(firstNote),
+    noteButton(secondNote).locator(".."),
+    "after",
+  );
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", secondNote);
   await page.reload();
   await notes.click();
-  await expect(
-    books.locator("[data-reorder-id] > button").first(),
-  ).toHaveAttribute("aria-label", book);
+  await expect(firstBookButton).toHaveAttribute("aria-label", book);
   await expect(bookButton).toHaveAttribute("aria-pressed", "true");
-  await expect(noteButtons.first()).toHaveAttribute("aria-label", "排序甲");
+  await expect(noteButtons.first()).toHaveAttribute("aria-label", secondNote);
+
+  // 拖到其他笔记本是移动；重开后原列表和目标列表应同时保持正确归属。
+  const destination = books
+    .getByRole("button", { name: firstBookTitle, exact: true })
+    .locator("..");
+  await drag(noteButton(firstNote), destination);
+  await expect(noteButtons).toHaveCount(1);
+  await page.reload();
+  await notes.click();
+  await expect(noteButton(firstNote)).toHaveCount(0);
+  await books
+    .getByRole("button", { name: firstBookTitle, exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("group", { name: `${firstBookTitle}条目`, exact: true })
+      .getByRole("button", { name: firstNote, exact: true }),
+  ).toBeVisible();
 });
 
 test("显示设置可切换夜间模式", async ({ page }) => {
@@ -379,7 +521,7 @@ test("显示设置可切换夜间模式", async ({ page }) => {
   await expect(page.getByRole("slider", { name: "对话字号" })).toHaveCount(0);
 });
 
-test("聊天栏即时预览并保存对话字号，题目字号保持原值", async ({ page }) => {
+test("聊天栏即时预览并保存对话字号", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "学科", exact: true }).click();
   await page
@@ -387,28 +529,10 @@ test("聊天栏即时预览并保存对话字号，题目字号保持原值", as
     .getByRole("button", { name: "高等数学", exact: true })
     .click();
   await page
-    .locator('[aria-label="资料类型"]')
-    .getByRole("button", { name: "题目", exact: true })
+    .getByRole("region", { name: "学习资料列表" })
+    .getByRole("button", { name: /^高等数学示例教材/ })
     .click();
-  const set = page
-    .locator("details")
-    .filter({ has: page.locator("summary", { hasText: "高等数学题目" }) });
-  await expect(set).toBeVisible();
-  await expect(set).toHaveJSProperty("open", false);
-  await set.locator("summary").click();
-  await set.getByRole("button", { name: /^平方根函数的极限 M001/ }).click();
-  await expect(
-    page
-      .getByRole("region", { name: "题目阅读栏" })
-      .locator("footer")
-      .getByRole("button", { name: "双向引用", exact: true }),
-  ).toBeVisible();
-  const question = page.locator(
-    '[aria-label="题目阅读栏"] [class*="question"]',
-  );
-  const readingSize = await question
-    .first()
-    .evaluate((el) => getComputedStyle(el).fontSize);
+  await expect(page.getByLabel("资料页码")).toBeVisible();
   const chat = page.getByRole("region", { name: "聊天栏" });
   const input = chat.locator("textarea");
   await chat.getByRole("button", { name: "调整对话字号" }).click();
@@ -419,7 +543,7 @@ test("聊天栏即时预览并保存对话字号，题目字号保持原值", as
   await expect(input).toHaveCSS("font-size", "21px");
   const saved = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/local-api/v1/user/state") &&
+      response.url().endsWith("/local-api/v1/user/records") &&
       response.request().method() === "PUT" &&
       response.request().postData()?.includes('"chatFontSize":8') === true &&
       response.ok(),
@@ -427,7 +551,6 @@ test("聊天栏即时预览并保存对话字号，题目字号保持原值", as
   await slider.press("Home");
   await saved;
   await expect(input).toHaveCSS("font-size", "8px");
-  await expect(question.first()).toHaveCSS("font-size", readingSize);
   await slider.press("Escape");
   await page.reload();
   await expect(input).toHaveCSS("font-size", "8px");

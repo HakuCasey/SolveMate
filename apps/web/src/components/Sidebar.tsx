@@ -15,7 +15,7 @@ import {
   Check,
   CircleHelp,
   Cpu,
-  Download,
+  Compass,
   Library,
   LogOut,
   MessagesSquare,
@@ -26,13 +26,14 @@ import {
   School,
   MessageSquarePlus,
   SlidersHorizontal,
+  Settings as SettingsIcon,
   Sun,
   UserRoundPlus,
 } from "lucide-react";
 import type { Settings } from "@solvemate/contracts";
 import type { AiService } from "../ai/useAiService";
 import { AiSettings } from "./AiSettings";
-import { ContentServiceSettings } from "./ContentServiceSettings";
+import { GeneralSettingsDialog } from "./GeneralSettingsDialog";
 import { StudyFootprint, StudyAchievements } from "./StudyOverview";
 import wordmark from "../assets/solvemate-wordmark.png";
 import { findTheme, themes } from "../theme/presets";
@@ -69,6 +70,7 @@ const navigationItems = [
   { view: "notes", label: "笔记", icon: NotebookPen },
   { view: "teaching", label: "教研室", icon: School },
   { view: "robots", label: "机器人", icon: Bot },
+  { view: "content", label: "发现", icon: Compass },
 ] as const;
 
 const projectUrl = "https://github.com/HakuCasey/SolveMate";
@@ -185,9 +187,10 @@ export function Sidebar({
 }: SidebarProps) {
   const { collapsed } = useSidebarLayout();
   const [petOpen, setPetOpen] = useState(false);
+  const [generalSettingsOpen, setGeneralSettingsOpen] = useState(false);
   const petName = settings.petName === undefined ? "小黑" : settings.petName;
   const [settingsMenu, setSettingsMenu] = useState<
-    "closed" | "menu" | "display" | "ai" | "content" | "help"
+    "closed" | "menu" | "display" | "ai" | "help"
   >("closed");
   const settingsOpen = settingsMenu !== "closed";
   const settingsPanel =
@@ -199,10 +202,7 @@ export function Sidebar({
   }
 
   // 菜单与子气泡共用一个状态；迟到的关闭事件不能关闭另一个气泡或重开菜单。
-  function setSettingsPanel(
-    panel: "display" | "ai" | "content" | "help",
-    open: boolean,
-  ) {
+  function setSettingsPanel(panel: "display" | "ai" | "help", open: boolean) {
     setSettingsMenu((current) => {
       if (current === "closed") return current;
       return open ? panel : current === panel ? "menu" : current;
@@ -464,31 +464,16 @@ export function Sidebar({
                   </fieldset>
                 </PopoverPanel>
               </Popover.Root>
-              <Popover.Root
-                open={settingsPanel === "content"}
-                onOpenChange={(open) => setSettingsPanel("content", open)}
+              <button
+                className={styles.settingsItem}
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setGeneralSettingsOpen(true);
+                }}
               >
-                <Popover.Trigger className={styles.settingsItem}>
-                  <Download aria-hidden="true" />
-                  <span>社区内容</span>
-                </Popover.Trigger>
-                <PopoverPanel
-                  className={styles.popover}
-                  width={324}
-                  side="right"
-                  align="end"
-                  sideOffset={12}
-                  collisionPadding={12}
-                  aria-label="社区内容设置"
-                  onCloseAutoFocus={(event) => event.preventDefault()}
-                >
-                  <ContentServiceSettings
-                    settings={settings}
-                    onSave={onSettingsChange}
-                    onOpenContent={() => navigate("content")}
-                  />
-                </PopoverPanel>
-              </Popover.Root>
+                <SettingsIcon aria-hidden="true" />
+                <span>通用设置</span>
+              </button>
               <button
                 className={styles.settingsItem}
                 onClick={() => {
@@ -546,6 +531,9 @@ export function Sidebar({
         </div>
         {children}
       </div>
+      {generalSettingsOpen && (
+        <GeneralSettingsDialog onClose={() => setGeneralSettingsOpen(false)} />
+      )}
     </nav>
   );
 }

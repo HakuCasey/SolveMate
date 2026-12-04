@@ -76,3 +76,33 @@ describe("content service address", () => {
     expect(listen).toHaveBeenCalledTimes(2);
   });
 });
+
+// 构建默认值与用户保存的覆盖值分别验证，避免把源码版地址带入桌面安装包。
+describe("content service build defaults", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  it.each([
+    ["", "", "http://127.0.0.1:8000/api/v1"],
+    ["1", "", "https://hakucasey.github.io/SolveMate/community"],
+    [
+      "1",
+      "https://content.example.com/custom",
+      "https://content.example.com/custom",
+    ],
+  ])(
+    "resolves desktop=%s and build override=%s",
+    async (desktop, override, expected) => {
+      vi.stubEnv("VITE_DESKTOP", desktop);
+      vi.stubEnv("VITE_CONTENT_API_URL", override);
+      vi.resetModules();
+      const settings = await import("./settings");
+      expect(settings.DEFAULT_CONTENT_SERVICE_URL).toBe(expected);
+      expect(settings.contentApiBase(undefined)).toBe(expected);
+      expect(
+        settings.contentApiBase("https://private.example.com/community"),
+      ).toBe("https://private.example.com/community");
+    },
+  );
+});

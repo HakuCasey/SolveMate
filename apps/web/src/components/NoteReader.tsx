@@ -1,4 +1,11 @@
-import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { SquarePen } from "lucide-react";
 import {
   truncateNoteTitle,
@@ -11,7 +18,12 @@ import { Markdown } from "./Markdown";
 import { NoteDisplay } from "./NoteDisplay";
 import { ReaderFooter } from "./ReaderFooter";
 import { NoteFormatBar } from "./NoteFormatBar";
-import type { NoteFormatCommand } from "./NoteBodyEditor";
+import type {
+  NoteBodyFocus,
+  NoteFormatCommand,
+  NoteImageTarget,
+} from "./NoteBodyEditor";
+import { uploadNoteImages } from "./note-images";
 import type { NoteMode } from "./note-format";
 import {
   canSaveNoteDraft,
@@ -58,8 +70,22 @@ export function NoteReader({
   const body = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const command = useRef<NoteFormatCommand | null>(null);
+  const focusBody = useRef<NoteBodyFocus | null>(null);
+  const imageTarget = useRef<NoteImageTarget | null>(null);
+  const dropCaret = useRef<HTMLSpanElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const fileInsertion = useRef<
+    ReturnType<NoteImageTarget>["insert"] | undefined
+  >(undefined);
+  const imageUpload = useRef<AbortController | null>(null);
+  const [insertingImage, setInsertingImage] = useState(false);
+  const [imageError, setImageError] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
+  const editing = !!draft;
   const creating = draft?.kind === "new";
+  useLayoutEffect(() => {
+    if (editing) return () => imageUpload.current?.abort();
+  }, [editing]);
   useLayoutEffect(() => {
     if (creating) titleInput.current?.focus();
   }, [id, creating]);
@@ -73,6 +99,39 @@ export function NoteReader({
     ({ text }) => noteReference(note!, text),
     false,
   );
+
+  async function insertImages(
+    files: File[],
+    insert = imageTarget.current?.().insert,
+  ) {
+    if (
+      !files.length ||
+      !draft ||
+      draft.saving ||
+      imageUpload.current ||
+      !insert
+    )
+      return;
+
+    const upload = new AbortController();
+    imageUpload.current = upload;
+    setImageError("");
+    setInsertingImage(true);
+    try {
+      const images = await uploadNoteImages(files, upload.signal);
+      if (!upload.signal.aborted) insert(images);
+    } catch (failure) {
+      if (!upload.signal.aborted) {
+        setImageError(
+          failure instanceof Error ? failure.message : "图片未能插入，请重试。",
+        );
+      }
+    } finally {
+      imageUpload.current = null;
+      setInsertingImage(false);
+    }
+  }
+
   return (
     <section
       className={styles.note}
@@ -89,14 +148,23 @@ export function NoteReader({
               <button
                 type="button"
                 className={styles.save}
-                disabled={draft.saving || !canSaveNoteDraft(draft)}
+                disabled={
+                  draft.saving || insertingImage || !canSaveNoteDraft(draft)
+                }
                 onClick={onSave}
               >
                 {draft.saving ? "保存中…" : "保存"}
               </button>
             </>
           ) : (
-            <button type="button" className={styles.edit} onClick={onEdit}>
+            <button
+              type="button"
+              className={styles.edit}
+              onClick={() => {
+                setImageError("");
+                onEdit();
+              }}
+            >
               <SquarePen aria-hidden="true" />
               编辑笔记
             </button>
@@ -104,10 +172,38 @@ export function NoteReader({
         </div>,
       )}
       {draft && (
-        <NoteFormatBar
-          apply={(format) => command.current?.(format)}
-          disabled={draft.saving}
-        />
+        <>
+          <NoteFormatBar
+            apply={(format) => command.current?.(format)}
+            insertImage={() => {
+              fileInsertion.current = imageTarget.current?.().insert;
+              if (fileInsertion.current) imageInput.current?.click();
+            }}
+            disabled={draft.saving || insertingImage}
+          />
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              const insert = fileInsertion.current;
+              fileInsertion.current = undefined;
+              void insertImages(files, insert);
+            }}
+          />
+          {(insertingImage || imageError) && (
+            <div
+              role={imageError ? "alert" : "status"}
+              className={styles.editNotice}
+            >
+              {imageError || "正在插入图片…"}
+            </div>
+          )}
+        </>
       )}
       {draft?.error && (
         <div
@@ -130,7 +226,21 @@ export function NoteReader({
         <article
           className={styles.notePaper}
           data-paper={paper}
+          data-editing={editing || undefined}
           aria-label="笔记正文"
+          onMouseDown={(event) => {
+            if (
+              editing &&
+              !draft.saving &&
+              !insertingImage &&
+              event.button === 0 &&
+              event.target === event.currentTarget &&
+              focusBody.current
+            ) {
+              event.preventDefault();
+              focusBody.current(event);
+            }
+          }}
         >
           <header className={styles.noteHeading}>
             {draft ? (
@@ -158,11 +268,74 @@ export function NoteReader({
               ))}
             </div>
           )}
+          {!!note?.sourceLabels?.length && (
+            <p className={styles.sourceLabels}>
+              来源：{note.sourceLabels.join(" · ")}
+            </p>
+          )}
           <div
             className={styles.noteBody}
             ref={body}
-            {...(draft ? {} : selection)}
+            {...(draft
+              ? {
+                  onPasteCapture: (event: React.ClipboardEvent) => {
+                    const images = Array.from(event.clipboardData.files).filter(
+                      (file) => file.type.startsWith("image/"),
+                    );
+                    if (!images.length) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void insertImages(images);
+                  },
+                  onDragOverCapture: (event: React.DragEvent) => {
+                    if (!event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    const marker = dropCaret.current;
+                    if (!marker) return;
+                    const caret =
+                      !insertingImage && !draft.saving
+                        ? imageTarget.current?.(event.nativeEvent).caret
+                        : undefined;
+                    marker.hidden = !caret || caret.bottom <= caret.top;
+                    if (!caret) return;
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    marker.style.left = `${caret.left - bounds.left}px`;
+                    marker.style.top = `${caret.top - bounds.top}px`;
+                    marker.style.height = `${caret.bottom - caret.top}px`;
+                  },
+                  onDragLeaveCapture: (event: React.DragEvent) => {
+                    if (
+                      dropCaret.current &&
+                      !(
+                        event.relatedTarget instanceof Node &&
+                        event.currentTarget.contains(event.relatedTarget)
+                      )
+                    ) {
+                      dropCaret.current.hidden = true;
+                    }
+                  },
+                  onDropCapture: (event: React.DragEvent) => {
+                    if (dropCaret.current) dropCaret.current.hidden = true;
+                    const files = Array.from(event.dataTransfer.files);
+                    if (!files.length) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void insertImages(
+                      files,
+                      imageTarget.current?.(event.nativeEvent).insert,
+                    );
+                  },
+                }
+              : selection)}
           >
+            {draft && (
+              <span
+                ref={dropCaret}
+                className={styles.dropCaret}
+                aria-hidden="true"
+                hidden
+              />
+            )}
             {draft ? (
               <Suspense fallback={<p role="status">正在打开编辑器…</p>}>
                 <NoteBodyEditor
@@ -170,6 +343,9 @@ export function NoteReader({
                   mode={draft.mode}
                   value={draft.content}
                   command={command}
+                  focusBody={focusBody}
+                  imageTarget={imageTarget}
+                  insertingImage={insertingImage}
                   disabled={draft.saving}
                   onChange={(content) => onDraftChange({ content })}
                   onUnsupported={() =>
@@ -181,7 +357,7 @@ export function NoteReader({
                 />
               </Suspense>
             ) : (
-              <Markdown>{note?.content ?? ""}</Markdown>
+              <Markdown noteImages>{note?.content ?? ""}</Markdown>
             )}
           </div>
         </article>
@@ -193,7 +369,7 @@ export function NoteReader({
             mode={draft?.mode ?? "visual"}
             onPaper={onPaper}
             onMode={onMode}
-            disabled={!!draft?.saving}
+            disabled={!!draft?.saving || insertingImage}
           />
         }
         end={referenceLinks}

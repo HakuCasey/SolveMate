@@ -31,7 +31,7 @@ def test_community_uses_same_edits_and_version_reader(library):
     item = library.delete(ident, item["revision"])
     assert item["deletedAt"] is not None
     assert library.page(ident, version, 1)["text"]
-    assert library.user.db.execute("SELECT count(*) FROM materials").fetchone()[0] == 4
+    assert library.user.db.execute("SELECT count(*) FROM materials").fetchone()[0] == 2
 
 
 def test_conflict_does_not_overwrite_name_or_move(library):
@@ -103,7 +103,7 @@ def test_new_version_preserves_local_title_subject_and_sibling(library):
     from copy import deepcopy
 
     original = library.get("calculus:textbooks:B001")
-    sibling = library.get("calculus:questions")
+    sibling = library.get("c-language:textbooks:CB001")
     renamed = library.rename(original["id"], "我的高数", original["revision"])
     moved = library.assign_course(original["id"], None, renamed["revision"])
     new = deepcopy(moved["version"])
@@ -120,19 +120,18 @@ def test_new_version_preserves_local_title_subject_and_sibling(library):
     assert library.page(updated["id"], updated["currentVersion"], 1)["text"]
 
 
-def test_question_location_uses_same_reader_and_fixed_version(library):
+def test_page_location_uses_same_reader_and_fixed_version(library):
     from solvemate_local.models import ReadingReference
 
-    item = library.get("calculus:questions")
-    questions = library.questions(item["id"], item["currentVersion"])
+    item = library.get("calculus:textbooks:B001")
     location = {
         "materialId": item["id"],
         "contentVersion": item["currentVersion"],
-        "questionId": questions[0]["id"],
+        "pageNumber": 1,
     }
     reference = ReadingReference(
         title=item["title"],
-        content=questions[0]["question"],
+        content=library.page(item["id"], item["currentVersion"], 1)["text"],
         selection=None,
         material=location,
         quoteKind="page",
@@ -140,11 +139,9 @@ def test_question_location_uses_same_reader_and_fixed_version(library):
     library.validate_reference(reference)
     library.delete(item["id"], item["revision"])
     library.validate_reference(reference)
-    with pytest.raises(MaterialError, match="不存在"):
+    with pytest.raises(MaterialError):
         library.validate_reference(
-            reference.model_copy(
-                update={"material": {**location, "questionId": "missing"}}
-            )
+            reference.model_copy(update={"material": {**location, "pageNumber": 9999}})
         )
 
 

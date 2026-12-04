@@ -13,7 +13,7 @@
   width: min(460px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   overflow: auto;
-  padding: 24px;
+  padding: 16px;
   border: 1px solid var(--sm-line);
   border-radius: 18px;
   background: var(--sm-paper);
@@ -55,13 +55,17 @@
 }
 .fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 26px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
 }
 .fields > label {
-  margin-top: 9px;
   font: var(--sm-ui-body-font);
+}
+.fields > .reset,
+.fields > .hint {
+  grid-column: 2;
 }
 .filename,
 .location {
@@ -71,7 +75,7 @@
   gap: 10px;
   border: 1px solid var(--sm-line);
   border-radius: 9px;
-  padding: 10px 12px;
+  padding: 6px 9px;
   background: var(--sm-ground);
 }
 .filename:focus-within {
@@ -133,8 +137,11 @@
   line-height: 1.6;
   margin: 2px 0 0;
 }
+.feedback:empty {
+  display: none;
+}
 .feedback {
-  margin-top: 14px;
+  margin-top: 8px;
 }
 .error {
   color: var(--sm-danger);
@@ -177,8 +184,8 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 22px;
-  padding-top: 18px;
+  margin-top: 12px;
+  padding-top: 9px;
   border-top: 1px solid var(--sm-line);
 }
 .actions button {
@@ -186,9 +193,8 @@
   justify-content: center;
   align-items: center;
   gap: 6px;
-  min-width: 84px;
-  min-height: 36px;
-  padding: 8px 15px;
+  min-height: 32px;
+  padding: 6px 11px;
   border: 1px solid var(--sm-line);
   border-radius: 8px;
   font-size: 13px;

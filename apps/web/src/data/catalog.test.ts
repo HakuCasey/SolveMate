@@ -72,24 +72,17 @@ describe("built-in study content", () => {
     };
     expect(() => assertAppData(invalidTurn)).toThrow();
   });
-  it("loads all questions, textbook chapters, and memory references", () => {
-    expect(courses.map((course) => course.questions.length)).toEqual([24, 12]);
+  it("loads textbooks and memory without a question bank", () => {
     for (const course of courses) {
+      expect(course).not.toHaveProperty("questions");
       expect(course.textbooks[0]?.chapters).toHaveLength(6);
       expect(course.memory.learningPoints).toHaveLength(12);
       expect(course.memory.discussionPoints).toHaveLength(6);
-      const questionIds = new Set(
-        course.questions.map((question) => question.id),
-      );
-      expect(questionIds.size).toBe(course.questions.length);
       for (const point of [
         ...course.memory.learningPoints,
         ...course.memory.discussionPoints,
-      ]) {
-        expect(
-          point.source.question_ids.every((id) => questionIds.has(id)),
-        ).toBe(true);
-      }
+      ])
+        expect(point.source).not.toHaveProperty("question_ids");
     }
   });
 
@@ -112,25 +105,21 @@ describe("built-in study content", () => {
     const first = createInitialData();
     first.robots.length = 0;
     first.noteLibrary!.notebooks.length = 0;
+    first.noteLibrary!.notes[0].content = "用户编辑";
     const second = createInitialData();
-    expect(second.robots).toHaveLength(3);
+    expect(second.robots).toHaveLength(2);
     expect(second.conversations).toEqual([]);
-    expect(second.noteLibrary!.notes).toEqual([]);
+    expect(second.noteLibrary!.notes.map((note) => note.id)).toEqual([
+      "builtin-note-svm",
+    ]);
     expect(second.noteLibrary!.notebooks.map((item) => item.id)).toEqual([
       "notebook-unclassified",
     ]);
     expect(second.settings.fontSize).toBe(12);
+    expect(second.noteLibrary!.notes[0].content).toContain("## 2. 软间隔");
   });
 
-  it("reads a selected question or PDF page from its own course", () => {
-    const question = getCurrentContent({
-      courseId: "c-language",
-      version: "example-1",
-      kind: "questions",
-      itemId: "C008",
-      chapterIndex: 0,
-    });
-    expect(question.content).toContain("sizeof");
+  it("reads a selected PDF page from its own course", () => {
     const chapter = getCurrentContent({
       courseId: "calculus",
       version: "example-1",
@@ -145,18 +134,19 @@ describe("built-in study content", () => {
       getCurrentContent({
         courseId: "calculus",
         version: "example-1",
-        kind: "questions",
+        kind: "textbooks",
+        pageNumber: 1,
         itemId: "C008",
         chapterIndex: 0,
       }),
-    ).toThrow("Question was not found");
+    ).toThrow("Textbook PDF was not found");
   });
 
-  it("rejects an unknown saved question before restoring the page", () => {
+  it("rejects an unknown saved textbook before restoring the page", () => {
     const data = createInitialData();
     data.selection.itemId = "M999";
     expect(() => validateContentReferences(data)).toThrow(
-      "Question was not found",
+      "Textbook PDF was not found",
     );
     expect(data.selection.itemId).toBe("M999");
   });

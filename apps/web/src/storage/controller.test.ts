@@ -407,7 +407,7 @@ it("restores unsaved old note content using the current metadata without changin
 });
 
 it("keeps the workspace available after a read failure and never saves its empty display state", async () => {
-  const { createInitialData: freshData } = await import("../data/catalog");
+  const { createEmptyData: freshData } = await import("../data/catalog");
   const fallback = freshData(),
     save = vi.fn(async () => {}),
     preserve = vi.fn(async () => {});
@@ -428,7 +428,7 @@ it("keeps the workspace available after a read failure and never saves its empty
       ...old,
       drafts: { general: { text: "未保存的输入", references: [] } },
     })),
-  ).rejects.toThrow("原记录尚未读取成功");
+  ).rejects.toThrow("用户数据尚未读取成功");
   expect(save).not.toHaveBeenCalled();
   expect(preserve).toHaveBeenCalled();
   expect(controller.snapshot().loadState).toBe("error");
@@ -461,4 +461,31 @@ it("retries the failed committed change instead of saving the unchanged old conf
   await controller.retry();
   expect(controller.readData()?.settings.fontSize).toBe(21);
   expect(save.mock.lastCall?.[0].settings.fontSize).toBe(21);
+});
+
+it("reports the robot operation on a stale-window save and preserves that window's data", async () => {
+  const { operations } = await import("../operations/store");
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const before = createStudyFixture();
+  const controller = new LocalDataController({
+    load: async () => before,
+    save: async () => {
+      throw new LocalDataConflictError();
+    },
+  });
+  controller.initialize(before);
+  await expect(
+    controller.commit((previous) => ({
+      ...previous,
+      robots: previous.robots.map((robot, index) =>
+        index ? robot : { ...robot, name: "另一窗口改名" },
+      ),
+    })),
+  ).rejects.toBeInstanceOf(LocalDataConflictError);
+  expect(controller.readData()?.robots).toEqual(before.robots);
+  expect(
+    operations
+      .snapshot()
+      .diagnostics.find((item) => item.label === "重命名机器人配置")?.status,
+  ).toBe("failed");
 });

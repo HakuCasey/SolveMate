@@ -1,6 +1,10 @@
 import type { AppData } from "@solvemate/contracts";
 import { assertAppData } from "../data/validation";
-import { logError } from "../logger";
+import {
+  applyRecords,
+  type RecordChange,
+  type RecordWriteOptions,
+} from "./application-records";
 import {
   LocalDataConflictError,
   type AppStorage,
@@ -9,8 +13,6 @@ import {
 } from "./index";
 import {
   userCache,
-  writerId,
-  userStorageStatus,
   publishStorageStatus,
   localRequest,
   LocalServiceError,
@@ -18,14 +20,11 @@ import {
   cachedEnvelope,
   isRecordUpgradeFailure,
   readStartupState,
-  remember,
+  readCachedState,
+  rememberState,
+  rememberStateChanges,
   type StateEnvelope,
 } from "./local-client";
-import {
-  ensureUserStorage,
-  initialUserState,
-  MigrationRequired,
-} from "./migration";
 export {
   userCache,
   UserCache,
@@ -36,38 +35,14 @@ export {
   toBase64,
   fromBase64,
 } from "./local-client";
-export {
-  ensureUserStorage,
-  MigrationRequired,
-  resolveMigration,
-} from "./migration";
-
-/** 浏览器迁移失败单独报告；本机记录及课程仍可分别尝试读取。 */
-export async function prepareUserStorage(
-  force = false,
-): Promise<unknown | null> {
-  const previousFailure = userStorageStatus.snapshot().loadFailure;
-  try {
-    await ensureUserStorage(force);
-    if (
-      previousFailure instanceof MigrationRequired &&
-      userStorageStatus.snapshot().loadFailure === previousFailure
-    )
-      publishStorageStatus({ loadFailure: null });
-    return null;
-  } catch (error) {
-    const failure = error ?? new Error("浏览器记录未能读取，原记录已保留。");
-    publishStorageStatus({ loadFailure: failure });
-    return failure;
-  }
-}
-
 /** 页面保留现有存储接口；数据库版本由本机服务统一检查。 */
 export class LocalAppStorage implements AppStorage {
   private revision = 0;
+  private snapshotRevision = 0;
   private storeId = "";
+  private cached: AppData | null = null;
+  private readonly savedRevisions = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
-  constructor(private pendingId: string = crypto.randomUUID()) {}
   async preserve(record: UnsavedRecord) {
     await userCache.put(`unsaved:${record.id}`, {
       ...record,
@@ -81,40 +56,59 @@ export class LocalAppStorage implements AppStorage {
       .toArray();
     return rows
       .map((row) => row.value as UnsavedRecord)
-      .filter((record) => !record.storeId || record.storeId === this.storeId);
+      .filter((record) => record.storeId && record.storeId === this.storeId);
   }
   async forget(id: string) {
     await userCache.records.delete(`unsaved:${id}`);
   }
   private async accept(saved: StateEnvelope) {
+    if (
+      this.storeId === saved.storeId &&
+      saved.revision < this.revision &&
+      this.cached
+    )
+      return { value: this.cached, previousStoreId: undefined };
     const previousStoreId =
       this.storeId !== saved.storeId ? this.storeId || undefined : undefined;
-    if (previousStoreId) this.pendingId = crypto.randomUUID();
     this.revision = saved.revision;
+    this.snapshotRevision = saved.revision;
     this.storeId = saved.storeId;
-    await remember("state", saved);
+    this.cached = saved.value;
+    this.savedRevisions.clear();
+    await rememberState(saved);
     return { value: saved.value, previousStoreId };
   }
   async refresh(): Promise<RefreshedRecords> {
     await this.queue.catch(() => undefined);
-    const saved = await readStartupState();
-    // 重读只使用当前记录。编号仅用于区分应合并哪些修改。
-    const next = await this.accept(saved);
-    const failure = userStorageStatus.snapshot().loadFailure;
-    if (!(failure instanceof MigrationRequired))
-      publishStorageStatus({ loadFailure: null });
+    const next =
+      (await this.readChanges()) ??
+      (await this.accept(await readStartupState()));
+    publishStorageStatus({ loadFailure: null });
     return next;
   }
+
+  private async readChanges(): Promise<RefreshedRecords | null> {
+    if (!this.cached || !this.storeId) return null;
+    const storeId = this.storeId;
+    const since = this.snapshotRevision;
+    const query = new URLSearchParams({ storeId, since: String(since) });
+    const saved = await (await localRequest(`/records?${query}`)).json();
+    if (saved.storeId !== this.storeId || saved.changes === null) return null;
+    const changes = this.acceptRecords(saved, storeId);
+    if (saved.revision >= this.snapshotRevision) {
+      this.snapshotRevision = saved.revision;
+      for (const [key, revision] of this.savedRevisions)
+        if (revision <= this.snapshotRevision) this.savedRevisions.delete(key);
+    }
+    return { value: this.cached, previousStoreId: undefined, changes };
+  }
   async load(): Promise<AppData | null> {
-    const preparationFailure = await prepareUserStorage(
-      !userStorageStatus.snapshot().online,
-    );
-    if (isRecordUpgradeFailure(preparationFailure)) throw preparationFailure;
     await this.queue.catch(() => undefined);
     let saved: StateEnvelope;
     try {
-      saved = envelope(await (await localRequest("/state")).json());
+      saved = await readStartupState();
     } catch (error) {
+      if (isRecordUpgradeFailure(error)) throw error;
       if (
         !(error instanceof LocalServiceError) ||
         (error.code !== "unavailable" &&
@@ -124,28 +118,16 @@ export class LocalAppStorage implements AppStorage {
       )
         throw error;
       publishStorageStatus({ loadFailure: error });
-      saved = await cachedEnvelope(
-        (await userCache.get<StateEnvelope>("state")) ?? initialUserState(),
-      );
+      const cached = await readCachedState();
+      if (!cached?.value) throw error;
+      saved = await cachedEnvelope(cached);
       if (saved.value === null) throw error;
       // 仅用于离线显示以及标记未确认的修改，不参与下次正式读取。
       this.revision = saved.revision;
       this.storeId = saved.storeId;
       return saved.value;
     }
-    // 没有有效正式记录且旧记录未处理时，不能把读取失败解释成首次使用。
-    if (saved.value === null && preparationFailure) throw preparationFailure;
-    if (
-      preparationFailure &&
-      !(preparationFailure instanceof MigrationRequired)
-    )
-      logError("Failed to prepare older browser records.", preparationFailure);
-    publishStorageStatus({
-      loadFailure:
-        preparationFailure instanceof MigrationRequired
-          ? preparationFailure
-          : null,
-    });
+    publishStorageStatus({ loadFailure: null });
     return (await this.accept(saved)).value;
   }
   save(value: AppData): Promise<void> {
@@ -154,13 +136,6 @@ export class LocalAppStorage implements AppStorage {
     const task = this.queue
       .catch(() => undefined)
       .then(async () => {
-        // 先保留未确认的修改。断网、冲突或刷新后仍可在下一次启动时恢复。
-        await userCache.pending.put({
-          id: this.pendingId,
-          storeId: this.storeId,
-          value: copy,
-          updatedAt: Date.now(),
-        });
         let saved: StateEnvelope;
         try {
           // 防止用户换了本机数据目录后，旧页面把另一套记录覆盖。
@@ -187,16 +162,65 @@ export class LocalAppStorage implements AppStorage {
             throw new LocalDataConflictError();
           throw error;
         }
-        this.revision = saved.revision;
-        await remember("state", saved);
-        await userCache.pending
-          .delete(this.pendingId)
-          .catch((error: unknown) =>
-            logError("Failed to clear confirmed local changes.", error),
-          );
+        await this.accept(saved);
       });
     this.queue = task;
     return task;
   }
+
+  private acceptRecords(
+    saved: { storeId?: string; revision?: number; changes?: RecordChange[] },
+    storeId: string,
+  ) {
+    if (
+      saved.storeId !== storeId ||
+      this.storeId !== storeId ||
+      typeof saved.revision !== "number" ||
+      !Number.isSafeInteger(saved.revision) ||
+      !Array.isArray(saved.changes)
+    )
+      throw new LocalDataConflictError();
+    const revision = saved.revision;
+    if (revision < this.snapshotRevision) return [];
+    this.revision = Math.max(this.revision, revision);
+    const confirmedChanges = saved.changes.filter(({ kind, owner, id }) => {
+      const key = JSON.stringify([kind, owner, id]);
+      if ((this.savedRevisions.get(key) ?? 0) >= revision) return false;
+      this.savedRevisions.set(key, revision);
+      return true;
+    });
+    if (this.cached && confirmedChanges.length) {
+      this.cached = applyRecords(this.cached, confirmedChanges);
+      void rememberStateChanges(storeId, revision, confirmedChanges);
+    }
+    return confirmedChanges;
+  }
+
+  async readExecution(conversationId: string, turnId: string) {
+    const storeId = this.storeId;
+    const path = `/records/execution/${encodeURIComponent(conversationId)}/${encodeURIComponent(turnId)}`;
+    return this.acceptRecords(await (await localRequest(path)).json(), storeId);
+  }
+
+  async saveRecords(changes: RecordChange[], options?: RecordWriteOptions) {
+    if (!changes.length && !options?.consumeDraft) return [];
+    const storeId = this.storeId;
+    try {
+      const saved = await (
+        await localRequest("/records", {
+          method: "PUT",
+          body: JSON.stringify({ storeId, changes, ...options }),
+        })
+      ).json();
+      return this.acceptRecords(saved, storeId);
+    } catch (error) {
+      if (
+        error instanceof LocalServiceError &&
+        error.code === "revision_conflict"
+      )
+        throw new LocalDataConflictError();
+      throw error;
+    }
+  }
 }
-export const appStorage = new LocalAppStorage(writerId);
+export const appStorage = new LocalAppStorage();

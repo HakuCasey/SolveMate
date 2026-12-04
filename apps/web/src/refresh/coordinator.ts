@@ -11,7 +11,12 @@ export type DataScope =
   | "content"
   | "ai"
   | "study"
-  | "listOrders";
+  | "listOrders"
+  | "sendQueue"
+  | "paths"
+  | "directory"
+  | "discovery"
+  | "discoveryFavorites";
 const resourceNames: Record<DataScope, string> = {
   records: "对话、笔记和配置",
   materials: "资料列表",
@@ -20,6 +25,11 @@ const resourceNames: Record<DataScope, string> = {
   ai: "AI 配置",
   study: "学习时长",
   listOrders: "条目顺序",
+  sendQueue: "待发送消息",
+  paths: "输出与工作区路径",
+  directory: "用户数据目录",
+  discovery: "本地发现内容",
+  discoveryFavorites: "发现收藏",
 };
 interface Resource {
   read: () => Promise<unknown>;
@@ -180,7 +190,7 @@ export class DataRefreshCoordinator {
   recover(error: unknown, scopes: DataScope[]) {
     if (!isStaleData(error)) return;
     this.publish({
-      notice: "内容已变更，正在读取最新记录；未保存的输入仍保留。",
+      notice: "正在读取最新的用户数据。未保存的输入将保留。",
     });
     // 复用正在进行的读取，必要时补读一次；即使读取中再次报告错误，也不另建递归请求。
     void this.refresh(scopes, true, true);

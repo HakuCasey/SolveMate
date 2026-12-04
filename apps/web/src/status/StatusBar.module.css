@@ -111,8 +111,6 @@
 .appVersion {
   margin-inline-start: 8px;
   color: var(--sm-soft);
-  font-size: 11px;
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -226,7 +224,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 11px 12px;
+  padding: 8px 12px;
   text-align: left;
   background: var(--sm-ground);
   color: var(--sm-ink);
@@ -234,23 +232,20 @@
 .task:hover {
   background: var(--sm-active);
 }
-.taskCopy {
+.task strong {
   flex: 1;
   min-width: 0;
-}
-.task strong {
-  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: inherit;
   font-weight: 400;
 }
-.task small {
-  display: block;
+.taskMeta {
+  flex-shrink: 0;
   color: var(--sm-soft);
-  font-size: inherit;
-  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .task svg {
   width: 15px;

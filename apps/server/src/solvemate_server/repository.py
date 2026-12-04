@@ -94,8 +94,13 @@ class ContentRepository:
         except (OSError, ValidationError) as error:
             raise RepositoryError("Published content manifest is invalid.") from error
 
-    def tool_release(self, ident: str, version: str) -> tuple[TeachingTool, bytes]:
-        entry = next((item for item in self.catalog().tools if item.id == ident), None)
+    def tool_release(
+        self, ident: str, version: str, *, catalog=None
+    ) -> tuple[TeachingTool, bytes]:
+        entry = next(
+            (item for item in (catalog or self.catalog()).tools if item.id == ident),
+            None,
+        )
         if not entry or version not in entry.versions:
             raise ContentNotFound("Tool version was not found.")
         try:
@@ -107,8 +112,8 @@ class ContentRepository:
         except (OSError, ValidationError) as error:
             raise RepositoryError("Published tool is invalid.") from error
 
-    def discovery_release(self, version: str) -> DiscoveryCatalog:
-        release = self.catalog().discovery
+    def discovery_release(self, version: str, *, catalog=None) -> DiscoveryCatalog:
+        release = (catalog or self.catalog()).discovery
         if not release or version not in release.versions:
             raise ContentNotFound("Discovery version has not been published.")
         if not (self.root / "discovery" / f"{version}.json").is_file():
@@ -121,15 +126,15 @@ class ContentRepository:
         except (OSError, ValidationError) as error:
             raise RepositoryError("Published discovery catalog is invalid.") from error
 
-    def validate(self) -> PublishedCatalog:
-        catalog = self.catalog()
+    def validate(self, catalog: PublishedCatalog | None = None) -> PublishedCatalog:
+        catalog = catalog or self.catalog()
         if catalog.discovery:
             for version in catalog.discovery.versions:
-                self.discovery_release(version)
+                self.discovery_release(version, catalog=catalog)
         for course in catalog.courses:
             for version in course.versions:
                 self.release(course, version)
         for tool in catalog.tools:
             for version in tool.versions:
-                self.tool_release(tool.id, version)
+                self.tool_release(tool.id, version, catalog=catalog)
         return catalog

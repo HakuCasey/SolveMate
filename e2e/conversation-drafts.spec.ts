@@ -1,7 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
+import type { RecordChange } from "../apps/web/src/storage/application-records";
+import { mockAiSettings, mockSameServicePlan } from "./helpers/conversation";
 
 const recordsPath = "/local-api/v1/user/state";
+const writesPath = "/local-api/v1/user/records";
 const recordsHeaders = { "X-SolveMate-Client": "web" };
+
+test.beforeEach(async ({ page }) => {
+  // 保存与草稿测试使用模拟配置；隔离服务没有真实模型连接。
+  await mockAiSettings(page);
+  await mockSameServicePlan(page);
+});
 
 async function openChat(page: Page) {
   await page.goto("/");
@@ -25,7 +34,7 @@ test("刷新时恢复窗口里的未发送页签，未关闭前不进列表", as
   ).toHaveCount(0);
 });
 
-test("只添加页码的对话关闭后可从进行中恢复引用", async ({ page }) => {
+test("只添加页码的对话恢复后，发送失败时保留输入和引用", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "学科", exact: true }).click();
   const library = page.getByRole("region", { name: "资料选择" });
@@ -55,42 +64,95 @@ test("只添加页码的对话关闭后可从进行中恢复引用", async ({ pa
     chat.getByRole("textbox", { name: "向阅读助手提问" }),
   ).toHaveValue("");
   await expect(quote).toBeVisible();
-  await chat
-    .getByRole("textbox", { name: "向阅读助手提问" })
-    .fill("引用页码后发送");
-  await chat.getByRole("button", { name: "提问", exact: true }).click();
+  const input = chat.getByRole("textbox", { name: "向阅读助手提问" });
+  const send = chat.getByRole("button", { name: "提问", exact: true });
+  const question = "引用页码后发送";
+  const message = chat
+    .getByRole("article")
+    .getByText(question, { exact: true });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let rejected = false;
+  await page.route(`**${writesPath}`, async (route) => {
+    const request = route.request();
+    const changes: RecordChange[] = request.postDataJSON().changes;
+    if (
+      !rejected &&
+      changes.some(
+        (item) => item.kind === "messages" && `chat-tab-${item.owner}` === id,
+      )
+    ) {
+      rejected = true;
+      started.resolve();
+      await release.promise;
+      return route.fulfill({
+        status: 500,
+        json: { detail: "测试发送保存失败", code: "test_save_error" },
+      });
+    }
+    return route.continue();
+  });
+  await input.fill(question);
+  await send.click();
+  await started.promise;
+  try {
+    await expect(message).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(quote).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await expect(message).toHaveCount(0);
+  await expect(input).toHaveValue(question);
+  await expect(input).toBeFocused();
+  await expect(quote).toBeVisible();
+  await send.click();
   await expect(
-    history.getByRole("button", { name: "引用页码后发送", exact: true }),
+    history.getByRole("button", { name: question, exact: true }),
   ).toBeVisible();
+  await expect(message).toHaveCount(1);
   await expect(selected).toHaveAttribute("id", id);
   await expect(chat.getByRole("button", { name: /^删除引用/ })).toHaveCount(0);
 });
 
-test("首条消息保存期间关闭页签，只增加一条对话", async ({ page }) => {
+test("首条消息保存前立即显示，关闭页签只增加一条对话", async ({ page }) => {
   const { chat, history, id } = await openChat(page);
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let unsentSaves = 0;
-  await page.route(`**${recordsPath}`, async (route) => {
+  await page.route(`**${writesPath}`, async (route) => {
     const request = route.request();
     if (request.method() === "PUT") {
-      const candidate = request
-        .postDataJSON()
-        .value.conversations.find((item: { id: string }) => item.id === id);
-      if (candidate && !candidate.messages.length) unsentSaves++;
-      if (candidate?.messages.length) {
+      const changes: RecordChange[] = request.postDataJSON().changes;
+      const message = changes.some(
+        (item) => item.kind === "messages" && item.owner === id,
+      );
+      if (
+        !message &&
+        changes.some((item) => item.kind === "conversations" && item.id === id)
+      )
+        unsentSaves++;
+      if (message) {
         started.resolve();
         await release.promise;
       }
     }
     await route.continue();
   });
-  await chat
-    .getByRole("textbox", { name: "向阅读助手提问" })
-    .fill("点击发送后立即关闭");
+  const question = "点击发送后立即关闭";
+  const input = chat.getByRole("textbox", { name: "向阅读助手提问" });
+  await input.fill(question);
   await chat.getByRole("button", { name: "提问", exact: true }).click();
   await started.promise;
   try {
+    await expect(
+      chat.getByRole("article").getByText(question, { exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(chat.getByRole("article", { name: "机器人回复" })).toHaveCount(
+      0,
+    );
     await chat.getByRole("button", { name: /^关闭对话：新对话/ }).click();
     await expect(
       chat.getByRole("button", { name: /^关闭对话：新对话/ }),
@@ -100,7 +162,7 @@ test("首条消息保存期间关闭页签，只增加一条对话", async ({ pa
   }
   await expect(chat.getByRole("tab")).toHaveCount(0);
   await expect(
-    history.getByRole("button", { name: "点击发送后立即关闭", exact: true }),
+    history.getByRole("button", { name: question, exact: true }),
   ).toHaveCount(1);
   expect(unsentSaves).toBe(0);
   const response = await page.request.get(recordsPath, {
@@ -116,7 +178,7 @@ test("首条消息保存期间关闭页签，只增加一条对话", async ({ pa
 test("关闭保存失败时保留页签及输入，仍可重试关闭", async ({ page }) => {
   const { chat, history, tab, id } = await openChat(page);
   let shouldFail = true;
-  await page.route(`**${recordsPath}`, (route) => {
+  await page.route(`**${writesPath}`, (route) => {
     if (
       shouldFail &&
       route.request().method() === "PUT" &&
@@ -135,7 +197,7 @@ test("关闭保存失败时保留页签及输入，仍可重试关闭", async ({
   await input.fill(draft);
   const failure = page.waitForResponse(
     (response) =>
-      response.url().endsWith(recordsPath) && response.status() === 500,
+      response.url().endsWith(writesPath) && response.status() === 500,
   );
   await close.click();
   await failure;
@@ -154,6 +216,63 @@ test("关闭保存失败时保留页签及输入，仍可重试关闭", async ({
   expect((await response.json()).value.drafts[`conversation:${id}`].text).toBe(
     draft,
   );
+});
+
+test("发送绕过在途草稿写入，迟到的草稿不会恢复", async ({ page }) => {
+  const { chat, id } = await openChat(page);
+  const input = chat.getByRole("textbox", { name: "向阅读助手提问" });
+  const send = chat.getByRole("button", { name: "提问", exact: true });
+  await input.fill("第一条已经落盘的提问");
+  await send.click();
+  await expect(
+    chat.getByRole("article").getByText("第一条已经落盘的提问"),
+  ).toBeVisible();
+  await expect(send).toBeDisabled();
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const key = `conversation:${id}`;
+  await page.route(`**${writesPath}`, async (route) => {
+    const body = route.request().postDataJSON();
+    if (
+      body.draftWriteId &&
+      (body.changes as RecordChange[]).some(({ id: rowId }) => rowId === key)
+    ) {
+      held.resolve();
+      await release.promise;
+    }
+    return route.continue();
+  });
+  await input.fill("在途草稿");
+  await held.promise;
+  try {
+    await input.fill("这条消息不等草稿");
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(writesPath) &&
+        response.ok() &&
+        (response.request().postDataJSON().changes as RecordChange[]).some(
+          ({ kind, owner }) => kind === "messages" && owner === id,
+        ),
+    );
+    await send.click();
+    const response = await saved;
+    const changes: RecordChange[] = response.request().postDataJSON().changes;
+    expect(
+      changes.every(({ kind }) =>
+        ["messages", "turns", "conversations", "drafts", "root"].includes(kind),
+      ),
+    ).toBeTruthy();
+    await expect(
+      chat.getByRole("article").getByText("这条消息不等草稿"),
+    ).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  const state = await page.request.get(recordsPath, {
+    headers: recordsHeaders,
+  });
+  expect((await state.json()).value.drafts?.[key]).toBeUndefined();
+  await expect(input).toHaveValue("");
 });
 
 test("输入框随文字增高，上沿向上拖大且发送按钮留在底部", async ({ page }) => {
@@ -188,7 +307,8 @@ test("输入框随文字增高，上沿向上拖大且发送按钮留在底部",
   await grip.press("ArrowDown");
   await expect.poll(inputHeight).toBeCloseTo(initialHeight + 30, 0);
 
-  const draft = "第一行\n第二行\n第三行\n第四行\n第五行";
+  const draft =
+    "第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n第七行\n第八行";
   await input.fill(draft);
   await expect.poll(inputHeight).toBeCloseTo(initialHeight + 30, 0);
   await grip.dblclick();
@@ -211,4 +331,83 @@ test("输入框随文字增高，上沿向上拖大且发送按钮留在底部",
   await input.clear();
   await expect.poll(inputHeight).toBeCloseTo(initialHeight, 0);
   await expect(input).toHaveCSS("resize", "none");
+});
+
+test("首次发送和排队后继续输入，待发送列表紧靠输入框", async ({ page }) => {
+  const first = "测试首次发送后的焦点";
+  const next = "测试加入待发送后的焦点";
+  const followup = "继续输入下一条";
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(`**${writesPath}`, async (route) => {
+    const changes: RecordChange[] = route.request().postDataJSON().changes;
+    if (
+      changes.some(
+        ({ kind, after }) =>
+          kind === "messages" &&
+          (after?.value as { content?: string })?.content === first,
+      )
+    ) {
+      started.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  let items = [
+    {
+      id: "sample-queued-question",
+      revision: 1,
+      submitted: 1,
+      text: "第一条待发送消息",
+      references: [],
+      readingContext: null,
+    },
+  ];
+  await page.route("**/local-api/v1/user/send-queue/*", (route) => {
+    if (route.request().method() === "POST") {
+      const { id, text } = route.request().postDataJSON().turn;
+      items = [
+        ...items,
+        { ...items[0], id, text, submitted: items.length + 1 },
+      ];
+    }
+    return route.fulfill({ json: { items, paused: false } });
+  });
+  await page.goto("/");
+  const chat = page.getByRole("region", { name: "聊天栏" });
+  const input = chat.getByRole("textbox", { name: "向阅读助手提问" });
+  const send = chat.getByRole("button", { name: "提问", exact: true });
+  await expect(chat.getByRole("tab", { selected: true })).toHaveCount(0);
+  await input.fill(first);
+  await send.click();
+  await started.promise;
+  try {
+    await expect(input).toBeFocused();
+  } finally {
+    release.resolve();
+  }
+  await expect(chat.getByRole("tab", { selected: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(input).toBeEditable();
+  await page.keyboard.insertText(next);
+  await expect(input).toHaveValue(next);
+  await send.click();
+  const queue = chat.getByRole("region", { name: "待发送消息" });
+  await expect(queue.getByText(next, { exact: true })).toBeVisible();
+  await expect(queue.getByText(/^待发送\s+\d+$/)).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await expect(input).toBeEditable();
+  await page.keyboard.insertText(followup);
+  await expect(input).toHaveValue(followup);
+  await expect
+    .poll(async () => {
+      const list = (await queue.boundingBox())!;
+      const form = (await input.locator("xpath=ancestor::form").boundingBox())!;
+      return form.y - list.y - list.height;
+    })
+    .toBeLessThanOrEqual(0);
+  // 输入框覆盖队列底部圆角，但不能盖住最后一条消息的操作按钮。
+  const form = (await input.locator("xpath=ancestor::form").boundingBox())!;
+  const action = (await queue.getByRole("button").last().boundingBox())!;
+  expect(action.y + action.height).toBeLessThanOrEqual(form.y);
 });

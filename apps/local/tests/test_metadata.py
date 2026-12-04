@@ -252,14 +252,15 @@ def test_failed_detection_preserves_config_catalog_and_can_recover(
         assert saved["check"]["status"] == "error"
         assert saved["config"] == current["config"]
         assert saved["detection"] == current["detection"]
-        assert failed_settings["defaultConnectionId"] is None
-        assert failed_settings["defaultModel"] is None
+        assert failed_settings["defaultConnectionId"] == settings["defaultConnectionId"]
+        assert saved["enabled"] == current["enabled"]
+        assert failed_settings["defaultModel"] == settings["defaultModel"]
         assert (
             client.post(
                 "/local-api/v1/turns",
                 json={**payload(), "connectionId": "deepseek-local"},
             ).json()["code"]
-            == "connection_disabled"
+            == "connection_unavailable"
         )
         monkeypatch.setattr(service.connections, "probe", original)
         response = client.post(
@@ -294,7 +295,7 @@ def test_v2_database_keeps_disabled_connections_and_history(tmp_path):
         db.execute("PRAGMA user_version=2")
         db.execute("DELETE FROM metadata_backups WHERE version=2")
     store = Store(tmp_path)
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert not store.connections()["deepseek-local"]["enabled"]
     assert store.connections()["deepseek-local"]["config"]["model"] == "opaque-model-a"
     assert (
@@ -552,3 +553,31 @@ def test_retry_of_an_already_answered_message_does_not_create_another_ai_turn(tm
         assert rejected.status_code == 422
         assert rejected.json()["code"] == "message_already_answered"
         assert client.get(f"/local-api/v1/turns/{retry['id']}").status_code == 404
+
+
+@pytest.mark.parametrize("candidate", ["path", "model"])
+def test_failed_candidate_detection_keeps_saved_connection_and_default(
+    tmp_path, monkeypatch, candidate
+):
+    from solvemate_local.errors import ConnectionError
+
+    with client_for(tmp_path) as client:
+        settings = connect(client)
+        current = settings["connections"][0]
+
+        async def failed(_):
+            raise ConnectionError("Candidate is unavailable.", "program_missing")
+
+        monkeypatch.setattr(client.app.state.ai.connections, "probe", failed)
+        request = {
+            "provider": "deepseek-harness",
+            "executablePath": current["config"]["executablePath"],
+            "model": current["config"]["model"],
+        }
+        request["executablePath" if candidate == "path" else "model"] = (
+            "/missing/candidate" if candidate == "path" else "missing-model"
+        )
+        response = client.post("/local-api/v1/detect", json=request)
+        assert response.status_code == 422
+        after = client.get("/local-api/v1/settings").json()
+        assert after == settings

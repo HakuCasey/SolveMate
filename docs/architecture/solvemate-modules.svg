@@ -20,8 +20,8 @@
 <rect id="reading" x="176" y="196" width="448" height="360" rx="6" fill="#F5F7FA" stroke="#BEC8D6" stroke-width="1.2" stroke-dasharray="6 4"></rect>
 <text id="reading-title" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-size="24" fill="#26364B" font-weight="600" text-anchor="middle"><tspan x="400" y="225" dominant-baseline="central">资料阅读</tspan></text>
 <text id="reading-context" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-size="16" fill="#667180" font-weight="400" text-anchor="middle"><tspan x="400" y="258" dominant-baseline="central">阅读对象：内置内容、下载内容与用户资料</tspan></text>
-<rect id="reading-0" x="194" y="280" width="198" height="46" rx="5" fill="#DDF0E6" stroke="#8DBCA5" stroke-width="1.2"><title>教材与题目阅读：已实现</title></rect>
-<text id="reading-0-label" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-size="18" fill="#254E3C" font-weight="400" text-anchor="middle"><tspan x="293" y="303" dominant-baseline="central">教材与题目阅读</tspan></text>
+<rect id="reading-0" x="194" y="280" width="198" height="46" rx="5" fill="#DDF0E6" stroke="#8DBCA5" stroke-width="1.2"><title>资料阅读：已实现</title></rect>
+<text id="reading-0-label" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-size="18" fill="#254E3C" font-weight="400" text-anchor="middle"><tspan x="293" y="303" dominant-baseline="central">资料阅读</tspan></text>
 <rect id="reading-1" x="408" y="280" width="198" height="46" rx="5" fill="#E9EDF2" stroke="#C1C9D4" stroke-width="1.2"><title>用户文件阅读：待开发</title></rect>
 <text id="reading-1-label" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-size="18" fill="#667180" font-weight="400" text-anchor="middle"><tspan x="507" y="303" dominant-baseline="central">用户文件阅读</tspan></text>
 <rect id="reading-2" x="194" y="338" width="198" height="46" rx="5" fill="#FFF0CC" stroke="#D6BA76" stroke-width="1.2"><title>阅读导航：部分实现</title></rect>

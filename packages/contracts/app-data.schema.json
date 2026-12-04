@@ -4,7 +4,7 @@
   "type": "object",
   "properties": {
     "schemaVersion": {
-      "const": 4
+      "const": 8
     },
     "robotCatalogVersion": {
       "const": 1
@@ -246,14 +246,10 @@
                   "left"
                 ],
                 "additionalProperties": false
-              },
-              "answerVisible": {
-                "type": "boolean"
               }
             },
             "required": [
-              "scroll",
-              "answerVisible"
+              "scroll"
             ],
             "additionalProperties": false
           }
@@ -300,6 +296,9 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
+          "imageIds": {
+            "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatImageIds"
+          },
           "text": {
             "type": "string",
             "maxLength": 10000
@@ -324,6 +323,35 @@
                 "reference"
               ],
               "additionalProperties": false
+            }
+          },
+          "files": {
+            "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatFiles"
+          },
+          "research": {
+            "anyOf": [
+              {
+                "$ref": "urn:solvemate:ai-metadata:3#/$defs/QuestionResearchContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "readingContext": {
+            "anyOf": [
+              {
+                "$ref": "urn:solvemate:ai-metadata:3#/$defs/ReadingReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savedDrafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ConversationDraftContent"
             }
           }
         },
@@ -361,22 +389,13 @@
             }
           ]
         },
-        "context": {
-          "$ref": "urn:solvemate:ai-metadata:3#/$defs/QuestionResearchContext"
-        },
-        "templates": {
+        "skills": {
           "type": "array",
           "items": {
-            "$ref": "urn:solvemate:ai-metadata:3#/$defs/ResearchResource"
+            "$ref": "urn:solvemate:ai-metadata:3#/$defs/TeachingSkill"
           }
         },
-        "tools": {
-          "type": "array",
-          "items": {
-            "$ref": "urn:solvemate:ai-metadata:3#/$defs/TeachingTool"
-          }
-        },
-        "selectedToolId": {
+        "selectedSkillId": {
           "anyOf": [
             {
               "type": "string",
@@ -391,10 +410,16 @@
       "required": [
         "source",
         "conversationId",
-        "context",
-        "templates"
+        "skills",
+        "selectedSkillId"
       ],
       "additionalProperties": false
+    },
+    "skillDrafts": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "urn:solvemate:ai-metadata:3#/$defs/SkillDraft"
+      }
     }
   },
   "required": [
@@ -419,6 +444,9 @@
             "user",
             "assistant"
           ]
+        },
+        "imageIds": {
+          "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatImageIds"
         },
         "content": {
           "type": "string"
@@ -474,6 +502,9 @@
         },
         "research": {
           "$ref": "urn:solvemate:ai-metadata:3#/$defs/QuestionResearchContext"
+        },
+        "files": {
+          "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatFiles"
         }
       },
       "required": [
@@ -592,6 +623,14 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
+        "sourceLabels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
         "origins": {
           "type": "array",
           "items": {
@@ -647,33 +686,6 @@
           "type": "object",
           "properties": {
             "kind": {
-              "const": "question"
-            },
-            "materialId": {
-              "type": "string",
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*:questions$"
-            },
-            "version": {
-              "type": "string",
-              "minLength": 1
-            },
-            "questionId": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "kind",
-            "materialId",
-            "version",
-            "questionId"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
               "const": "conversation"
             },
             "conversationId": {
@@ -698,6 +710,68 @@
           "additionalProperties": false
         }
       ]
+    },
+    "ConversationDraftContent": {
+      "type": "object",
+      "properties": {
+        "imageIds": {
+          "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatImageIds"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "references": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reference": {
+                "$ref": "urn:solvemate:ai-metadata:3#/$defs/ReadingReference"
+              }
+            },
+            "required": [
+              "id",
+              "reference"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "files": {
+          "$ref": "urn:solvemate:ai-metadata:3#/$defs/ChatFiles"
+        },
+        "research": {
+          "anyOf": [
+            {
+              "$ref": "urn:solvemate:ai-metadata:3#/$defs/QuestionResearchContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readingContext": {
+          "anyOf": [
+            {
+              "$ref": "urn:solvemate:ai-metadata:3#/$defs/ReadingReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "references"
+      ],
+      "additionalProperties": false
     }
   }
 }

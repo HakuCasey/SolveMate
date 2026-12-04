@@ -100,3 +100,5 @@ macOS 与 Windows 必须分别在对应系统上构建，不能交叉生成另�
 
 - **KaTeX override 与许可证检查**：根 `package.json` 的 `overrides` 为修复 KaTeX 安全公告把 `katex` 抬到 `^0.19.1`，超出 `rehype-katex`、`micromark-extension-math` 声明的 `^0.16.0`，`npm ls` 会将其标为 `invalid` 并非零退出。`scripts/generate-license-notices.mjs` 已改为容忍这种非零退出（只要仍能列出包路径），因此 `npm run build` 与 `npm start` 不再因此失败；上游发布声明 `^0.19` 的版本后，可移除 override 并相应简化该脚本。
 - **本机数据目录**：源码版与桌面版默认共用系统应用数据目录；两者均可在「系统设置 → 备份与恢复 → 用户数据」中查看或更改路径，并通过完整 ZIP 备份转移。`--isolated` 调试实例仍使用 `.debug-instances/<网页端口>/user/`。
+
+- **代码与用户数据分离**：仓库历史 `user/` 目录已取消 Git 跟踪，磁盘上的已有内容保留，不改写历史提交。数据库、备份、下载副本及临时测试产物均不进入新提交。安装预置由 `apps/web/src/data/`、`packages/contracts/ppt-generation.json`、`apps/local/src/solvemate_local/assets/` 和 `data/` 中的正式源文件提供，不依赖开发者的用户数据库。

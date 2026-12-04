@@ -1,9 +1,9 @@
+import { createStudyFixture } from "../data/__fixtures__/study";
 import { describe, expect, it } from "vitest";
 import { assertMetadata, type AiTurn } from "@solvemate/contracts";
 import fixtures from "../../../../packages/contracts/fixtures/ai-metadata.json";
 import { aiTurn } from "./fixtures.test-support";
 import { decodeAiTurn } from "./metadata";
-import { createInitialData } from "../data/catalog";
 import { createConversation } from "../state/conversations";
 import { mergeAiTurn } from "./state";
 
@@ -24,7 +24,7 @@ describe("shared Python and TypeScript contract cases", () => {
     );
   });
   it("does not apply an older terminal snapshot after a newer text correction", () => {
-    const data = createInitialData(),
+    const data = createStudyFixture(),
       conversation = createConversation(data, null, "c-language-teacher");
     data.conversations = [conversation];
     const original = aiTurn({
@@ -39,7 +39,7 @@ describe("shared Python and TypeScript contract cases", () => {
     expect(latest.conversations[0].messages.at(-1)?.content).toBe("完整回复");
   });
   it("does not let history restoration replace a current model selection", () => {
-    const data = createInitialData(),
+    const data = createStudyFixture(),
       conversation = createConversation(data, null, "c-language-teacher");
     conversation.aiConfig = {
       connectionId: "deepseek-local",

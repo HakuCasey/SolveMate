@@ -7,6 +7,7 @@ import { useUnsavedForm } from "../refresh/drafts";
 import { DataRequestError } from "../refresh/errors";
 import { useRefreshResource } from "../refresh/useDataRefresh";
 import { materialApi } from "./api";
+import { logError } from "../logger";
 import {
   annotationColors,
   annotationLabel,
@@ -54,10 +55,13 @@ export function usePdfMarkup({ materialId, contentVersion }: AnnotationTarget) {
         return result;
       }
     } catch (failure) {
-      if (!read.signal.aborted)
+      if (!read.signal.aborted) {
         setLoadError(
           failure instanceof Error ? failure.message : "标注未能读取。",
         );
+        logError("Failed to read PDF annotations.", failure);
+        throw failure;
+      }
     }
   }, [materialId, contentVersion]);
 
@@ -65,7 +69,7 @@ export function usePdfMarkup({ materialId, contentVersion }: AnnotationTarget) {
     if (!pending.current) await reload();
   });
   useEffect(() => {
-    void reload();
+    void reload().catch(() => undefined);
     return () => reads.current?.abort();
   }, [reload]);
 
@@ -114,7 +118,7 @@ export function usePdfMarkup({ materialId, contentVersion }: AnnotationTarget) {
         failure instanceof DataRequestError &&
         failure.code === "revision_conflict"
       ) {
-        const current = await reload();
+        const current = await reload().catch(() => undefined);
         if (current?.storeId === next.storeId)
           setConflict(
             current.items.find((item) => item.id === next.id) ?? null,
@@ -124,7 +128,7 @@ export function usePdfMarkup({ materialId, contentVersion }: AnnotationTarget) {
         failure instanceof DataRequestError &&
         failure.code === "store_changed"
       )
-        void reload();
+        void reload().catch(() => undefined);
     } finally {
       pending.current = false;
       setSaving(false);

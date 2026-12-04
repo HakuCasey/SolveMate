@@ -63,7 +63,6 @@ function validCheckpoint(value: unknown): value is StoredCheckpoint {
     !Object.values(reading.positions).every(
       (item) =>
         record(item) &&
-        typeof item.answerVisible === "boolean" &&
         record(item.scroll) &&
         offset(item.scroll.top) &&
         offset(item.scroll.left),

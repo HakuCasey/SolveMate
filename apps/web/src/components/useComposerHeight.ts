@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
 } from "react";
 
 const initialSize = { min: 52, max: 52, content: 52 };
@@ -14,10 +15,10 @@ export function useComposerHeight(
   value: string,
   fontSize: number,
   visible: boolean,
+  textarea: RefObject<HTMLTextAreaElement | null>,
 ) {
   const body = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(initialSize);
   const [manualHeight, setManualHeight] = useState<number | null>(null);
@@ -60,7 +61,7 @@ export function useComposerHeight(
         ? previous
         : { min, max, content },
     );
-  }, []);
+  }, [textarea]);
 
   useLayoutEffect(() => {
     if (visible) measure();
@@ -152,7 +153,6 @@ export function useComposerHeight(
   return {
     body,
     form,
-    textarea,
     actions,
     height,
     min: size.min,

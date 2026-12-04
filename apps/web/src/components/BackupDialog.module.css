@@ -1,100 +1,104 @@
 .dialog.dialog {
-  height: min(360px, calc(100dvh - 48px));
+  width: min(548px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100dvh - 48px);
+}
+.dialog .header {
+  padding: 10px 18px 6px;
+  border-block-end: 0;
+}
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.nav {
+  display: flex;
+  flex: none;
+  gap: 20px;
+  padding-inline: 18px;
+  border-block-end: 1px solid var(--sm-line);
+}
+.navItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 1px 8px;
+  margin-block-end: -1px;
+  border-block-end: 2px solid transparent;
+  white-space: nowrap;
+  color: var(--sm-soft);
+  font: var(--sm-ui-body-font);
+}
+.navItem:hover:enabled,
+.navItem[aria-current="page"] {
+  color: var(--sm-accent);
+}
+.navItem[aria-current="page"] {
+  border-block-end-color: var(--sm-accent);
+  font: var(--sm-ui-title-font);
+}
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.paneHeader {
+  padding: 10px 18px;
+  border-block-end: 1px solid var(--sm-line);
 }
 .dialog button:disabled {
   opacity: 0.5;
 }
-.title {
+.title,
+.file {
   margin: 0;
+  font: var(--sm-ui-title-font);
 }
 .body,
-.recordPanel {
+.detail {
   min-height: 0;
   overflow: auto;
+  padding-inline: 18px;
 }
-.body {
-  padding: 8px;
+.body > [role="alert"] {
+  margin-block-end: 14px;
+}
+.detail {
+  padding-block: 12px;
 }
 .footer.footer {
   flex-shrink: 0;
   margin: auto 0 0;
-  padding: 10px 16px;
+  padding: 10px 18px;
 }
 .dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-start: 6px;
+  width: 6px;
+  height: 6px;
+  flex: none;
   border-radius: 50%;
   background: var(--sm-danger);
 }
-.rows {
-  display: grid;
+.path {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
-.row {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 20px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 8px;
-  border-radius: 8px;
-  text-align: start;
-  color: var(--sm-ink);
-}
-.row:hover:enabled {
-  background: var(--sm-ground);
-}
-.row > svg {
-  width: 18px;
-  height: 18px;
-  color: var(--sm-soft);
-}
-.row > svg:last-child {
-  width: 15px;
-  height: 15px;
-}
-.row .rowLabel,
-.file {
-  font: var(--sm-ui-body-font);
-  margin: 0;
-}
-.directoryHeader h3 {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0;
-}
-.row small,
 .caption,
-.path,
 .pending,
 .progress {
   font-size: 12px;
   line-height: 1.5;
   color: var(--sm-soft);
 }
-.row small {
-  display: block;
-  margin-top: 3px;
+.caption {
+  margin: 4px 0 0;
 }
-.directorySection {
-  border-block-end: 1px solid var(--sm-line);
-  margin-block-end: 6px;
-  padding: 12px 8px;
-}
-.directoryHeader,
 .pending {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-}
-.warning {
-  overflow-wrap: anywhere;
-}
-.path,
-.caption {
-  margin: 4px 0 0;
 }
 .pendingTarget {
   min-width: 0;
@@ -103,9 +107,6 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px;
-}
-.pending {
-  margin-top: 8px;
 }
 .link {
   flex: none;
@@ -120,7 +121,7 @@
   gap: 7px;
 }
 .migrate {
-  margin: 14px 0 5px;
+  margin: 10px 0 4px;
   font-size: 13px;
 }
 .migrate input {
@@ -131,6 +132,7 @@
   height: 16px;
 }
 .warning {
+  overflow-wrap: anywhere;
   line-height: 1.6;
   font-size: 13px;
   margin: 18px 0 0;

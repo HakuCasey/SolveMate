@@ -95,7 +95,6 @@ describe("reading conversation recovery", () => {
     const wrong = [
       { ...selection, courseId: "other" },
       { ...selection, version: "other" },
-      { ...selection, kind: "questions" as const },
       { ...selection, itemId: "other" },
       {
         courseId: "calculus",
@@ -155,8 +154,9 @@ describe("reading conversation recovery", () => {
     const originalSelection = {
       courseId: "c-language",
       version: "example-1",
-      kind: "questions" as const,
-      itemId: "C001",
+      kind: "textbooks" as const,
+      itemId: "CB001",
+      pageNumber: 1,
       chapterIndex: 0,
     };
     const conversation = createConversation(
@@ -165,7 +165,7 @@ describe("reading conversation recovery", () => {
       "c-language-teacher",
     );
     conversation.id = "chat-1";
-    data = { ...data, conversations: [conversation, ...data.conversations] };
+    data = { ...data, conversations: [conversation] };
     const turn = aiTurn({
       reference: {
         title: "C 语言资料",

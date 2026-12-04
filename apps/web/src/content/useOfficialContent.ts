@@ -54,6 +54,9 @@ export function useOfficialContent() {
   const downloading = useRef<AbortController | null>(null);
   const refreshing = useRef<Promise<void> | null>(null);
   const catalogServiceUrl = useRef(apiBase);
+  const localGeneration = useRef({ version: 0 });
+  const localRead = useRef<Promise<ContentSnapshot> | null>(null);
+  const catalogGeneration = useRef({ version: 0 });
 
   const applySnapshot = useCallback((next: ContentSnapshot) => {
     snapshotRef.current = next;
@@ -65,43 +68,54 @@ export function useOfficialContent() {
       throw new Error("无法重新读取本机课程，已有文件和记录仍保留。");
     return snapshotRef.current;
   }, []);
-  useEffect(() => {
-    let active = true;
-    void contentStorage
-      .load()
-      .then((saved) => {
-        if (active) {
-          applySnapshot(saved);
+  // 本机快照和远端目录各自管理读取顺序，窗口刷新不能取消目录查询的收尾。
+  const readLocal = useCallback((): Promise<ContentSnapshot> => {
+    if (downloading.current) return Promise.resolve(snapshotRef.current);
+    if (localRead.current) return localRead.current;
+    const request = ++localGeneration.current.version;
+    const task = (async () => {
+      try {
+        const latest = await contentStorage.load();
+        if (
+          request === localGeneration.current.version &&
+          !downloading.current
+        ) {
+          applySnapshot(latest);
+          setLoadError("");
           setReady(true);
         }
-      })
-      .catch((error: unknown) => {
+        return snapshotRef.current;
+      } catch (error) {
+        if (request !== localGeneration.current.version)
+          return snapshotRef.current;
         logError("Failed to restore downloaded courses.", error);
-        if (active) {
-          setReady(true);
-          setLoadError(
-            error instanceof Error
-              ? error.message
-              : "无法读取本机课程，原有记录已保留，请重新读取。",
-          );
-        }
-      });
-    return () => {
-      active = false;
-    };
+        setReady(true);
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "无法读取本机课程，已有数据已保留，请重新读取。",
+        );
+        throw error;
+      } finally {
+        if (request === localGeneration.current.version)
+          localRead.current = null;
+      }
+    })();
+    localRead.current = task;
+    return task;
   }, [applySnapshot]);
-  useEffect(() => () => downloading.current?.abort(), []);
-  const contentGeneration = useRef(0);
-  useRefreshResource("content", async () => {
-    if (downloading.current) return;
-    const request = ++contentGeneration.current;
-    const latest = await contentStorage.load();
-    if (request === contentGeneration.current && !downloading.current) {
-      applySnapshot(latest);
-      setLoadError("");
-      setReady(true);
-    }
-  });
+  useRefreshResource("content", readLocal);
+  useEffect(() => {
+    const localRequests = localGeneration.current;
+    const catalogRequests = catalogGeneration.current;
+    void readLocal().catch(() => undefined);
+    return () => {
+      localRequests.version++;
+      localRead.current = null;
+      catalogRequests.version++;
+      downloading.current?.abort();
+    };
+  }, [readLocal]);
 
   const refresh = useCallback((): Promise<void> => {
     const serviceChanged = catalogServiceUrl.current !== apiBase;
@@ -113,7 +127,7 @@ export function useOfficialContent() {
       setUpdates({});
       setCheckedAt(null);
     }
-    const request = ++contentGeneration.current;
+    const request = ++catalogGeneration.current.version;
     setChecking(true);
     setConnectionError("");
     setTransfer((previous) =>
@@ -127,17 +141,22 @@ export function useOfficialContent() {
         if (!(await dataRefresh.refresh(["records", "materials"], true)))
           throw new ContentError("无法刷新资料归属和删除状态，请重试。");
         // 先读取本机版本，避免其他窗口已完成下载后仍按旧指针查询。
-        const local = await contentStorage.load();
-        if (request !== contentGeneration.current || downloading.current)
+        const local = await readLocal();
+        if (
+          request !== catalogGeneration.current.version ||
+          downloading.current
+        )
           return;
-        applySnapshot(local);
         const catalog = await api.catalog();
         const results = await Promise.all(
           catalog.map((course) =>
             api.update(course, storedVersion(local, course.id)),
           ),
         );
-        if (request !== contentGeneration.current || downloading.current)
+        if (
+          request !== catalogGeneration.current.version ||
+          downloading.current
+        )
           return;
         setRemote(catalog);
         setUpdates(
@@ -145,13 +164,13 @@ export function useOfficialContent() {
         );
         setCheckedAt(Date.now());
       } catch (error) {
-        if (request !== contentGeneration.current) return;
+        if (request !== catalogGeneration.current.version) return;
         logError("Failed to check official course updates.", error);
         setConnectionError(
           message(error, "无法连接社区内容服务，已下载的内容仍可使用。"),
         );
       } finally {
-        if (request === contentGeneration.current) {
+        if (request === catalogGeneration.current.version) {
           setChecking(false);
           refreshing.current = null;
         }
@@ -159,7 +178,7 @@ export function useOfficialContent() {
     })();
     refreshing.current = task;
     return task;
-  }, [api, apiBase, applySnapshot]);
+  }, [api, apiBase, readLocal]);
 
   const install = useCallback(
     async (
@@ -168,7 +187,11 @@ export function useOfficialContent() {
       options: InstallOptions = {},
     ): Promise<InstalledCourse | null> => {
       if (downloading.current) return null;
-      contentGeneration.current++;
+      localGeneration.current.version++;
+      localRead.current = null;
+      catalogGeneration.current.version++;
+      refreshing.current = null;
+      setChecking(false);
       const controller = new AbortController();
       downloading.current = controller;
       const current = snapshotRef.current;

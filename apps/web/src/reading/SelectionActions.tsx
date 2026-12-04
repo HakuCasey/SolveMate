@@ -4,7 +4,7 @@ import type { ReadingReference } from "@solvemate/contracts";
 export type SelectionAction = "chat" | "note";
 type Actions = {
   onChat: (reference: ReadingReference) => void;
-  onNote: (reference: ReadingReference) => void;
+  onNote: (reference: ReadingReference, initialContent?: string) => void;
 };
 const SelectionActionsContext = createContext<Actions | null>(null);
 

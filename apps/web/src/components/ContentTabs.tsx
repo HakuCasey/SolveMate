@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { House, Plus, X } from "lucide-react";
 import { SidebarToggle } from "./SidebarLayout";
 import { TabOverflowMenu, useTabStrip } from "./TabOverflow";
 import styles from "./ContentTabs.module.css";
 
 export function ContentTabs({
   label = "资料",
+  home,
   actions,
   tabs,
   activeKey,
@@ -14,6 +15,7 @@ export function ContentTabs({
   onOpen,
 }: {
   label?: string;
+  home: { selected: boolean; label: string; onSelect: () => void };
   actions?: ReactNode;
   tabs: { key: string; title: string }[];
   activeKey: string | null;
@@ -25,7 +27,19 @@ export function ContentTabs({
 
   return (
     <header className={styles.toolbar} aria-label={`${label}页签`}>
-      <SidebarToggle />
+      <div className={styles.navigation}>
+        <SidebarToggle />
+        <button
+          type="button"
+          className={styles.action}
+          aria-label={home.label}
+          title={home.label}
+          aria-pressed={home.selected}
+          onClick={home.onSelect}
+        >
+          <House aria-hidden="true" />
+        </button>
+      </div>
       <div
         className={styles.strip}
         ref={viewport}

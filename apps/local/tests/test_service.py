@@ -252,7 +252,7 @@ def test_real_text_reference_teacher_and_custom_model_are_sent(tmp_path):
             for method, params in FakeAcp.calls
             if method == "session/prompt"
         )
-        assert prompt.startswith(body["text"] + "\n\n")
+        assert f"【用户消息】\n{body['text']}" in prompt
         assert prompt.count(body["text"]) == 1
         assert all(
             part in prompt
@@ -318,7 +318,7 @@ def test_resume_after_service_restart_uses_same_external_session_without_replayi
             for method, params in FakeAcp.calls
             if method == "session/prompt"
         ][-1]
-        assert prompt.startswith(follow["text"] + "\n\n")
+        assert f"【用户消息】\n{follow['text']}" in prompt
         assert "DO_NOT_REPLAY" not in prompt
 
 
@@ -639,6 +639,136 @@ def test_stream_delivers_partial_reply_before_terminal_and_disconnect_preserves_
     asyncio.run(exercise())
 
 
+def test_shutdown_preserves_partial_reply_and_retry_resumes_native_session(tmp_path):
+    from solvemate_local.models import ConnectionConfig, TurnRequest
+    from solvemate_local.service import AiService
+
+    class DisconnectingAcp(FakeAcp):
+        async def call(self, method, params, timeout=40):
+            if (
+                method == "session/prompt"
+                and "wait-test" in params["prompt"][0]["text"]
+            ):
+                self.calls.append((method, params))
+                sid = params["sessionId"]
+                self.emit(sid, "partial ")
+                self.pending = asyncio.get_running_loop().create_future()
+                return await self.pending
+            return await super().call(method, params, timeout)
+
+        async def close(self):
+            # 模拟关闭 Harness 连接时，尚在等待的生成请求收到断线异常。
+            pending = getattr(self, "pending", None)
+            if pending is not None and not pending.done():
+                pending.set_exception(
+                    ConnectionError("native connection closed", "execution_unconfirmed")
+                )
+                await self.turn_finished.wait()
+            await super().close()
+
+    async def exercise():
+        store = Store(tmp_path)
+        service = AiService(store, registry=fake_registry(dsh_factory=DisconnectingAcp))
+        try:
+            await service.save_settings(
+                ConnectionConfig(executablePath=sys.executable, model="opaque-model-a")
+            )
+            request = TurnRequest.model_validate(payload("wait-test"))
+            service.create_turn(request)
+            async with asyncio.timeout(2):
+                while not store.turn(request.id)["content"]:
+                    await asyncio.sleep(0.01)
+            sid = store.turn(request.id)["externalSessionId"]
+            runtime = service.connections.runtimes["deepseek-local"][1]
+            runtime.turn_finished = asyncio.Event()
+            service.jobs[request.id]["task"].add_done_callback(
+                lambda _: runtime.turn_finished.set()
+            )
+            await asyncio.wait_for(service.close(), 2)
+            interrupted = store.turn(request.id)
+            assert interrupted["status"] == "interrupted"
+            assert interrupted["phase"] == "finished"
+            assert interrupted["content"] == "partial "
+            assert interrupted["error"] == "本机服务已停止，已收到的内容仍保留。"
+            assert interrupted.get("errorCode") != "execution_unconfirmed"
+            assert not service.jobs and not service.connections.runtimes
+
+            # 重启后读取同一个原生会话，不重新创建会话，也不覆盖中断正文。
+            service = AiService(store, registry=fake_registry())
+            retry = TurnRequest.model_validate(payload("retry", request.conversationId))
+            service.create_turn(retry)
+            async with asyncio.timeout(2):
+                while retry.id in service.jobs:
+                    await asyncio.sleep(0.01)
+            assert store.turn(retry.id)["status"] == "completed"
+            assert store.turn(retry.id)["externalSessionId"] == sid
+            assert store.turn(request.id)["content"] == "partial "
+            assert sum(method == "session/new" for method, _ in FakeAcp.calls) == 1
+        finally:
+            await service.close()
+            store.close()
+
+    asyncio.run(exercise())
+
+
+def test_configuring_one_connection_does_not_block_another(tmp_path, monkeypatch):
+    from solvemate_local.models import ConnectionConfig, TurnRequest
+    from solvemate_local.service import AiService
+
+    async def exercise():
+        store = Store(tmp_path)
+        service = AiService(store, registry=fake_registry(hermes_factory=FakeAcp))
+        detecting, release = asyncio.Event(), asyncio.Event()
+        try:
+            await service.save_settings(
+                ConnectionConfig(executablePath=sys.executable, model="opaque-model-a")
+            )
+            detection = store.connections()["deepseek-local"]["detection"]
+
+            async def probe(config):
+                assert config.provider == "hermes"
+                detecting.set()
+                await release.wait()
+                return detection
+
+            monkeypatch.setattr(service.connections, "probe", probe)
+            saving = asyncio.create_task(
+                service.save_settings(
+                    ConnectionConfig(
+                        provider="hermes",
+                        executablePath=sys.executable,
+                        model="opaque-model-a",
+                        makeDefault=False,
+                    )
+                )
+            )
+            try:
+                await asyncio.wait_for(detecting.wait(), 2)
+                with pytest.raises(ConnectionError) as failure:
+                    service.create_turn(
+                        TurnRequest.model_validate(
+                            {
+                                **payload("same connection"),
+                                "connectionId": "hermes-local",
+                            }
+                        )
+                    )
+                assert failure.value.code == "connection_busy"
+                turn = service.create_turn(
+                    TurnRequest.model_validate(payload("other connection"))
+                )
+                assert turn["connectionId"] == "deepseek-local"
+                assert not saving.done()
+            finally:
+                release.set()
+                await saving
+        finally:
+            await service.close()
+            store.close()
+
+    asyncio.run(exercise())
+
+
 def test_thinking_updates_activity_without_saving_reasoning_text(tmp_path):
     from solvemate_local.models import ConnectionConfig, TurnRequest
     from solvemate_local.service import AiService
@@ -742,7 +872,7 @@ def test_multiple_reference_fragments_keep_text_and_page_in_prompt(tmp_path):
             for method, params in FakeAcp.calls
             if method == "session/prompt"
         )
-        assert prompt.startswith(body["text"])
+        assert f"【用户消息】\n{body['text']}" in prompt
         for reference in body["references"]:
             assert prompt.count(reference["content"]) == 1
             assert f"资料页码：第 {reference['material']['pageNumber']} 页" in prompt

@@ -43,3 +43,33 @@
   background: var(--sm-accent);
   color: var(--sm-on);
 }
+.actions button.dangerAction {
+  background: var(--sm-danger-background);
+  color: var(--sm-on-danger);
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.heading h2 {
+  margin: 0;
+}
+.close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sm-soft);
+  cursor: pointer;
+}
+.dialog p {
+  margin: 6px 0;
+}
+.secondary {
+  color: var(--sm-soft);
+}

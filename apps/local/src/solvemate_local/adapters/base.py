@@ -1,4 +1,7 @@
+import asyncio
+
 from ..errors import ConnectionError
+from ..note_images import encoded_images
 from .types import HarnessSession
 
 
@@ -70,6 +73,8 @@ class HarnessAdapter:
 
     requires_probe_session = True
     supports_rename = False
+    supports_steer = False
+    supports_images = False
 
     def is_running(self, process):
         return process.is_running()
@@ -88,7 +93,23 @@ class HarnessAdapter:
             ]
         }
         result["rename"] = "supported" if self.supports_rename else "unsupported"
+        result["attachments"] = "supported" if self.supports_images else "unsupported"
         return result
+
+    async def open_session(
+        self, process, workspace, model="", *, session_id=None, output_directory=None
+    ):
+        session = (
+            await self.resume(process, session_id, workspace)
+            if session_id
+            else await self.new_session(process, workspace, model)
+        )
+        await self.configure_output(process, session.id, output_directory)
+        return session
+
+    async def configure_output(self, process, sid, output_directory):
+        # ACP/Hermes 沿用原生文件操作审批，不修改全局权限。
+        pass
 
     async def rename_session(self, executable, sid, title, workspace):
         """按原生编号改名，不创建会话、不向模型发送改名指令。"""
@@ -172,10 +193,13 @@ class AcpAdapter(HarnessAdapter):
             )
         return HarnessSession(sid, self.describe(result))
 
-    async def prompt(self, process, sid, text, request_id=None):
+    async def prompt(self, process, sid, text, request_id=None, images=()):
+        prompt = [{"type": "text", "text": text}]
+        if images:
+            prompt.extend(await asyncio.to_thread(encoded_images, images, "mimeType"))
         result = await process.call(
             "session/prompt",
-            {"sessionId": sid, "prompt": [{"type": "text", "text": text}]},
+            {"sessionId": sid, "prompt": prompt},
             # 生成的无进展期限由公共执行层管理；RPC 仍等待原生结束结果。
             timeout=None,
         )

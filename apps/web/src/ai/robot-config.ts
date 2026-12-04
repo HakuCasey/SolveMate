@@ -151,11 +151,13 @@ function resolveSelection(
   const error = !connection
     ? deleted
       ? "所选 AI 连接已删除，请重新配置或选择其他服务。"
-      : modelId
-        ? "原模型所属连接尚未确认，请重新选择服务和模型。"
-        : configuredConnections(settings).length
-          ? "请选择 AI 服务和模型。"
-          : "请先在系统设置中配置 AI。"
+      : connectionId
+        ? `未找到 ${info.name || "AI"} 的连接配置，请在系统设置中连接，或重新选择服务和模型。`
+        : modelId
+          ? "原模型所属连接尚未确认，请重新选择服务和模型。"
+          : configuredConnections(settings).length
+            ? "请选择 AI 服务和模型。"
+            : "请先在系统设置中配置 AI。"
     : !connectionIsConnected(connection)
       ? "所选 AI 服务未连接，请在系统设置中检测连接。"
       : !option

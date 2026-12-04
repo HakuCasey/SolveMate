@@ -1,6 +1,7 @@
 .page {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: clamp(158px, 32%, 250px) minmax(0, 1fr);
+  container: robot-workspace / inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -20,7 +21,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 3px;
+  padding-inline: 5px;
 }
 
 .listTitle {
@@ -30,13 +32,28 @@
   gap: 8px;
   line-height: 20px;
 }
-.listTitle h2 {
-  margin: 0;
+.workspaceSwitch {
+  display: inline-flex;
+  gap: 2px;
   white-space: nowrap;
 }
-.listTitle > span {
+
+.workspaceSwitch button {
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 6px;
   color: var(--sm-soft);
-  font-size: 12px;
+}
+
+.workspaceSwitch button[aria-pressed="true"],
+.workspaceSwitch button:hover {
+  background: var(--sm-active);
+  color: var(--sm-accent);
+}
+
+.listActions .addButton {
+  min-width: 24px;
+  padding: 4px;
 }
 
 .addButton {
@@ -62,71 +79,19 @@
 .list {
   min-height: 0;
   overflow: auto;
-  padding: 12px 10px;
+  padding: 7px 10px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-.robotRow {
-  display: flex;
-  align-items: center;
-  margin: 3px 0;
-  padding-inline-end: 4px;
-  border-radius: 10px;
-}
 .robotCard {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-width: 0;
-  padding: 12px 8px;
-  border-radius: 10px;
-  text-align: left;
-}
-
-.robotRow:hover {
-  background: var(--sm-ground);
-}
-
-.robotRow[data-active="true"] {
-  background: var(--sm-active);
-}
-
-.avatar {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  color: var(--sm-accent);
-  background: var(--sm-active);
-}
-
-.avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--sm-ground);
-}
-
-.avatar svg {
-  width: 19px;
-  height: 19px;
-}
-
-.cardCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  composes: control from "./ListRow.module.css";
 }
 
 .cardName {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  font: var(--sm-ui-body-font);
-  overflow-wrap: anywhere;
 }
 
 .defaultBadge {
@@ -139,15 +104,12 @@
   font-weight: 400;
 }
 
-.cardDescription,
 .draftHint {
-  font-size: 11px;
-  color: var(--sm-soft);
-  overflow-wrap: anywhere;
-}
-
-.draftHint {
-  color: var(--sm-accent);
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sm-accent);
 }
 
 .editor {
@@ -169,10 +131,30 @@
   min-width: 0;
 }
 
-.robotHeading > button {
-  flex-shrink: 0;
-  padding: 2px 8px;
+.startChatButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--sm-accent);
+  font-size: 12px;
   white-space: nowrap;
+}
+
+.startChatButton svg {
+  width: 14px;
+  height: 14px;
+}
+
+.startChatButton:hover:not(:disabled) {
+  background: var(--sm-active);
+}
+
+.startChatButton:disabled {
+  opacity: 0.45;
 }
 
 .robotHeading h1 {
@@ -220,6 +202,7 @@
 }
 
 .fieldset {
+  height: 100%;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -228,6 +211,17 @@
 
 .panel {
   outline-offset: 4px;
+}
+
+.personaPanel:not([hidden]) {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+}
+
+.personaPanel > .field,
+.personaPanel > .hint {
+  flex-shrink: 0;
 }
 
 .field {
@@ -240,8 +234,7 @@
 }
 
 .field input:not([type="range"]),
-.field select,
-.field textarea {
+.field select {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;
@@ -254,18 +247,12 @@
   line-height: 1.7;
 }
 
-.field textarea {
-  min-height: 210px;
-  resize: vertical;
-}
-
 .field input[type="range"] {
   width: 100%;
   accent-color: var(--sm-accent);
 }
 
-.field input[aria-invalid="true"],
-.field textarea[aria-invalid="true"] {
+.field input[aria-invalid="true"] {
   border-color: var(--sm-danger);
   outline-color: var(--sm-danger);
 }
@@ -322,56 +309,17 @@
   line-height: 1.8;
 }
 
-.footer {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 9px;
-  padding: 16px 26px;
-  border-top: 1px solid var(--sm-line);
-}
-
-.status,
-.error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--sm-accent);
-}
-
-.error {
-  color: var(--sm-danger);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.primaryButton,
-.secondaryButton {
+.primaryButton {
   padding: 9px 12px;
   border-radius: 8px;
+  color: var(--sm-on);
+  background: var(--sm-accent);
   font-size: 12px;
 }
 
-.primaryButton:disabled,
-.secondaryButton:disabled {
+.primaryButton:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.primaryButton {
-  color: var(--sm-on);
-  background: var(--sm-accent);
-}
-
-.secondaryButton {
-  border: 1px solid var(--sm-line);
-  background: var(--sm-ground);
 }
 
 .empty {
@@ -468,12 +416,7 @@
     height: 100%;
   }
 
-  .editor {
-    min-height: 680px;
-  }
-
-  .fields,
-  .footer {
+  .fields {
     padding: 18px 12px;
   }
 
@@ -487,13 +430,11 @@
 @media (pointer: coarse) {
   .addButton,
   .menuItem,
-  .primaryButton,
-  .secondaryButton {
+  .primaryButton {
     min-height: 44px;
   }
 
   .field input:not([type="range"]),
-  .field textarea,
   .field select {
     font-size: 16px;
   }
@@ -528,4 +469,25 @@
   color: var(--sm-danger);
   font-size: 11px;
   line-height: 1.5;
+}
+
+@container robot-workspace (max-width: 560px) {
+  .robotHeading {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+
+  .listTitle {
+    gap: 2px;
+  }
+
+  .workspaceSwitch button {
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 800px) {
+  .editor {
+    height: clamp(300px, 72dvh, 680px);
+  }
 }

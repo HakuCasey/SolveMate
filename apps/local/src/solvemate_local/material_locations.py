@@ -1,4 +1,4 @@
-"""旧课程位置只在读取旧记录时转换；正式引用使用资料编号、版本与页码或题号。"""
+"""旧课程位置只在读取旧记录时转换；正式引用使用资料编号、版本与页码。"""
 
 import copy
 import json
@@ -7,19 +7,18 @@ import json
 def location(value):
     if not isinstance(value, dict):
         return value
-    if {"courseId", "kind", "itemId", "version"} <= value.keys():
-        if value["kind"] == "textbooks" and "pageNumber" in value:
-            return {
-                "materialId": f"{value['courseId']}:textbooks:{value['itemId']}",
-                "contentVersion": value["version"],
-                "pageNumber": value["pageNumber"],
-            }
-        if value["kind"] == "questions":
-            return {
-                "materialId": f"{value['courseId']}:questions",
-                "contentVersion": value["version"],
-                "questionId": value["itemId"],
-            }
+    if {
+        "courseId",
+        "kind",
+        "itemId",
+        "version",
+        "pageNumber",
+    } <= value.keys() and value["kind"] == "textbooks":
+        return {
+            "materialId": f"{value['courseId']}:textbooks:{value['itemId']}",
+            "contentVersion": value["version"],
+            "pageNumber": value["pageNumber"],
+        }
     return value
 
 
@@ -50,9 +49,7 @@ def convert_key(key, document=False):
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
-        return f"{value['materialId']}/{version}/" + (
-            ("question:" + item) if kind == "questions" else str(value["pageNumber"])
-        )
+        return f"{value['materialId']}/{version}/{value['pageNumber']}"
     except (ValueError, IndexError, TypeError):
         return key
 

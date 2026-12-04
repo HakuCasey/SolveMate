@@ -37,7 +37,8 @@ export type AiMetadataContract =
   | ConnectionCheck
   | Material
   | MaterialVersion
-  | TeachingTool;
+  | TeachingSkill
+  | SkillDraft;
 export type ProviderId = "deepseek-harness" | "hermes" | "codex";
 export type HarnessProtocol =
   | "acp"
@@ -79,15 +80,29 @@ export type ModelSelection =
     };
 export type RobotAiDefaults = null | AiSelection;
 export type ConversationAiConfig = AiSelection;
-export type MaterialLocation = {
-  materialId: string;
-  contentVersion: string;
-  pageNumber?: number;
-  questionId?: string;
-} & MaterialLocation1;
-export type MaterialLocation1 = {
-  [k: string]: unknown;
-};
+export type QuestionResearchContext =
+  | {
+      kind: "question-research";
+      template: ResearchResource;
+      instructions: ResearchResource;
+      skillId?: string;
+      skillTitle?: string;
+    }
+  | {
+      kind: "skill-trial";
+      template: ResearchResource;
+      instructions: ResearchResource;
+      skillId: string;
+      skillTitle: string;
+    };
+/**
+ * @maxItems 4
+ */
+export type ChatImageIds = string[];
+/**
+ * @maxItems 10
+ */
+export type ChatFiles = ChatFile[];
 
 /**
  * Connection, model and optional reasoning effort. Missing reasoning retains existing defaults; an explicit empty string may be a native default option.
@@ -116,7 +131,7 @@ export interface RobotIdentity {
 export interface ReadingSelection {
   courseId: string;
   version?: string;
-  kind: "questions" | "textbooks";
+  kind: "textbooks";
   itemId: string;
   chapterIndex?: number;
   pageNumber?: number;
@@ -137,6 +152,11 @@ export interface ReadingReference {
     noteId: string;
     revision: number;
   };
+}
+export interface MaterialLocation {
+  materialId: string;
+  contentVersion: string;
+  pageNumber: number;
 }
 export interface MessageSource {
   conversationId: string;
@@ -238,7 +258,7 @@ export interface Robot {
   temperature: number;
   memoryEnabled: boolean;
   courseMemory: boolean;
-  skills: ("questions" | "textbooks" | "notes")[];
+  skills: ("textbooks" | "notes")[];
 }
 export interface ConversationMetadata {
   schemaVersion: 3;
@@ -265,13 +285,6 @@ export interface ConversationMetadata {
   material?: MaterialLocation | null;
   research?: QuestionResearchContext;
   noteId?: string;
-}
-export interface QuestionResearchContext {
-  kind: "question-research";
-  template: ResearchResource;
-  skill: ResearchResource;
-  toolId?: string;
-  toolTitle?: string;
 }
 export interface ResearchResource {
   id: string;
@@ -317,6 +330,8 @@ export interface TurnDispatch {
     skill?: string;
     template?: string;
   };
+  workingDirectory?: string;
+  outputDirectory?: string;
 }
 export interface PermissionOption {
   optionId: string;
@@ -343,6 +358,7 @@ export interface AiTurn {
   protocol: HarnessProtocol | null;
   userMessageId: string;
   assistantMessageId: string;
+  imageIds?: ChatImageIds;
   text: string;
   teacher: TeacherSnapshot;
   reference: ReadingReference | null;
@@ -371,6 +387,12 @@ export interface AiTurn {
   references?: ReadingReference[];
   readingContext?: ReadingReference;
   research?: QuestionResearchContext;
+  files?: ChatFiles;
+}
+export interface ChatFile {
+  id: string;
+  name: string;
+  size: number;
 }
 export interface SessionTurn {
   id: string;
@@ -401,6 +423,7 @@ export interface TurnInput {
   connectionId?: string;
   externalSessionId?: string | null;
   userMessageId: string;
+  imageIds?: ChatImageIds;
   text: string;
   teacher: TeacherSnapshot;
   model: string;
@@ -419,6 +442,7 @@ export interface TurnInput {
      */
     references?: ReadingReference[];
     research?: QuestionResearchContext;
+    files?: ChatFiles;
   }[];
   conversationSnapshot?: ConversationMetadata;
   connectionRevision?: number;
@@ -432,6 +456,7 @@ export interface TurnInput {
   restartSession?: boolean;
   bindingRevision?: number;
   research?: QuestionResearchContext;
+  files?: ChatFiles;
 }
 export interface SupportedReadingReference {
   title: string;
@@ -463,10 +488,12 @@ export interface Material {
   availability?: {
     originalAvailable: boolean;
     readerAvailable: boolean;
+    processing?: MaterialProcessing;
+    copiesRemoved?: boolean;
     error: string | null;
   };
   subjectId: string | null;
-  kind: "textbooks" | "questions";
+  kind: "textbooks";
   publisher?: {
     courseId: string;
     itemId: string;
@@ -476,8 +503,7 @@ export interface MaterialVersion {
   contentVersion: string;
   mediaType:
     | "application/pdf"
-    | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    | "application/json";
+    | "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   originalAssetId: string;
   readerAssetId: string | null;
   filename: string;
@@ -490,11 +516,30 @@ export interface MaterialVersion {
   processorVersion: string | null;
   storagePath: string;
 }
-export interface TeachingTool {
+export interface MaterialProcessing {
+  stage: "pdf" | "slides" | "images" | "ocr";
+  phase: "running" | "stopping" | "stopped" | "finished";
+  total: number;
+  completed: number[];
+  failures: {
+    [k: string]: string;
+  };
+  currentPage: number | null;
+  readerRevision: string | null;
+  ready: boolean;
+  redoPage: number | null;
+  redoResult?: {
+    page: number;
+    outcome: "finished" | "stopped" | "failed";
+    error: string | null;
+  };
+  error: string | null;
+}
+export interface TeachingSkill {
   id: string;
   title: string;
   description: string;
-  skill: ResearchResource;
+  instructions: ResearchResource;
   template: ResearchResource;
   source: "official" | "user";
   version?: string;
@@ -504,4 +549,11 @@ export interface TeachingTool {
    */
   suggestions?: string[];
   customTitle?: string;
+}
+export interface SkillDraft {
+  title: string;
+  instructions: string;
+  template: string;
+  baseUpdatedAt?: number;
+  baseTitle?: string;
 }

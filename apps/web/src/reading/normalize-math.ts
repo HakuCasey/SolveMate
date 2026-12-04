@@ -1,9 +1,10 @@
-/** 将教材中的 LaTeX 分隔符转为 Markdown 数学语法，保留代码中的反斜杠原文。 */
+/** 将 LaTeX 分隔符转为 Markdown 数学语法，保留代码和图片说明中的反斜杠。 */
 export function normalizeMathDelimiters(source: string): string {
   let result = "";
   let position = 0;
   let fence: { character: string; length: number } | null = null;
   let codeTicks = 0;
+  const imageLabel = /!\[(?:\\[^\n]|[^\]\\\n])*\](?=\(|\[)/y;
 
   function findClosingTicks(start: number, length: number): boolean {
     const expression = /`+/g;
@@ -58,6 +59,27 @@ export function normalizeMathDelimiters(source: string): string {
       }
     }
 
+    if (atLineStart && codeTicks === 0 && !fence) {
+      const newline = source.indexOf("\n", position);
+      const endOfLine = newline === -1 ? source.length : newline;
+      const line = source.slice(position, endOfLine);
+      // 双美元独占一行时是块公式；行内、代码块及转义美元保持原义。
+      const opening = /^ {0,3}\$\$/.exec(line);
+      if (opening) {
+        const start = position + opening[0].length;
+        const end = findMathEnd(start, "$$");
+        if (
+          end > start &&
+          end < endOfLine &&
+          !source.slice(end + 2, endOfLine).trim()
+        ) {
+          result += `$$\n${source.slice(start, end).trim()}\n$$`;
+          position = endOfLine;
+          continue;
+        }
+      }
+    }
+
     if (source[position] === "`") {
       const ticks = /^`+/.exec(source.slice(position))![0];
       if (codeTicks === ticks.length) codeTicks = 0;
@@ -69,6 +91,16 @@ export function normalizeMathDelimiters(source: string): string {
       result += ticks;
       position += ticks.length;
       continue;
+    }
+
+    if (codeTicks === 0 && source.startsWith("![", position)) {
+      imageLabel.lastIndex = position;
+      const label = imageLabel.exec(source);
+      if (label) {
+        result += label[0];
+        position = imageLabel.lastIndex;
+        continue;
+      }
     }
 
     if (codeTicks === 0 && source[position] === "\\") {

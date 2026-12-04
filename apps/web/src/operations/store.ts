@@ -45,6 +45,32 @@ interface OperationSnapshot {
   diagnostics: OperationResult[];
 }
 
+function completedOperation(
+  operation: OperationResult,
+  error?: unknown,
+  failures?: OperationFailure[],
+): OperationResult {
+  const failure = error as { code?: unknown; status?: unknown } | undefined;
+  return {
+    ...operation,
+    finishedAt: Date.now(),
+    ...(failures?.length ? { failures } : {}),
+    status: error === undefined ? "success" : "failed",
+    ...(error === undefined
+      ? {}
+      : {
+          error:
+            error instanceof Error ? error.message : "操作未能完成，请重试。",
+          errorType: error instanceof Error ? error.name : "UnknownError",
+          errorCode:
+            typeof failure?.code === "string"
+              ? failure.code
+              : "operation_failed",
+          httpStatus: typeof failure?.status === "number" ? failure.status : 0,
+        }),
+  };
+}
+
 export class OperationStore {
   private state: OperationSnapshot = {
     pending: [],
@@ -84,26 +110,7 @@ export class OperationStore {
     error?: unknown,
     failures?: OperationFailure[],
   ) {
-    const failure = error as { code?: unknown; status?: unknown } | undefined;
-    const result: OperationResult = {
-      ...operation,
-      finishedAt: Date.now(),
-      ...(failures?.length ? { failures } : {}),
-      status: error === undefined ? "success" : "failed",
-      ...(error === undefined
-        ? {}
-        : {
-            error:
-              error instanceof Error ? error.message : "操作未能完成，请重试。",
-            errorType: error instanceof Error ? error.name : "UnknownError",
-            errorCode:
-              typeof failure?.code === "string"
-                ? failure.code
-                : "operation_failed",
-            httpStatus:
-              typeof failure?.status === "number" ? failure.status : 0,
-          }),
-    };
+    const result = completedOperation(operation, error, failures);
     const newer = this.latestAttempts.get(result.key) !== result.id;
     this.publish({
       pending: this.state.pending.filter((item) => item.id !== result.id),
@@ -120,6 +127,20 @@ export class OperationStore {
         error === undefined
           ? this.state.diagnostics
           : [result, ...this.state.diagnostics].slice(0, 50),
+    });
+  }
+  /** 窗口内已处理的故障可以导出诊断，不改变应用的操作状态。 */
+  recordDiagnosticFailure(
+    operation: Operation,
+    startedAt: number,
+    error: Error,
+  ) {
+    const result = completedOperation(
+      { ...operation, id: crypto.randomUUID(), startedAt, status: "running" },
+      error,
+    );
+    this.publish({
+      diagnostics: [result, ...this.state.diagnostics].slice(0, 50),
     });
   }
   async run<T>(operation: Operation, action: () => Promise<T>): Promise<T> {

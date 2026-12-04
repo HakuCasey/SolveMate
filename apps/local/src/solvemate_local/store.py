@@ -12,15 +12,16 @@ from .metadata import (
     upgrade_turn,
     validate_metadata,
 )
+from .record_migration import AI_DATABASE_VERSION, upgrade_research_owner
 
 
 class Store:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, defer_recovery=False):
         directory.mkdir(parents=True, exist_ok=True)
         self.directory = directory
         self.db = sqlite3.connect(directory / "state.sqlite3")
         self.db.row_factory = sqlite3.Row
-        if self.db.execute("PRAGMA user_version").fetchone()[0] > 4:
+        if self.db.execute("PRAGMA user_version").fetchone()[0] > AI_DATABASE_VERSION:
             self.db.close()
             raise ValueError("AI database has an unsupported schema version.")
         self.db.executescript("""
@@ -75,6 +76,12 @@ class Store:
                 "UPDATE bindings SET state='uncertain' WHERE external_id='' AND state='bound'"
             )
         self._migrate_session_bindings()
+        if not self.db.execute("SELECT 1 FROM turns LIMIT 1").fetchone():
+            self.db.execute(f"PRAGMA user_version={AI_DATABASE_VERSION}")
+        if not defer_recovery:
+            self.recover_interrupted()
+
+    def recover_interrupted(self):
         # 进程中断后不能把旧请求当作仍在生成，也不能自动重复调用模型。
         for row in self.db.execute("SELECT id, value FROM turns").fetchall():
             turn = json.loads(row["value"])
@@ -95,7 +102,7 @@ class Store:
         row = self.db.execute("SELECT value FROM config WHERE id=1").fetchone()
         old = json.loads(row[0]) if row else None
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 4:
+        if version > AI_DATABASE_VERSION:
             raise ValueError("AI database has an unsupported schema version.")
         if version >= 2:
             return
@@ -147,7 +154,7 @@ class Store:
                 "INSERT OR REPLACE INTO config VALUES (1,?)", (json.dumps(preference),)
             )
             for row in self.db.execute("SELECT id,value FROM turns").fetchall():
-                turn = upgrade_turn(json.loads(row["value"]))
+                turn = upgrade_turn(upgrade_research_owner(json.loads(row["value"])))
                 public_turn(turn)
                 self.db.execute(
                     "UPDATE turns SET value=? WHERE id=?",
@@ -368,7 +375,14 @@ class Store:
         return result
 
     def confirm_receipts(
-        self, connection_id, external_id, contents, messages, turn=None
+        self,
+        connection_id,
+        external_id,
+        contents,
+        messages,
+        turn=None,
+        *,
+        instruction_keys=None,
     ):
         with self.db:
             self.db.executemany(
@@ -379,11 +393,13 @@ class Store:
                     for key in keys
                 ],
             )
-            if turn is not None:
+            if turn is not None or instruction_keys is not None:
                 # 指令保留最后一次确认值，而不是历史集合；与确认时间一并提交。
                 for kind, key in (
-                    turn.get("dispatch", {}).get("instructionKeys", {}).items()
-                ):
+                    instruction_keys
+                    if instruction_keys is not None
+                    else turn.get("dispatch", {}).get("instructionKeys", {})
+                ).items():
                     if kind not in {"skill", "template"}:
                         raise ValueError("Unknown instruction receipt kind.")
                     self.db.execute(
@@ -394,24 +410,11 @@ class Store:
                         "INSERT INTO session_receipts VALUES (?,?,?,?)",
                         (connection_id, external_id, kind, key),
                     )
+            if turn is not None:
                 # 收件记录与执行中的确认时间在同一事务中保存。
                 saved = {key: value for key, value in turn.items() if key != "task"}
                 self.save_turn(saved)
                 turn.update(saved)
-
-    def restart_binding(self, conversation_id, connection_id, external_id):
-        from .errors import ConnectionError
-
-        with self.db:
-            cursor = self.db.execute(
-                "UPDATE bindings SET external_id='',state='creating',revision=revision+1 "
-                "WHERE conversation_id=? AND connection_id=? AND external_id=? AND state='missing'",
-                (conversation_id, connection_id, external_id),
-            )
-            if cursor.rowcount != 1:
-                raise ConnectionError(
-                    "原会话状态已变化，请重新读取后再确认。", "binding_mismatch"
-                )
 
     def retain_binding_revision(
         self, conversation_id, connection_id, external_id, revision
@@ -503,6 +506,11 @@ class Store:
             (ident,),
         ).fetchall()
         return [json.loads(row[0]) for row in reversed(rows)]
+
+    def turn_revisions(self):
+        return self.db.execute(
+            "SELECT id, conversation_id, json_extract(value, '$.revision') FROM turns ORDER BY rowid"
+        )
 
     def connections(self):
         return {

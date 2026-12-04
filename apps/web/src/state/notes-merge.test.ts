@@ -1,6 +1,6 @@
 import { SidebarLayout } from "../components/SidebarLayout";
 import { locationForOrigin } from "@solvemate/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createStudyFixture } from "../data/__fixtures__/study";
@@ -12,6 +12,7 @@ import {
   createNote,
   editNote,
   mergeNotes,
+  importNotes,
   moveNote,
   renameNote,
   unclassifiedNotebookId,
@@ -23,6 +24,11 @@ import { OfficialLibrary } from "../content/library";
 import { makeSnapshot } from "../content/storage";
 import { NotebookList } from "../components/NotebookList";
 import { NotebookDocument } from "../components/NotebookDocument";
+
+// 静态列表测试不挂载保存提示浮层，保存行为由浏览器用例验证。
+vi.mock("../components/SaveFeedback", () => ({
+  useSaveFeedback: () => vi.fn(),
+}));
 
 const selected = [
   { id: "N002", revision: 1 },
@@ -55,6 +61,7 @@ describe("merge notes in one notebook", () => {
             onCreateNotebook: async () => "notebook-test",
             onCreateNote: () => undefined,
             onAction: async () => undefined,
+            onImport: async () => undefined,
             onLocation: () => undefined,
             onMessage: () => undefined,
           }),
@@ -105,6 +112,15 @@ describe("merge notes in one notebook", () => {
   });
   it("keeps every material association, including when merging an already merged note", () => {
     const data = createStudyFixture();
+    // 两个来源页不同，合并后应分别保留；相同来源去重由其它用例覆盖。
+    data.noteLibrary!.notes[1].origins = [
+      {
+        kind: "document",
+        materialId: "calculus:textbooks:B001",
+        version: "example-1",
+        pageNumber: 2,
+      },
+    ];
     let changed = mergeNotes(data, notebookId, selected);
     const origins = changed.noteLibrary!.notes[0].origins;
     expect(origins.map(locationForOrigin)).toEqual(
@@ -239,4 +255,42 @@ describe("merge notes in one notebook", () => {
     expect(merged.origins).toEqual([]);
     expect(sourceForNote(merged)).toBeNull();
   });
+});
+
+it("commits a complete import in order and retries a confirmed write using the same IDs", () => {
+  const data = createStudyFixture();
+  const entries = [
+    {
+      id: "note-package-1",
+      title: "同名",
+      content: "第一篇",
+      sourceLabels: ["原书第 2 页"],
+    },
+    {
+      id: "note-package-2",
+      title: "同名",
+      content: "第二篇",
+      sourceLabels: [],
+    },
+  ];
+  const saved = importNotes(data, unclassifiedNotebookId, entries);
+  expect(saved.noteLibrary!.notes.slice(-2).map(({ id }) => id)).toEqual(
+    entries.map(({ id }) => id),
+  );
+  const imported = saved.noteLibrary!.notes.at(-2)!;
+  expect(imported.origins).toEqual([]);
+  expect(imported).toMatchObject({
+    content: "第一篇",
+    sourceLabels: ["原书第 2 页"],
+  });
+  expect(importNotes(saved, unclassifiedNotebookId, entries)).toBe(saved);
+  expect(() =>
+    importNotes(data, unclassifiedNotebookId, [
+      entries[0],
+      { ...entries[1], content: "" },
+    ]),
+  ).toThrow();
+  expect(data.noteLibrary!.notes.every(({ id }) => id !== entries[0].id)).toBe(
+    true,
+  );
 });

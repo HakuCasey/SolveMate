@@ -9,6 +9,7 @@ import {
 import fixtures from "../../../../packages/contracts/fixtures/note-metadata.json";
 import { createStudyFixture } from "./__fixtures__/study";
 import { courses } from "./catalog";
+import { migrateAppRecords } from "./migrate-app-records";
 import { migrateAiMetadata } from "./migrate-ai-metadata";
 import {
   createNote,
@@ -171,7 +172,7 @@ describe("unified note metadata", () => {
     });
     expect(describe()).not.toHaveProperty("reference");
     expect(describe().message).not.toHaveProperty("content");
-    conversation.messages = [];
+    data.conversations = [{ ...conversation, messages: [] }];
     expect(describe().available).toBe(false);
     data.conversations = [];
     expect(describe()).toMatchObject({
@@ -183,4 +184,27 @@ describe("unified note metadata", () => {
       },
     });
   });
+});
+
+it("moves previously embedded imported sources out of cached note bodies", () => {
+  const data = createStudyFixture();
+  const note = data.noteLibrary!.notes[0];
+  const body = "  正文\n\n$x+2$\n";
+  note.content =
+    '<!-- solvemate-note:v1 {"sourceLabels":["原书第 2 页","原书第 2 页"]} -->\n' +
+    body;
+  const malformed = data.noteLibrary!.notes[1];
+  malformed.content =
+    '<!-- solvemate-note:v1 {"sourceLabels":"说明"} -->\n正文';
+  const before = structuredClone(data);
+
+  const upgraded = migrateAppRecords(data);
+  expect(upgraded.noteLibrary!.notes[0]).toEqual({
+    ...note,
+    content: body,
+    sourceLabels: ["原书第 2 页"],
+  });
+  expect(upgraded.noteLibrary!.notes[1]).toBe(malformed);
+  expect(migrateAppRecords(upgraded)).toBe(upgraded);
+  expect(data).toEqual(before);
 });

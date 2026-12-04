@@ -25,10 +25,13 @@ describe("reading quotes", () => {
     assertMetadata("ReadingReference", quote);
     expect(quote.content).toBe("这里只讨论约分");
     expect(quote.quoteKind).toBe("selection");
-    selection.itemId = "M002";
-    expect(quote.material?.questionId).toBe("M001");
+    selection.pageNumber = 2;
+    expect(quote.material?.pageNumber).toBe(1);
     expect(
-      makeReadingReference({ ...selection, itemId: "M001" }, content).content,
+      makeReadingReference(
+        { ...selection, itemId: "B001", pageNumber: 1 },
+        content,
+      ).content,
     ).toBe(content.content);
     expect(() => makeReadingReference(selection, content, " ", true)).toThrow(
       "没有可引用",

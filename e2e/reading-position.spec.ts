@@ -1,4 +1,133 @@
 import { test, expect } from "@playwright/test";
+import type { Material } from "@solvemate/contracts";
+
+function mixedSizePdf() {
+  const sizes = ["600 1000", "600 1000", "720 240"];
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+    ...sizes.map(
+      (size) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size}] /Resources <<>> /Contents 6 0 R >>`,
+    ),
+    "<< /Length 0 >>\nstream\nendstream",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = source.length;
+    source += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset.toString().padStart(10, "0") + " 00000 n \n";
+  });
+  const xref = source.length;
+  source += `xref\n0 7\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(source);
+}
+
+test("连续阅读滚到底时，最后一页较短也会更新页码", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const body = mixedSizePdf();
+  const version = "a".repeat(64);
+  const material: Material = {
+    id: "11111111-1111-4111-8111-111111111111",
+    title: "混合尺寸测试资料",
+    subjectId: "c-language",
+    source: "personal",
+    kind: "textbooks",
+    currentVersion: version,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    version: {
+      storagePath: "uploads/test/version",
+      contentVersion: version,
+      mediaType: "application/pdf",
+      originalAssetId: "original.pdf",
+      readerAssetId: "original.pdf",
+      filename: "mixed.pdf",
+      sizeBytes: body.byteLength,
+      sha256: version,
+      pageCount: 3,
+      status: "ready",
+      error: null,
+      processor: null,
+      processorVersion: null,
+    },
+  };
+  await page.route("**/local-api/v1/materials?processing=true", (route) =>
+    route.fulfill({ json: [material] }),
+  );
+  await page.route(`**/materials/${material.id}/${version}/reader`, (route) =>
+    route.fulfill({ contentType: "application/pdf", body }),
+  );
+  async function openDocument() {
+    await page.getByRole("button", { name: "学科", exact: true }).click();
+    await page.getByRole("button", { name: "C 语言", exact: true }).click();
+    await page.getByRole("button", { name: /^混合尺寸测试资料/ }).click();
+  }
+  await page.goto("/");
+  await openDocument();
+  const pageNumber = page.getByLabel("资料页码");
+  await expect(pageNumber).toHaveValue("1");
+  await page.locator('[data-pdf-page="1"]').hover();
+  await page.mouse.wheel(0, 25000);
+  const secondPage = page.locator('[data-pdf-page="2"]');
+  await expect(secondPage).toBeInViewport();
+  await expect(page.locator('[data-pdf-page="3"]')).toBeInViewport();
+  const scrollbar = page.locator(
+    '[role="scrollbar"][aria-orientation="vertical"]',
+  );
+  await expect
+    .poll(async () => {
+      const offset = Number(await scrollbar.getAttribute("aria-valuenow"));
+      const max = Number(await scrollbar.getAttribute("aria-valuemax"));
+      return max > 0 && offset === max;
+    })
+    .toBe(true);
+  await expect(pageNumber).toHaveValue("3", { timeout: 2500 });
+  const oldOffset = Math.ceil(
+    (await scrollbar.boundingBox())!.y - (await secondPage.boundingBox())!.y,
+  );
+  expect(oldOffset).toBeGreaterThan(0);
+  await page.mouse.wheel(0, -100);
+  await expect(pageNumber).toHaveValue("2");
+
+  await page
+    .getByRole("button", { name: `关闭资料：${material.title}` })
+    .click();
+  await page.evaluate(
+    ({ materialId, contentVersion, top }) => {
+      // 原逻辑把到达文档底部的位置保存为第 2 页加页内偏移。
+      const location = { materialId, contentVersion, pageNumber: 2 };
+      sessionStorage.setItem(
+        "solvemate:update-checkpoint:v1",
+        JSON.stringify({
+          schemaVersion: 1,
+          conversationId: null,
+          drafts: {},
+          reading: {
+            positions: {
+              [`${materialId}/${contentVersion}/2`]: {
+                scroll: { top, left: 0 },
+              },
+            },
+            documents: {
+              [`material:${JSON.stringify([materialId, contentVersion])}`]: {
+                location,
+                zoom: 1,
+                continuous: true,
+              },
+            },
+            references: {},
+          },
+        }),
+      );
+    },
+    { materialId: material.id, contentVersion: version, top: oldOffset },
+  );
+  await page.reload();
+  await openDocument();
+  await expect(pageNumber).toHaveValue("3");
+});
 
 test("学科恢复资料页签，关完回列表并保留对话草稿与引用", async ({ page }) => {
   await page.goto("/");
@@ -142,9 +271,11 @@ for (const workspace of ["学科", "教研室"]) {
   test(`${workspace}的 PDF 全文搜索从阅读栏右上角打开`, async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: workspace, exact: true }).click();
+    // 再点当前导航入口回列表，不依赖上一次是否留有打开的资料。
+    await page.getByRole("button", { name: workspace, exact: true }).click();
     const list = page.getByRole("region", { name: "资料选择" });
     await list.getByRole("button", { name: "高等数学", exact: true }).click();
-    await list.getByRole("button", { name: /高等数学示例教材/ }).click();
+    await list.getByRole("button", { name: /^高等数学示例教材 PDF/ }).click();
 
     const reader = page.getByRole("region", { name: "学习资料阅读栏" });
     const header = reader.getByLabel("资料页签", { exact: true });
@@ -159,7 +290,7 @@ for (const workspace of ["学科", "教研室"]) {
         .getByRole("button", { name: "在资料中查找", exact: true }),
     ).toHaveCount(0);
     if (workspace === "教研室") {
-      const tools = header.getByRole("button", { name: "选择教研工具" });
+      const tools = header.getByRole("button", { name: "选择教研技能" });
       const [toolBounds, searchBounds] = await Promise.all([
         tools.boundingBox(),
         trigger.boundingBox(),

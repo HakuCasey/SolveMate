@@ -5,26 +5,39 @@ import { assertAppData } from "../data/validation";
 import { logError } from "../logger";
 import { DataRequestError } from "../refresh/errors";
 import { dataRefresh } from "../refresh/coordinator";
+import { applyRecords, type RecordChange } from "./application-records";
 
 interface CacheRecord {
   key: string;
   value: unknown;
 }
+type CachedChange = RecordChange & { storeId: string; revision: number };
 export interface StateEnvelope {
-  acceptLegacyBrowserData?: boolean;
   storeId: string;
   revision: number;
   value: AppData | null;
 }
 export class UserCache extends Dexie {
   records!: Table<CacheRecord, string>;
-  pending!: Table<
-    { id: string; value: AppData; updatedAt?: number; storeId?: string },
-    string
-  >;
+  stateChanges!: Table<CachedChange, [string, string, string, string]>;
   constructor(name = "solvemate-server-cache") {
     super(name);
+    // 保留历史表结构，启动时不读写旧的候选快照。
     this.version(1).stores({ records: "key", pending: "id" });
+    this.version(2).stores({
+      stateChanges: "[storeId+kind+owner+id], storeId",
+    });
+    // 社区包属于可重新下载的缓存；旧包包含已下线题目，不带入新版。
+    this.version(3)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table("records")
+          .filter(
+            (item) => item.key.startsWith("package:") || item.key === "content",
+          )
+          .delete();
+      });
   }
   async get<T>(key: string): Promise<T | undefined> {
     return (await this.records.get(key))?.value as T | undefined;
@@ -34,20 +47,75 @@ export class UserCache extends Dexie {
   }
 }
 export const userCache = new UserCache();
-// sessionStorage 只保存窗口编号；未确认的数据本身保存在 IndexedDB 缓存中。
-function windowWriterId() {
-  try {
-    const key = "solvemate:writer-id";
-    const existing = sessionStorage.getItem(key);
-    if (existing) return existing;
-    const id = crypto.randomUUID();
-    sessionStorage.setItem(key, id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
+
+/** 正式快照定期替换离线基线，平时只更新确认过的条目。 */
+export async function rememberState(saved: StateEnvelope) {
+  await userCache
+    .transaction("rw", userCache.records, userCache.stateChanges, async () => {
+      const previous = await userCache.get<StateEnvelope>("state");
+      if (
+        previous?.storeId === saved.storeId &&
+        previous.revision > saved.revision
+      )
+        return;
+      await userCache.put("state", saved);
+      await userCache.stateChanges
+        .filter(
+          (item) =>
+            item.storeId !== saved.storeId || item.revision <= saved.revision,
+        )
+        .delete();
+    })
+    .catch(cacheFailure);
 }
-export const writerId = windowWriterId();
+
+export async function rememberStateChanges(
+  storeId: string,
+  revision: number,
+  changes: RecordChange[],
+) {
+  await userCache
+    .transaction("rw", userCache.records, userCache.stateChanges, async () => {
+      const base = await userCache.get<StateEnvelope>("state");
+      if (base?.storeId !== storeId || revision <= base.revision) return;
+      const previous = await userCache.stateChanges.bulkGet(
+        changes.map(({ kind, owner, id }) => [storeId, kind, owner, id]),
+      );
+      await userCache.stateChanges.bulkPut(
+        changes.flatMap((change, index) =>
+          (previous[index]?.revision ?? 0) <= revision
+            ? [{ ...change, storeId, revision }]
+            : [],
+        ),
+      );
+    })
+    .catch(cacheFailure);
+}
+
+export async function readCachedState() {
+  return userCache.transaction(
+    "r",
+    userCache.records,
+    userCache.stateChanges,
+    async () => {
+      const base = await userCache.get<StateEnvelope>("state");
+      if (!base?.value) return base;
+      const changes = await userCache.stateChanges
+        .where("storeId")
+        .equals(base.storeId)
+        .toArray();
+      if (!changes.length) return base;
+      return {
+        ...base,
+        value: applyRecords(base.value, changes),
+        revision: changes.reduce(
+          (revision, item) => Math.max(revision, item.revision),
+          base.revision,
+        ),
+      };
+    },
+  );
+}
 export class LocalServiceError extends DataRequestError {
   constructor(message: string, code: string, status = 0) {
     super(message, code, status);
@@ -56,9 +124,34 @@ export class LocalServiceError extends DataRequestError {
 export type StorageStatus = {
   online: boolean;
   upgrading: boolean;
+  upgrade?: UpgradeProgress | null;
   warning: string;
   loadFailure: unknown | null;
 };
+export type UpgradeStep = "checking" | "backup" | "converting" | "saving";
+export type UpgradeProgress = {
+  state: "running" | "failed" | "completed";
+  step?: UpgradeStep;
+  completed: UpgradeStep[];
+  startedAt: number;
+  finishedAt?: number;
+  error?: string;
+};
+
+export async function readUpgradeProgress(signal?: AbortSignal) {
+  const value = (await (
+    await localRequest("/state/upgrade", { signal })
+  ).json()) as UpgradeProgress | null;
+  if (
+    !value ||
+    !["running", "failed", "completed"].includes(value.state) ||
+    !Array.isArray(value.completed) ||
+    !Number.isSafeInteger(value.startedAt) ||
+    (value.finishedAt !== undefined && !Number.isSafeInteger(value.finishedAt))
+  )
+    return null;
+  return value;
+}
 let status: StorageStatus = {
   online: true,
   upgrading: false,
@@ -99,6 +192,8 @@ export async function localRequest(
       },
     });
   } catch (error) {
+    if (init.signal?.aborted && init.signal.reason?.name === "AbortError")
+      throw error;
     publishStorageStatus({ online: false });
     logError("Failed to connect to local storage.", error);
     throw new LocalServiceError(serviceUnavailableMessage, "unavailable");
@@ -162,20 +257,54 @@ export async function readStartupState(): Promise<StateEnvelope> {
 }
 
 async function upgradeRecords(): Promise<StateEnvelope> {
-  publishStorageStatus({ upgrading: true, loadFailure: null });
+  publishStorageStatus({
+    upgrading: true,
+    loadFailure: null,
+    upgrade: {
+      state: "running",
+      step: "checking",
+      completed: [],
+      startedAt: Date.now(),
+    },
+  });
+  const polling = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  async function poll() {
+    try {
+      const progress = await readUpgradeProgress(polling.signal);
+      if (!polling.signal.aborted && progress?.state === "running")
+        publishStorageStatus({ upgrade: progress });
+    } catch {
+      // 升级请求负责报告错误；进度暂时不可用时保留上次实际步骤。
+    } finally {
+      if (!polling.signal.aborted) timer = setTimeout(() => void poll(), 250);
+    }
+  }
+  timer = setTimeout(() => void poll(), 250);
   try {
     return envelope(
       await (
-        await localRequest("/state/upgrade", { method: "POST", body: "{}" })
+        await localRequest("/state/upgrade", {
+          method: "POST",
+          body: "{}",
+          signal: AbortSignal.timeout(600_000),
+        })
       ).json(),
     );
   } catch (error) {
+    const progress = await readUpgradeProgress(AbortSignal.timeout(2000)).catch(
+      () => null,
+    );
+    if (progress?.state === "failed")
+      publishStorageStatus({ upgrade: progress });
     if (isRecordUpgradeFailure(error)) throw error;
     throw new LocalServiceError(
       "未能确认本地数据更新结果。请检查本机服务后重试。",
       "record_upgrade_failed",
     );
   } finally {
+    polling.abort();
+    clearTimeout(timer);
     publishStorageStatus({ upgrading: false });
   }
 }
@@ -188,7 +317,7 @@ export function envelope(value: unknown): StateEnvelope {
     item.revision < 0
   )
     throw new LocalServiceError(
-      "本机服务返回的记录格式不正确，请确认网页与本机服务版本一致。",
+      "本机服务返回的用户数据格式不正确，请确认网页与本机服务版本一致。",
       "invalid_response",
       422,
     );
@@ -203,7 +332,7 @@ export function envelope(value: unknown): StateEnvelope {
   } catch (error) {
     logError("Local records did not pass application validation.", error);
     throw new LocalServiceError(
-      "本机学习记录未通过校验，原数据已保留，请检查备份或使用对应版本打开。",
+      "用户数据未通过校验，原有数据已保留，请检查备份或使用对应版本打开。",
       "invalid_response",
       422,
     );
@@ -237,9 +366,13 @@ export async function remember(key: string, value: unknown) {
   try {
     await userCache.put(key, value);
   } catch (error) {
-    logError("Failed to cache local records.", error);
-    publishStorageStatus({
-      warning: "数据已保存在 user 目录，但浏览器缓存未能更新。",
-    });
+    cacheFailure(error);
   }
+}
+
+function cacheFailure(error: unknown) {
+  logError("Failed to cache local records.", error);
+  publishStorageStatus({
+    warning: "数据已保存在 user 目录，但浏览器缓存未能更新。",
+  });
 }

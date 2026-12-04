@@ -1,13 +1,17 @@
 import { test, expect } from "@playwright/test";
 
-test("教研室列表、工具和对话现场可独立恢复", async ({ page }) => {
+test("教研室列表、技能和对话现场可独立恢复", async ({ page }) => {
+  test.skip(
+    process.env.SOLVEMATE_E2E_REAL_AI !== "1",
+    "需要显式启用专用真实 AI 验收",
+  );
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "功能菜单" });
   const research = nav.getByRole("button", { name: "教研室", exact: true });
   const list = page.getByRole("region", { name: "资料选择" });
   const picker = page.getByRole("dialog", { name: "资料选择" });
   const pageInput = page.getByLabel("资料页码");
-  const tool = page.getByRole("button", { name: "选择教研工具" });
+  const tool = page.getByRole("button", { name: "选择教研技能" });
   const chat = page.getByRole("region", { name: "聊天栏" });
   const draft = chat.locator("textarea");
   const runId = Date.now();
@@ -23,8 +27,8 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await expect(draft).toBeVisible();
   await expect(draft).toHaveValue("");
   await tool.click();
-  const toolPicker = page.getByRole("dialog", { name: "工具选择" });
-  for (const name of ["讲义研发", "试题研发", "试题精讲"]) {
+  const toolPicker = page.getByRole("dialog", { name: "技能选择" });
+  for (const name of ["试题研发", "试题精讲"]) {
     await expect(
       toolPicker.getByRole("button", { name, exact: true }),
     ).toBeVisible();
@@ -32,7 +36,9 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await toolPicker
     .getByRole("button", { name: "试题研发", exact: true })
     .click();
-  await toolPicker.getByRole("button", { name: "确定", exact: true }).click();
+  await toolPicker
+    .getByRole("button", { name: "使用技能", exact: true })
+    .click();
   await expect(tool).toHaveText("试题研发");
 
   const openBook = list.getByRole("button", { name: /高等数学示例教材/ });
@@ -70,7 +76,10 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
     exact: true,
   });
   await referenceLinks.click();
-  const references = page.getByRole("dialog", { name: "高等数学示例教材" });
+  const references = page.getByRole("dialog", {
+    name: "双向引用",
+    exact: true,
+  });
   await references.getByRole("button", { name: new RegExp(question) }).click();
   await expect(pageInput).toHaveValue("4");
   await expect(tool).toHaveText("试题研发");
@@ -124,14 +133,16 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
   await editor.getByRole("button", { name: "保存笔记", exact: true }).click();
 
   await referenceLinks.click();
-  const noteLinks = page.getByRole("dialog", { name: noteTitle });
-  await noteLinks
-    .getByRole("button", { name: "高等数学示例教材 · 第 4 页", exact: true })
+  await references
+    .getByRole("region", { name: "来源", exact: true })
+    .getByRole("button", { name: "高等数学示例教材 第 4 页", exact: true })
     .click();
   await expect(pageInput).toHaveValue("4");
   await referenceLinks.click();
-  await references.getByRole("button", { name: /^笔记 \d+/ }).click();
-  await references.getByRole("button", { name: new RegExp(noteTitle) }).click();
+  await references
+    .getByRole("region", { name: "笔记", exact: true })
+    .getByRole("button", { name: new RegExp(noteTitle) })
+    .click();
   await expect(page.getByRole("heading", { name: noteTitle })).toBeVisible();
   // 同一份资料能找到两边的对话。普通对话保持自己的会话类型。
   await nav.getByRole("button", { name: "学科", exact: true }).click();
@@ -162,17 +173,23 @@ test("教研室列表、工具和对话现场可独立恢复", async ({ page }) 
     .click();
 });
 
-test("社区内容展示内置资料与工具", async ({ page }) => {
+test("社区内容展示内置资料与技能", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "系统设置", exact: true }).click();
-  await page.getByRole("button", { name: "社区内容", exact: true }).click();
   await page
-    .getByRole("dialog", { name: "社区内容设置" })
+    .getByRole("navigation", { name: "功能菜单" })
+    .getByRole("button", { name: "发现", exact: true })
+    .click();
+  await page
+    .getByRole("region", { name: "发现", exact: true })
     .getByRole("button", { name: "社区内容", exact: true })
     .click();
   const content = page.getByRole("region", { name: "社区内容", exact: true });
-  await expect(content.getByRole("heading", { name: "资料库" })).toBeVisible();
-  await expect(content.getByRole("heading", { name: "工具库" })).toBeVisible();
+  await expect(
+    content.getByRole("button", { name: "资料", exact: true }),
+  ).toBeVisible();
+  await expect(
+    content.getByRole("button", { name: "技能", exact: true }),
+  ).toBeVisible();
   await expect(content.getByText("高等数学示例教材").first()).toBeVisible();
   await expect(content.getByText("C 语言示例教材").first()).toBeVisible();
 });

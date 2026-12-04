@@ -1,0 +1,130 @@
+.group {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 24px;
+  padding-bottom: 4px;
+  color: var(--sm-soft);
+}
+
+.heading label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  resize: none;
+  border: 1px solid var(--sm-line);
+  border-radius: 9px;
+  color: var(--sm-ink);
+  background: var(--sm-ground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--sm-danger);
+  outline-color: var(--sm-danger);
+}
+
+.handle {
+  display: grid;
+  flex: none;
+  align-self: center;
+  width: 56px;
+  height: 20px;
+  place-items: center;
+  border-radius: 5px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.handle::before {
+  width: 30px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--sm-soft);
+  opacity: 0.55;
+  content: "";
+}
+
+.handle:is(:hover, :focus-visible, [data-dragging])::before {
+  background: var(--sm-accent);
+  opacity: 1;
+}
+
+.handle:focus-visible {
+  outline: 1px solid var(--sm-accent);
+  outline-offset: -1px;
+}
+
+.handle[aria-disabled="true"] {
+  cursor: default;
+  visibility: hidden;
+}
+
+.reset {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--sm-accent);
+  white-space: nowrap;
+}
+
+.reset:hover {
+  background: var(--sm-active);
+}
+
+.reset svg {
+  width: 14px;
+  height: 14px;
+}
+
+@container robot-workspace (max-width: 680px) {
+  .reset span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
+
+  .handle {
+    height: 26px;
+  }
+}

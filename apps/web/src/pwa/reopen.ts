@@ -20,7 +20,7 @@ export async function reopenApplication(): Promise<void> {
     await response.text();
   } catch {
     throw new Error(
-      "无法获取当前网页版本，请在项目目录运行 npm start 后重试。原记录未修改。",
+      "无法获取当前网页版本，请在项目目录运行 npm start 后重试。原有用户数据未修改。",
     );
   }
   if ("serviceWorker" in navigator) {
@@ -48,7 +48,7 @@ export async function reopenApplication(): Promise<void> {
       ]);
     } catch {
       throw new Error(
-        "暂时无法退出旧版网页，请再次点击“更新并重新打开”。原记录未修改。",
+        "暂时无法退出旧版网页，请再次点击“更新并重新打开”。原有用户数据未修改。",
       );
     } finally {
       if (timer) clearTimeout(timer);

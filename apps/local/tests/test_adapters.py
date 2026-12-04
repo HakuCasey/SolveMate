@@ -146,20 +146,34 @@ def test_provider_sessions_are_separate_and_model_change_preserves_binding(tmp_p
                 "externalSessionId"
             ]
             switch = question(connection="deepseek-local", model="opaque-model-a")
+            with pytest.raises(ConnectionError, match="确认重建"):
+                service.create_turn(switch)
+            plan = service.session_switches.plan("dialog", "deepseek-local")
+            service.session_switches.confirm("dialog", "deepseek-local", plan["change"])
             service.create_turn(switch)
             switched = await completed(service, switch.id)
             assert switched["status"] == "completed"
             assert switched["externalSessionId"] != one["externalSessionId"]
             with pytest.raises(ConnectionError, match="另一个机器人"):
-                service.create_turn(question(teacher="math"))
-            # 全局默认改回 DSH，旧 Hermes 对话仍恢复原生会话。
+                service.create_turn(
+                    question(
+                        connection="deepseek-local",
+                        model="opaque-model-a",
+                        teacher="math",
+                    )
+                )
+            # 全局默认与请求配置分开；从 DSH 切回 Hermes 也须确认并重建。
             await service.save_settings(
                 ConnectionConfig(executablePath=sys.executable, model="opaque-model-a")
             )
             third = question()
+            plan = service.session_switches.plan("dialog", "hermes-local")
+            assert plan["needsConfirmation"]
+            service.session_switches.confirm("dialog", "hermes-local", plan["change"])
             service.create_turn(third)
             restored = await completed(service, third.id)
-            assert restored["externalSessionId"] == one["externalSessionId"]
+            assert restored["status"] == "completed"
+            assert restored["externalSessionId"] != one["externalSessionId"]
             assert restored["connectionId"] == "hermes-local"
             dsh = question("dsh-dialog", "deepseek-local", "opaque-model-a")
             service.create_turn(dsh)

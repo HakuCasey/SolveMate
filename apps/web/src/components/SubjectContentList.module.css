@@ -1,14 +1,16 @@
 .library {
-  display: flex;
-  flex-direction: column;
   position: relative;
   min-width: 0;
   min-height: 0;
 }
+.plainLibrary {
+  display: flex;
+  flex-direction: column;
+}
 .pickerLibrary {
   display: grid;
   container: subject-picker / inline-size;
-  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-columns: var(--sm-library-rail-width) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
@@ -26,8 +28,7 @@
 .subjectRail {
   display: flex;
   flex-direction: column;
-  width: 148px;
-  flex-shrink: 0;
+  min-width: 0;
   min-height: 0;
   padding: 10px 8px;
   border-right: 1px solid var(--sm-line);
@@ -39,37 +40,16 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.subjectRow {
-  display: flex;
-  align-items: center;
-}
-.subjectRow > button:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.subjectRow > button:first-child,
-.subjectRailItems > button,
-.subjectRail .createSubject {
+.subjectSelect {
+  composes: control title from "./ListRow.module.css";
   display: block;
+}
+.subjectRail .createSubject {
   width: 100%;
   padding: 9px 10px;
-  overflow: hidden;
   border-radius: 7px;
-  color: var(--sm-soft);
-  text-align: left;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
-}
-.subjectRail button:hover {
-  color: var(--sm-ink);
-  background: var(--sm-paper);
-}
-.subjectRail button[aria-current="true"] {
-  color: var(--sm-accent);
-  background: var(--sm-active);
-}
-.subjectRail .createSubject {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -82,124 +62,9 @@
   width: 14px;
   height: 14px;
 }
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  padding: 18px 20px;
-  min-height: 74px;
-  border-bottom: 1px solid var(--sm-line);
-  flex-shrink: 0;
-}
-.pickerHeader {
-  min-height: 54px;
-  padding: 8px 12px 8px 16px;
-  gap: 10px;
-}
-.pickerHeading {
-  font: var(--sm-ui-title-font);
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-.pickerHeading small {
-  color: var(--sm-soft);
-  font-size: 12px;
-  font-weight: 400;
-}
-.kindPickerRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.kindPicker {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--sm-line);
-  border-radius: 9px;
-  background: var(--sm-ground);
-}
-.kindPicker button {
-  padding: 6px 12px;
-  border-radius: 6px;
-  color: var(--sm-soft);
-  font-size: 13px;
-}
-.kindPicker button[aria-pressed="true"] {
-  color: var(--sm-accent);
-  background: var(--sm-active);
-}
-.kindCount {
-  color: var(--sm-soft);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-width: 180px;
-  margin: 0;
-  line-height: 1.5;
-}
-.course {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--sm-ui-body-font);
-  color: var(--sm-soft);
-}
-.heading .separator {
-  width: 12px;
-  height: 12px;
-  color: var(--sm-soft);
-  opacity: 0.6;
-}
-.title {
-  font: var(--sm-ui-title-font);
-  flex-shrink: 0;
-}
-.count {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--sm-soft);
-  white-space: nowrap;
-}
-.actions,
-.fileActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.actions {
-  margin-left: auto;
-}
-.actions button,
-.fileActions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px;
-  border-radius: 7px;
-  color: var(--sm-soft);
-  font-size: 12px;
-}
-.actions .upload {
-  color: var(--sm-accent);
-  border: 1px solid var(--sm-line);
-  padding: 7px 10px;
+.pageToolbar {
+  margin: 10px 10px 0;
+  padding: 0;
 }
 .refreshing {
   animation: spin 900ms linear infinite;
@@ -219,7 +84,7 @@
   height: 16px;
   flex-shrink: 0;
 }
-.library button:hover {
+.library button:where(:not(.fileOpen, .subjectSelect)):hover {
   background: var(--sm-ground);
 }
 .library button:disabled {
@@ -236,59 +101,8 @@
 .pickerLibrary .items {
   padding-top: 4px;
 }
-.courseItem,
-.fileRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  border: 1px solid var(--sm-line);
-  border-radius: 10px;
-  margin: 8px 0;
-  text-align: left;
-}
-.courseItem,
-.fileRow {
-  padding-right: 8px;
-}
-.fileRow[data-state="open"] {
-  border-color: var(--sm-accent);
-  background: var(--sm-ground);
-}
 .fileOpen {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 14px;
-  text-align: left;
-  border-radius: 10px;
-}
-.icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 38px;
-  flex-shrink: 0;
-  border-radius: 7px;
-  color: var(--sm-accent);
-  background: var(--sm-active);
-}
-.copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.copy strong {
-  font: var(--sm-ui-body-font);
-  overflow-wrap: anywhere;
-}
-.copy small {
-  font-size: 11px;
-  color: var(--sm-soft);
+  composes: control from "./ListRow.module.css";
 }
 .error {
   font-size: 11px;
@@ -324,24 +138,36 @@
   color: var(--sm-ink);
   font-weight: 500;
 }
-.empty p {
-  font-size: 13px;
-  line-height: 1.8;
-  max-width: 300px;
+.materialEmpty {
+  gap: 7px;
+  padding: 40px 16px;
 }
-.empty small {
-  font-size: 11px;
+.materialEmpty svg {
+  width: 28px;
+  height: 28px;
+  margin: 0 0 2px;
 }
-.drop {
-  position: absolute;
-  inset: 5px;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--sm-accent);
+.materialEmpty h2,
+.materialEmpty p {
+  margin: 0;
+}
+.materialEmpty h2 {
+  font: var(--sm-ui-title-font);
+}
+.materialEmpty p {
+  font: var(--sm-ui-body-font);
+  color: var(--sm-soft);
+}
+.uploadHint {
+  margin: clamp(24px, 8vh, 72px) 12px 20px;
+  color: var(--sm-soft);
+  font: var(--sm-ui-body-font);
+  text-align: center;
+}
+.dropArea[data-dragging-files] {
   border-radius: 10px;
-  background: var(--sm-paper);
-  opacity: 0.96;
-  color: var(--sm-accent);
+  outline: 1.5px dashed var(--sm-accent);
+  outline-offset: -6px;
 }
 
 /* 栏宽不足以并排展示时，学科改在列表上方横向选择。 */
@@ -365,8 +191,7 @@
   .subjectRow {
     flex-shrink: 0;
   }
-  .subjectRow > button:first-child,
-  .subjectRailItems > button,
+  .subjectSelect,
   .subjectRail .createSubject {
     width: auto;
     flex: none;
@@ -382,52 +207,24 @@
     grid-row: 2;
     grid-column: 1 / -1;
   }
-  .pickerHeader {
-    padding: 6px 8px;
-    gap: 6px;
-  }
-  .kindPicker button {
-    white-space: nowrap;
-    padding: 5px 8px;
-  }
-  .pickerHeader .upload {
-    padding: 6px;
-  }
-  .upload span {
-    display: none;
-  }
+}
+.ocrProgress {
+  display: block;
+  width: min(100%, 144px);
+  height: 4px;
+  margin-top: 5px;
+  accent-color: var(--sm-accent);
 }
 
-.questionSet + .questionSet {
-  margin-top: 8px;
-}
-.setHeading {
-  display: flex;
+.fileAction {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 5px;
+  border-radius: 7px;
+  font-size: 12px;
+  flex-shrink: 0;
+  padding: 5px 8px;
   border: 1px solid var(--sm-line);
-  border-radius: 9px;
-  background: var(--sm-ground);
-  font: var(--sm-ui-title-font);
-  cursor: pointer;
-}
-.setHeading::-webkit-details-marker {
-  display: none;
-}
-.setHeading:hover,
-.setHeading:focus-visible {
-  border-color: var(--sm-accent);
-}
-.setHeading svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.setHeading > span {
-  flex: 1;
-  min-width: 0;
-}
-.questionSet[open] > .setHeading > svg {
-  transform: rotate(90deg);
+  color: var(--sm-accent);
+  white-space: nowrap;
 }

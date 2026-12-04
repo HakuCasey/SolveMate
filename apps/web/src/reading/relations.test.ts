@@ -55,8 +55,8 @@ describe("learning material relations", () => {
       before = structuredClone(data);
     const source = sourceForNote(data.noteLibrary!.notes[0])!;
     expect(source).toMatchObject({
-      materialId: "calculus:questions",
-      questionId: "M001",
+      materialId: "calculus:textbooks:B001",
+      pageNumber: 1,
       contentVersion: "example-1",
     });
     expect(
@@ -83,8 +83,11 @@ describe("learning material relations", () => {
       relations(data).related({ ...book, itemId: "other-book" }).conversations,
     ).toEqual([]);
     expect(
-      relations(data).related({ ...book, kind: "questions", itemId: "M001" })
-        .conversations,
+      relations(data).related({
+        ...book,
+        kind: "textbooks",
+        itemId: "other-book",
+      }).conversations,
     ).toEqual([]);
   });
   it("indexes actual message citations, deduplicates a conversation and excludes deleted records", () => {
@@ -221,6 +224,8 @@ describe("learning material relations", () => {
     });
     expect(index.related(book).notes.map((item) => item.id)).toEqual([
       "note-book",
+      "N001",
+      "N002",
     ]);
     expect(index.related(page).notes).toEqual([]);
   });
@@ -256,6 +261,9 @@ describe("learning material relations", () => {
       "note-independent",
     );
     data.conversations = [createConversation(data)];
+    data.noteLibrary!.notes = data.noteLibrary!.notes.filter(
+      (note) => !["N001", "N002"].includes(note.id),
+    );
     expect(relations(data).related(book)).toEqual({
       notes: [],
       conversations: [],
@@ -290,7 +298,7 @@ describe("linked reading context", () => {
     expect(reference.material?.pageNumber).toBe(2);
     expect(reference.content).toBe(courses[0].textbooks[0].pdf!.pages[1]);
   });
-  it("reads an upload by fixed identity, version and page, and refuses empty text", async () => {
+  it("reads a fixed PDF page and uses its file when the extracted text is empty", async () => {
     const data = createStudyFixture();
     const upload = {
       id: page.materialId,
@@ -316,9 +324,12 @@ describe("linked reading context", () => {
       quoteKind: "page",
       content: "int *p = &a;",
     });
-    await expect(material.readContext(async () => "  ")).rejects.toThrow(
-      "没有可读取的文字",
-    );
+    const withoutText = await material.readContext(async () => "  ");
+    expect(withoutText).toEqual({
+      ...reference,
+      content: "",
+      pageNumbers: [3],
+    });
     await expect(
       material.readContext(async () => {
         throw new Error("文件已删除");

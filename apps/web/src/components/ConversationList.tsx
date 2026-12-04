@@ -17,6 +17,7 @@ import {
   conversationDraftKey,
 } from "../state/conversation-drafts";
 import { PaneHeader } from "./PaneHeader";
+import listRow from "./ListRow.module.css";
 import styles from "./ConversationList.module.css";
 import { useListReorder } from "./useListReorder";
 import { ReorderError, ReorderGrip } from "./ReorderGrip";
@@ -71,13 +72,19 @@ export function ConversationList({
     const scope = isActive ? activeScope : archivedScope;
     const source = conversation.material ?? conversation.selection;
     const destination = conversation.research
-      ? "返回教研室"
+      ? conversation.research.kind === "question-research"
+        ? "返回教研室"
+        : "返回技能"
       : conversation.noteId
         ? "返回笔记"
         : source
           ? "返回阅读"
           : null;
-    const context = source ? relations.material(source).context : "普通对话";
+    const context = source
+      ? relations.material(source).context
+      : conversation.research?.kind === "skill-trial"
+        ? "技能测试"
+        : "普通对话";
     // 直接显示最近一次提问的原文，省略只由样式处理，不生成或保存摘要。
     const draft = conversationDraft(
       drafts?.[conversationDraftKey(conversation.id)],
@@ -97,22 +104,25 @@ export function ConversationList({
         onDelete={onDelete}
       >
         <div
-          className={styles.item}
+          className={listRow.row}
           data-active={conversation.id === activeId}
           {...reorder.rowProps(conversation.id, scope)}
         >
+          {(isActive ? active : archived).length > 1 && (
+            <ReorderGrip name={conversation.title} reorder={reorder} />
+          )}
           <button
-            className={styles.openItem}
+            className={listRow.control}
             aria-label={conversation.title}
             aria-pressed={conversation.id === activeId}
             onClick={() => onOpen(conversation)}
           >
-            <span className={styles.icon}>
-              <MessagesSquare aria-hidden="true" />
-            </span>
-            <span className={styles.copy}>
+            <MessagesSquare aria-hidden="true" />
+            <span className={listRow.copy}>
               <span className={styles.titleRow}>
-                <strong>{conversation.title}</strong>
+                <strong className={styles.title} title={conversation.title}>
+                  {conversation.title}
+                </strong>
                 <span
                   className={styles.label}
                   data-important={label === "重要"}
@@ -140,9 +150,6 @@ export function ConversationList({
               {destination}
             </button>
           )}
-          {(isActive ? active : archived).length > 1 && (
-            <ReorderGrip name={conversation.title} reorder={reorder} />
-          )}
         </div>
       </ConversationActions>
     );
@@ -164,10 +171,7 @@ export function ConversationList({
       />
       {/* 两组分别滚动，归档入口不会被进行中的条目推到窗口外。 */}
       <div className={styles.groups}>
-        <section
-          className={`${styles.group} ${styles.activeGroup}`}
-          data-open={activeOpen}
-        >
+        <section className={styles.group} data-open={activeOpen}>
           <button
             className={styles.groupHeading}
             aria-expanded={activeOpen}
@@ -195,10 +199,7 @@ export function ConversationList({
             )}
           </div>
         </section>
-        <section
-          className={`${styles.group} ${styles.archivedGroup}`}
-          data-open={archivedOpen}
-        >
+        <section className={styles.group} data-open={archivedOpen}>
           <button
             className={styles.groupHeading}
             aria-expanded={archivedOpen}

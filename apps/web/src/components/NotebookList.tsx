@@ -7,8 +7,8 @@ import {
   Download,
   FilePlus,
   FileText,
+  FileUp,
   FolderInput,
-  NotebookPen,
   Pencil,
   Tag,
   Trash2,
@@ -28,6 +28,7 @@ import {
   noteTags,
   customNoteTagIds,
   unclassifiedNotebookId,
+  type NoteImportEntry,
   type NoteAction,
   type NoteDestination,
 } from "../state/notes";
@@ -37,11 +38,19 @@ import {
   type NoteManagementTarget,
 } from "./NoteManagementDialog";
 import styles from "./NotebookList.module.css";
+import picker from "./PickerList.module.css";
 import management from "./NoteManagement.module.css";
 import { NoteSources } from "./NoteSources";
+import listRow from "./ListRow.module.css";
 import { useListReorder } from "./useListReorder";
 import { ReorderError, ReorderGrip } from "./ReorderGrip";
+import { useSaveFeedback } from "./SaveFeedback";
 
+const NoteImportDialog = lazy(() =>
+  import("./NoteImportDialog").then(({ NoteImportDialog }) => ({
+    default: NoteImportDialog,
+  })),
+);
 const NotebookExportDialog = lazy(() =>
   import("./NotebookExportDialog").then((module) => ({
     default: module.NotebookExportDialog,
@@ -67,8 +76,11 @@ export function NotebookList({
   onCreateNotebook,
   onCreateNote,
   onAction,
+  onImport,
+  unsavedNoteId,
   onLocation,
   onMessage,
+  inDialog = false,
 }: {
   library: NoteLibrary;
   relations: LearningRelations;
@@ -80,31 +92,76 @@ export function NotebookList({
   onCreateNotebook: (title: string) => Promise<string>;
   onCreateNote: (destination: NoteDestination) => void;
   onAction: (action: NoteAction) => Promise<void>;
+  onImport: (notebookId: string, notes: NoteImportEntry[]) => Promise<void>;
+  unsavedNoteId?: string;
   onLocation: (source: LearningLocation) => void;
   onMessage: (source: MessageSource) => void;
+  inDialog?: boolean;
 }) {
   const { notebooks, notes } = library;
   const activeNotebook =
     notebooks.find((book) => book.id === selectedNotebookId) ?? notebooks[0];
-  const reorder = useListReorder((notebookId, move) => {
-    if (
-      !notebookId &&
-      activeNotebook &&
-      selectedNotebookId !== activeNotebook.id
-    )
-      onNotebookChange(activeNotebook.id);
-    return onAction(
-      notebookId
-        ? { kind: "reorderNote", notebookId, ...move }
-        : { kind: "reorderNotebook", ...move },
-    );
-  });
+  const showFeedback = useSaveFeedback();
+  const reorder = useListReorder(
+    (notebookId, move) => {
+      if (
+        !notebookId &&
+        activeNotebook &&
+        selectedNotebookId !== activeNotebook.id
+      )
+        onNotebookChange(activeNotebook.id);
+      return onAction(
+        notebookId
+          ? { kind: "reorderNote", notebookId, ...move }
+          : { kind: "reorderNotebook", ...move },
+      );
+    },
+    {
+      accepts: (scope, id, destinationId) =>
+        notebooks.some((book) => book.id === destinationId) &&
+        notes.some(
+          (note) =>
+            note.id === id &&
+            note.notebookId === scope &&
+            note.notebookId !== destinationId,
+        ),
+      move: async (scope, id, destinationId) => {
+        const note = notes.find(
+          (item) => item.id === id && item.notebookId === scope,
+        );
+        const destination = notebooks.find((book) => book.id === destinationId);
+        if (!note || !destination)
+          throw new Error("笔记或目标笔记本已变化，请重新拖动。");
+        await onAction({
+          kind: "moveNote",
+          id,
+          revision: note.revision,
+          destination: { kind: "existing", notebookId: destinationId },
+        });
+        showFeedback(`已移至「${destination.title}」`);
+      },
+    },
+  );
   const [selection, setSelection] = useState<{
     notebookId: string;
     notes: { id: string; revision: number }[];
   } | null>(null);
-  const [exportId, setExportId] = useState<string | null>(null);
-  const exportBook = library.notebooks.find((book) => book.id === exportId);
+  const [exportTarget, setExportTarget] = useState<{
+    notebookId: string;
+    format: "pdf" | "markdown";
+    noteId?: string;
+  } | null>(null);
+  const [importNotebookId, setImportNotebookId] = useState<string>();
+  const exportBook = notebooks.find(
+    ({ id }) => id === exportTarget?.notebookId,
+  );
+  const exportNotes =
+    exportBook &&
+    notes.filter((note) =>
+      exportTarget?.noteId
+        ? note.id === exportTarget.noteId
+        : note.notebookId === exportBook.id,
+    );
   const [target, setTarget] = useState<NoteManagementTarget | null>(null);
   const [creation, setCreation] = useState<
     { kind: "notebook" } | { kind: "note"; notebookId: string }
@@ -117,13 +174,17 @@ export function NotebookList({
     return (
       <ContextMenu.Root key={notebook.id}>
         <div
-          className={styles.notebookRow}
+          className={listRow.row}
           data-active={active}
           {...reorder.rowProps(notebook.id)}
+          {...reorder.destinationProps(notebook.id)}
         >
+          {notebooks.length > 1 && (
+            <ReorderGrip name={notebook.title} reorder={reorder} />
+          )}
           <ContextMenu.Trigger asChild>
             <button
-              className={styles.notebookButton}
+              className={listRow.control}
               aria-label={notebook.title}
               aria-pressed={active}
               onClick={() => {
@@ -131,16 +192,14 @@ export function NotebookList({
                 setSelection(null);
               }}
             >
-              <NotebookPen className={styles.bookIcon} aria-hidden="true" />
-              <strong>{notebook.title}</strong>
-              <span>
+              <strong className={styles.notebookTitle} title={notebook.title}>
+                {notebook.title}
+              </strong>
+              <span className={listRow.meta}>
                 {notes.filter((note) => note.notebookId === notebook.id).length}
               </span>
             </button>
           </ContextMenu.Trigger>
-          {notebooks.length > 1 && (
-            <ReorderGrip name={notebook.title} reorder={reorder} />
-          )}
         </div>
         <ContextMenu.Portal>
           <ContextMenu.Content
@@ -149,10 +208,21 @@ export function NotebookList({
           >
             <ContextMenu.Item
               className={management.menuItem}
-              onSelect={() => setExportId(notebook.id)}
+              onSelect={() =>
+                setExportTarget({ notebookId: notebook.id, format: "pdf" })
+              }
             >
               <Download aria-hidden="true" />
               导出 PDF
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className={management.menuItem}
+              onSelect={() =>
+                setExportTarget({ notebookId: notebook.id, format: "markdown" })
+              }
+            >
+              <Download aria-hidden="true" />
+              导出 Markdown
             </ContextMenu.Item>
             <ContextMenu.Item
               className={management.menuItem}
@@ -186,36 +256,49 @@ export function NotebookList({
       <div
         role="group"
         aria-label={`${notebook.title}条目`}
-        data-reorder-scope={notebook.id}
+        className={inDialog ? picker.pane : undefined}
       >
-        <ReorderError reorder={reorder} scope={notebook.id} />
         {!selecting && (
-          <div className={styles.entryActions}>
-            {items.length > 1 && (
+          <header
+            className={inDialog ? picker.contentToolbar : styles.entryActions}
+            aria-label="笔记列表操作"
+          >
+            <div className={picker.actions}>
+              {items.length > 1 && (
+                <button
+                  type="button"
+                  className={picker.action}
+                  onClick={() =>
+                    setSelection({ notebookId: notebook.id, notes: [] })
+                  }
+                  aria-label={`多选${notebook.title}中的笔记`}
+                >
+                  <ListChecks aria-hidden="true" />
+                  <span>多选</span>
+                </button>
+              )}
               <button
                 type="button"
-                className={styles.selectButton}
+                className={picker.action}
+                aria-label="新建笔记"
                 onClick={() =>
-                  setSelection({ notebookId: notebook.id, notes: [] })
+                  setCreation({ kind: "note", notebookId: notebook.id })
                 }
-                aria-label={`多选${notebook.title}中的笔记`}
               >
-                <ListChecks aria-hidden="true" />
-                多选
+                <FilePlus aria-hidden="true" />
+                <span>新建</span>
               </button>
-            )}
-            <button
-              type="button"
-              className={styles.selectButton}
-              aria-label="新建笔记"
-              onClick={() =>
-                setCreation({ kind: "note", notebookId: notebook.id })
-              }
-            >
-              <FilePlus aria-hidden="true" />
-              新建
-            </button>
-          </div>
+              <button
+                type="button"
+                className={picker.action}
+                aria-label="导入笔记"
+                onClick={() => setImportNotebookId(notebook.id)}
+              >
+                <FileUp aria-hidden="true" />
+                <span>导入</span>
+              </button>
+            </div>
+          </header>
         )}
         {selecting && (
           <div className={styles.selectionBar}>
@@ -240,166 +323,199 @@ export function NotebookList({
             <button onClick={() => setSelection(null)}>取消</button>
           </div>
         )}
-        {items.map((note) => {
-          const tagIds = customNoteTagIds(note);
-          return (
-            <ContextMenu.Root key={note.id}>
-              <ContextMenu.Trigger asChild disabled={selecting}>
-                <div
-                  className={styles.entry}
-                  {...reorder.rowProps(note.id, notebook.id)}
-                  data-active={
-                    selecting
-                      ? selection.notes.some((item) => item.id === note.id)
-                      : note.id === activeNoteId
-                  }
-                >
-                  <button
-                    className={styles.openEntry}
-                    aria-label={note.title}
-                    role={selecting ? "checkbox" : undefined}
-                    aria-checked={
+        <div
+          className={inDialog ? picker.scrollList : undefined}
+          data-reorder-scroll={inDialog || undefined}
+          data-reorder-scope={notebook.id}
+        >
+          <ReorderError reorder={reorder} scope={notebook.id} />
+          {items.map((note) => {
+            const tagIds = customNoteTagIds(note);
+            return (
+              <ContextMenu.Root key={note.id}>
+                <ContextMenu.Trigger asChild disabled={selecting}>
+                  <div
+                    className={listRow.row}
+                    {...reorder.rowProps(note.id, notebook.id, !selecting)}
+                    data-active={
                       selecting
                         ? selection.notes.some((item) => item.id === note.id)
-                        : undefined
+                        : note.id === activeNoteId
                     }
-                    aria-pressed={
-                      selecting ? undefined : note.id === activeNoteId
-                    }
-                    onClick={() => {
-                      if (!selecting) {
-                        onSelect(note.id);
-                        return;
-                      }
-                      setSelection(
-                        (previous) =>
-                          previous && {
-                            ...previous,
-                            notes: previous.notes.some(
-                              (item) => item.id === note.id,
-                            )
-                              ? previous.notes.filter(
-                                  (item) => item.id !== note.id,
-                                )
-                              : [
-                                  ...previous.notes,
-                                  {
-                                    id: note.id,
-                                    revision: note.revision,
-                                  },
-                                ],
-                          },
-                      );
-                    }}
                   >
-                    {selecting ? (
-                      selection.notes.some((item) => item.id === note.id) ? (
-                        <CheckSquare aria-hidden="true" />
+                    <button
+                      data-reorder-anchor
+                      className={listRow.control}
+                      aria-label={note.title}
+                      role={selecting ? "checkbox" : undefined}
+                      aria-checked={
+                        selecting
+                          ? selection.notes.some((item) => item.id === note.id)
+                          : undefined
+                      }
+                      aria-pressed={
+                        selecting ? undefined : note.id === activeNoteId
+                      }
+                      onClick={() => {
+                        if (!selecting) {
+                          onSelect(note.id);
+                          return;
+                        }
+                        setSelection(
+                          (previous) =>
+                            previous && {
+                              ...previous,
+                              notes: previous.notes.some(
+                                (item) => item.id === note.id,
+                              )
+                                ? previous.notes.filter(
+                                    (item) => item.id !== note.id,
+                                  )
+                                : [
+                                    ...previous.notes,
+                                    {
+                                      id: note.id,
+                                      revision: note.revision,
+                                    },
+                                  ],
+                            },
+                        );
+                      }}
+                    >
+                      {selecting ? (
+                        selection.notes.some((item) => item.id === note.id) ? (
+                          <CheckSquare aria-hidden="true" />
+                        ) : (
+                          <Square aria-hidden="true" />
+                        )
                       ) : (
-                        <Square aria-hidden="true" />
-                      )
-                    ) : (
-                      <FileText aria-hidden="true" />
-                    )}
-                    <span className={styles.copy}>
-                      <strong title={note.title}>{note.title}</strong>
-                      <span className={styles.details}>
-                        {tagIds.length > 0 && (
+                        <FileText aria-hidden="true" />
+                      )}
+                      <span className={listRow.copy}>
+                        <strong className={listRow.title} title={note.title}>
+                          {note.title}
+                        </strong>
+                        <span className={styles.details}>
+                          {tagIds.length > 0 && (
+                            <span
+                              className={styles.tags}
+                              title={tagIds
+                                .map((id) => tags.get(id) ?? "标签不可用")
+                                .join("、")}
+                            >
+                              {tagIds.slice(0, 2).map((id) => (
+                                <span className={styles.tag} key={id}>
+                                  {tags.get(id) ?? "标签不可用"}
+                                </span>
+                              ))}
+                              {tagIds.length > 2 && (
+                                <span className={styles.tag}>
+                                  +{tagIds.length - 2}
+                                </span>
+                              )}
+                            </span>
+                          )}
                           <span
-                            className={styles.tags}
-                            title={tagIds
-                              .map((id) => tags.get(id) ?? "标签不可用")
-                              .join("、")}
+                            className={styles.preview}
+                            title={notePreview(note.content)}
                           >
-                            {tagIds.slice(0, 2).map((id) => (
-                              <span className={styles.tag} key={id}>
-                                {tags.get(id) ?? "标签不可用"}
-                              </span>
-                            ))}
-                            {tagIds.length > 2 && (
-                              <span className={styles.tag}>
-                                +{tagIds.length - 2}
-                              </span>
-                            )}
+                            {notePreview(note.content) || "暂无正文"}
                           </span>
-                        )}
-                        <span
-                          className={styles.preview}
-                          title={notePreview(note.content)}
-                        >
-                          {notePreview(note.content) || "暂无正文"}
                         </span>
                       </span>
-                    </span>
-                  </button>
-                  {!selecting && (
-                    <NoteSources
-                      note={note}
-                      relations={relations}
-                      onLocation={onLocation}
-                      onMessage={onMessage}
-                    />
-                  )}
-                  {!selecting && items.length > 1 && (
-                    <ReorderGrip name={note.title} reorder={reorder} />
-                  )}
-                </div>
-              </ContextMenu.Trigger>
-              <ContextMenu.Portal>
-                <ContextMenu.Content
-                  className={management.menu}
-                  onCloseAutoFocus={(event) => event.preventDefault()}
-                >
-                  <ContextMenu.Item
-                    className={management.menuItem}
-                    onSelect={() =>
-                      setTarget({ kind: "renameNote", item: note })
-                    }
+                    </button>
+                    {!selecting && (
+                      <NoteSources
+                        note={note}
+                        relations={relations}
+                        onLocation={onLocation}
+                        onMessage={onMessage}
+                      />
+                    )}
+                  </div>
+                </ContextMenu.Trigger>
+                <ContextMenu.Portal>
+                  <ContextMenu.Content
+                    className={management.menu}
+                    onCloseAutoFocus={(event) => event.preventDefault()}
                   >
-                    <Pencil aria-hidden="true" />
-                    重命名
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    className={management.menuItem}
-                    onSelect={() => setTarget({ kind: "moveNote", item: note })}
-                  >
-                    <FolderInput aria-hidden="true" />
-                    更换笔记本
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    className={management.menuItem}
-                    onSelect={() => setTarget({ kind: "tags", item: note })}
-                  >
-                    <Tag aria-hidden="true" />
-                    添加标签
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    className={`${management.menuItem} ${management.dangerText}`}
-                    onSelect={() =>
-                      setTarget({ kind: "deleteNote", item: note })
-                    }
-                  >
-                    <Trash2 aria-hidden="true" />
-                    删除
-                  </ContextMenu.Item>
-                </ContextMenu.Content>
-              </ContextMenu.Portal>
-            </ContextMenu.Root>
-          );
-        })}
-        {!items.length && (
-          <p className={styles.empty}>这个笔记本还没有笔记。</p>
-        )}
+                    <ContextMenu.Item
+                      className={management.menuItem}
+                      onSelect={() =>
+                        setTarget({ kind: "renameNote", item: note })
+                      }
+                    >
+                      <Pencil aria-hidden="true" />
+                      重命名
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={management.menuItem}
+                      onSelect={() =>
+                        setExportTarget({
+                          notebookId: notebook.id,
+                          format: "markdown",
+                          noteId: note.id,
+                        })
+                      }
+                    >
+                      <Download aria-hidden="true" />
+                      导出 Markdown
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={management.menuItem}
+                      onSelect={() =>
+                        setTarget({ kind: "moveNote", item: note })
+                      }
+                    >
+                      <FolderInput aria-hidden="true" />
+                      更换笔记本
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={management.menuItem}
+                      onSelect={() => setTarget({ kind: "tags", item: note })}
+                    >
+                      <Tag aria-hidden="true" />
+                      添加标签
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      className={`${management.menuItem} ${management.dangerText}`}
+                      onSelect={() =>
+                        setTarget({ kind: "deleteNote", item: note })
+                      }
+                    >
+                      <Trash2 aria-hidden="true" />
+                      删除
+                    </ContextMenu.Item>
+                  </ContextMenu.Content>
+                </ContextMenu.Portal>
+              </ContextMenu.Root>
+            );
+          })}
+          {!items.length && (
+            <p className={styles.empty}>这个笔记本还没有笔记。</p>
+          )}
+        </div>
       </div>
     );
   }
   return (
-    <section className={styles.library} aria-label="笔记列表">
-      <nav className={styles.list} aria-label="笔记本" data-reorder-scroll>
-        <div className={styles.bookActions}>
-          <span>笔记本</span>
+    <section
+      className={inDialog ? picker.columns : styles.library}
+      aria-label="笔记列表"
+    >
+      <nav
+        className={inDialog ? `${picker.pane} ${picker.rail}` : styles.list}
+        aria-label="笔记本"
+        data-reorder-scroll={!inDialog || undefined}
+        {...(!inDialog ? reorder.destinationListProps : {})}
+      >
+        <div className={inDialog ? picker.toolbar : styles.bookActions}>
+          <span className={inDialog ? picker.railHeading : undefined}>
+            笔记本
+          </span>
           <button
             type="button"
+            className={inDialog ? picker.iconAction : undefined}
             aria-label="新建笔记本"
             title="新建笔记本"
             onClick={() => setCreation({ kind: "notebook" })}
@@ -407,10 +523,19 @@ export function NotebookList({
             <NotebookPlus aria-hidden="true" />
           </button>
         </div>
-        <ReorderError reorder={reorder} />
-        {notebooks.map(renderNotebook)}
+        <div
+          className={inDialog ? picker.scrollList : undefined}
+          data-reorder-scroll={inDialog || undefined}
+          {...(inDialog ? reorder.destinationListProps : {})}
+        >
+          <ReorderError reorder={reorder} />
+          {notebooks.map(renderNotebook)}
+        </div>
       </nav>
-      <div className={styles.list} data-reorder-scroll>
+      <div
+        className={inDialog ? picker.pane : styles.list}
+        data-reorder-scroll={!inDialog || undefined}
+      >
         {activeNotebook && renderEntries(activeNotebook)}
       </div>
       {creation?.kind === "notebook" && (
@@ -433,19 +558,33 @@ export function NotebookList({
           onConfirm={onCreateNote}
         />
       )}
-      {exportBook && (
-        <Suspense fallback={<p role="status">正在准备导出…</p>}>
-          <NotebookExportDialog
-            notebook={exportBook}
-            notes={library.notes.filter(
-              (note) => note.notebookId === exportBook.id,
-            )}
-            tags={Object.fromEntries(tags)}
-            originLabel={(origin) => relations.describeOrigin(origin).label}
-            onClose={() => setExportId(null)}
+      {importNotebookId && (
+        <Suspense fallback={<p role="status">正在准备导入…</p>}>
+          <NoteImportDialog
+            notebooks={notebooks}
+            initialNotebookId={importNotebookId}
+            onImport={onImport}
+            onClose={() => setImportNotebookId(undefined)}
           />
         </Suspense>
       )}
+      {exportBook &&
+        exportTarget &&
+        exportNotes &&
+        (!exportTarget.noteId || exportNotes.length === 1) && (
+          <Suspense fallback={<p role="status">正在准备导出…</p>}>
+            <NotebookExportDialog
+              notebook={exportBook}
+              notes={exportNotes}
+              format={exportTarget.format}
+              singleNote={!!exportTarget.noteId}
+              unsavedNoteId={unsavedNoteId}
+              tags={Object.fromEntries(tags)}
+              originLabel={(origin) => relations.describeOrigin(origin).label}
+              onClose={() => setExportTarget(null)}
+            />
+          </Suspense>
+        )}
       {target && (
         <NoteManagementDialog
           target={target}

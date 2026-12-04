@@ -12,7 +12,7 @@ import pytest
 
 from solvemate_local.adapters import AdapterRegistry
 from solvemate_local.adapters.dsh import DshAdapter
-from solvemate_local.adapters.dsh_process import DshProcess
+from solvemate_local.adapters.dsh_process import DshProcess, NativeSession
 from solvemate_local.adapters.dsh_stream import DshStream, StreamGap
 from solvemate_local.errors import ConnectionError
 from solvemate_local.models import ConnectionConfig, TurnRequest
@@ -20,6 +20,70 @@ from solvemate_local.service import AiService
 from solvemate_local.store import Store
 
 SID = "registered-session"
+
+
+@pytest.mark.parametrize("receipt", ["accepted", "lost_found", "lost_missing", "idle"])
+def test_native_steer_uses_current_session_and_never_resends(tmp_path, receipt):
+    calls = []
+
+    class Host:
+        async def rpc(self, method, body):
+            calls.append((method, body))
+            if method == "session/state":
+                return {"running": receipt != "idle"}
+            if method == "session/prompt":
+                if receipt != "accepted":
+                    raise ConnectionError(
+                        "Lost acknowledgement", "native_transport_lost"
+                    )
+                return {"accepted": True}
+            return {
+                "records": [
+                    {
+                        "type": "user/message",
+                        "data": {
+                            "source": {
+                                "rpcId": "steer-id"
+                                if receipt == "lost_found"
+                                else "different"
+                            }
+                        },
+                    }
+                ]
+            }
+
+    async def scenario():
+        process = DshProcess("unused", tmp_path, harness_home=tmp_path)
+        process.sessions[SID] = NativeSession(Host())
+        path = tmp_path / "image.png"
+        path.write_bytes(b"sample")
+        if receipt in {"lost_missing", "idle"}:
+            with pytest.raises(ConnectionError) as failure:
+                await process.steer(SID, "看图片", "steer-id", [path])
+            assert failure.value.code == (
+                "steer_inactive" if receipt == "idle" else "native_transport_lost"
+            )
+        else:
+            await process.steer(SID, "看图片", "steer-id", [path])
+        prompts = [payload for method, payload in calls if method == "session/prompt"]
+        if receipt == "idle":
+            assert prompts == []
+        else:
+            assert prompts == [
+                {
+                    "requestId": "steer-id",
+                    "sessionId": SID,
+                    "mode": "steer",
+                    "content": [
+                        {"type": "text", "text": "看图片"},
+                        {"type": "image", "mediaType": "image/png", "data": "c2FtcGxl"},
+                    ],
+                }
+            ]
+
+    asyncio.run(scenario())
+
+
 MODEL = '["test","one"]'
 CATALOG = {
     "groups": [

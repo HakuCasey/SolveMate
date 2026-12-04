@@ -15,7 +15,7 @@
   background: var(--sm-paper);
   color: var(--sm-ink);
   box-shadow: var(--sm-shadow-popover);
-  font: var(--sm-ui-body-font);
+  line-height: 1.6;
   animation: appear 140ms ease-out;
 }
 .heading {

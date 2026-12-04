@@ -16,8 +16,16 @@ export function useMaterialVersion(
     error?: string;
   }>();
   const newerVersion = current?.currentVersion;
+  const copiesRemoved = current?.availability?.copiesRemoved;
   useEffect(() => {
-    if (!id || !version || !newerVersion || newerVersion === version) return;
+    if (
+      !id ||
+      !version ||
+      !newerVersion ||
+      newerVersion === version ||
+      copiesRemoved
+    )
+      return;
     let active = true;
     void materialApi.version(id, version).then(
       (material) => {
@@ -35,7 +43,8 @@ export function useMaterialVersion(
     return () => {
       active = false;
     };
-  }, [id, version, newerVersion]);
+  }, [id, version, newerVersion, copiesRemoved]);
+  if (copiesRemoved) return { error: "资料副本已删除。" };
   if (current && current.currentVersion === version)
     return { material: current };
   return historical && historical.id === id && historical.version === version

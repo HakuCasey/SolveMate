@@ -1,4 +1,3 @@
-import { submissionIsUncertain } from "./errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppData } from "@solvemate/contracts";
 import {
@@ -6,15 +5,16 @@ import {
   LocalAiError,
   type AiSettings,
   type AiTurn,
-  type TurnInput,
 } from "./local-api";
-import { decodeAiTurn } from "./metadata";
-import { latestAiSettings, mergeAiTurn, shouldApplyTurn } from "./state";
+import { latestAiSettings, shouldApplyTurn } from "./state";
 import { useRefreshResource } from "../refresh/useDataRefresh";
 
 type Update = (change: (data: AppData) => AppData) => void;
 
-export function useAiService(update: Update) {
+export function useAiService(
+  update: Update,
+  syncExecution: (turn: AiTurn) => Promise<void>,
+) {
   const [settings, setSettingsState] = useState<AiSettings | null>(null);
   const [error, setError] = useState("");
   const [connectionErrors, setConnectionErrors] = useState<
@@ -23,9 +23,12 @@ export function useAiService(update: Update) {
   const streams = useRef(new Map<string, AbortController>());
   const [turns, setTurns] = useState<Record<string, AiTurn>>({});
   const updateRef = useRef(update);
+  const syncRef = useRef(syncExecution);
   useEffect(() => {
     updateRef.current = update;
-  }, [update]);
+    syncRef.current = syncExecution;
+  }, [update, syncExecution]);
+  const checkpointRequests = useRef(new Map<string, Promise<void>>());
   const polling = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const mounted = useRef(true);
   const restoreRequests = useRef(new Map<string, Promise<void>>());
@@ -73,31 +76,32 @@ export function useAiService(update: Update) {
     [refreshOrThrow],
   );
 
-  const accept = useCallback(
-    (turn: AiTurn) => {
-      if (!mounted.current) return;
-      updateRef.current((data) => {
-        try {
-          return mergeAiTurn(data, turn);
-        } catch (failure) {
-          setError(
-            failure instanceof Error ? failure.message : "执行记录不一致。",
-          );
-          return data;
-        }
-      });
-      if (turn.status !== "running") {
-        // 回复期间服务可能断开，以本机结果刷新所有 AI 入口的连接状态。
-        void refresh();
-      }
-      setTurns((previous) => {
-        const existing = previous[turn.id];
-        if (!shouldApplyTurn(existing, turn)) return previous;
-        return { ...previous, [turn.id]: turn };
-      });
-    },
-    [refresh],
-  );
+  const accept = useCallback((turn: AiTurn) => {
+    if (!mounted.current) return;
+    const checkpoint = `${turn.id}:${turn.status === "running" ? "start" : turn.revision}`;
+    const requests = checkpointRequests.current;
+    if (!requests.has(checkpoint)) {
+      requests.set(
+        checkpoint,
+        syncRef.current(turn).catch((failure: unknown) => {
+          requests.delete(checkpoint);
+          setConnectionErrors((previous) => ({
+            ...previous,
+            [turn.id]:
+              failure instanceof Error
+                ? failure.message
+                : "读取对话保存结果失败，请重试。",
+          }));
+        }),
+      );
+    }
+    setTurns((previous) => {
+      const existing = previous[turn.id];
+      if (!shouldApplyTurn(existing, turn)) return previous;
+      return { ...previous, [turn.id]: turn };
+    });
+    return requests.get(checkpoint);
+  }, []);
 
   const watch = useCallback(
     function watch(id: string) {
@@ -106,6 +110,8 @@ export function useAiService(update: Update) {
       let failures = 0;
       const received = (turn: AiTurn) => {
         accept(turn);
+        // 生成结束后更新连接状态，恢复历史时无需为每条结果重新查询。
+        if (turn.status !== "running") void refresh();
         failures = 0;
         if (mounted.current)
           setConnectionErrors((previous) => ({ ...previous, [id]: "" }));
@@ -201,7 +207,7 @@ export function useAiService(update: Update) {
         setTimeout(() => void tick(), 0),
       );
     },
-    [accept],
+    [accept, refresh],
   );
 
   useRefreshResource("ai", refreshOrThrow);
@@ -225,10 +231,10 @@ export function useAiService(update: Update) {
       if (existing) return existing;
       const promise = localAi
         .history(conversationId)
-        .then((items) => {
+        .then(async (items) => {
           for (const turn of items) {
-            accept(turn);
             if (turn.status === "running") watch(turn.id);
+            await accept(turn);
           }
           for (const id of pendingIds)
             if (!items.some((turn) => turn.id === id)) watch(id);
@@ -245,63 +251,6 @@ export function useAiService(update: Update) {
     },
     [accept, watch],
   );
-
-  async function start(input: TurnInput) {
-    setError("");
-    try {
-      const turn = await localAi.start(input);
-      accept(turn);
-      if (turn.status === "running") watch(turn.id);
-    } catch (failure) {
-      const message =
-        failure instanceof Error ? failure.message : "提问未能完成。";
-      setError(message);
-      if (
-        failure instanceof LocalAiError &&
-        failure.code === "configuration_conflict"
-      )
-        await refresh();
-      if (
-        failure instanceof LocalAiError &&
-        failure.code === "message_already_answered"
-      )
-        await restore(input.conversationId);
-      // 请求可能已被服务接收；保留请求编号，先读取结果，不能直接重发模型任务。
-      try {
-        const turn = await localAi.turn(input.id);
-        accept(turn);
-        if (turn.status === "running") watch(turn.id);
-      } catch (lookupFailure) {
-        const uncertain = submissionIsUncertain(failure, lookupFailure);
-        accept(
-          decodeAiTurn({
-            id: input.id,
-            conversationId: input.conversationId,
-            connectionId: input.connectionId,
-            text: input.text,
-            teacher: input.teacher,
-            reference: input.reference,
-            ...(input.readingContext
-              ? { readingContext: input.readingContext }
-              : {}),
-            references: input.references,
-            userMessageId: input.userMessageId,
-            assistantMessageId: input.id + "-assistant",
-            model: input.model,
-            status: uncertain ? "running" : "failed",
-            submissionStatus: uncertain ? "uncertain" : "rejected",
-            startedAt: Date.now(),
-            ...(uncertain ? {} : { completedAt: Date.now() }),
-            content: "",
-            error: message,
-            tools: [],
-            permissions: [],
-          }),
-        );
-        if (uncertain) watch(input.id);
-      }
-    }
-  }
 
   async function cancel(id: string) {
     try {
@@ -322,6 +271,7 @@ export function useAiService(update: Update) {
   }
 
   return {
+    follow: watch,
     settings,
     setSettings,
     error,
@@ -329,7 +279,6 @@ export function useAiService(update: Update) {
     connectionErrors,
     refresh,
     restore,
-    start,
     cancel,
     decide,
   };

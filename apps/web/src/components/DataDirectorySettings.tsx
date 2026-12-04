@@ -1,8 +1,12 @@
 import { FileLabel } from "./FileLabel";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRefreshResource } from "../refresh/useDataRefresh";
 import { Dialog } from "radix-ui";
-import { FolderOpen } from "lucide-react";
+import { Folder, FolderOpen } from "lucide-react";
 import { localRequest } from "../storage/local-client";
+import { useUnsavedForm } from "../refresh/drafts";
+import { BackupActionRow } from "./BackupActionRow";
+import rowStyles from "./BackupActionRow.module.css";
 import paneHeader from "./PaneHeader.module.css";
 import styles from "./BackupDialog.module.css";
 import shared from "./ExportDialog.module.css";
@@ -26,21 +30,36 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
   const [migrate, setMigrate] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    void localRequest("/directory")
-      .then((r) => r.json())
-      .then((value: DirectoryInfo) => {
-        if (active) setInfo(value);
-      })
-      .catch(() => {
-        if (active)
-          setError("无法读取用户数据路径，请检查本机服务后重新打开。");
-      });
-    return () => {
-      active = false;
-    };
+  const [readError, setReadError] = useState("");
+  const generation = useRef({ version: 0 });
+  const refresh = useCallback(async () => {
+    const request = ++generation.current.version;
+    try {
+      const response = await localRequest("/directory");
+      const value = (await response.json()) as DirectoryInfo;
+      if (request === generation.current.version) {
+        // 已保存目录与表单输入分别维护，刷新不覆盖用户尚未提交的路径。
+        setInfo(value);
+        setReadError("");
+      }
+    } catch (failure) {
+      if (request !== generation.current.version) return;
+      setReadError(
+        failure instanceof Error
+          ? failure.message
+          : "无法读取用户数据路径，请重试。",
+      );
+      throw failure;
+    }
   }, []);
+  useRefreshResource("directory", refresh);
+  useEffect(() => {
+    const requests = generation.current;
+    void refresh().catch(() => undefined);
+    return () => {
+      requests.version++;
+    };
+  }, [refresh]);
 
   async function save(target: string) {
     setSaving(true);
@@ -50,7 +69,10 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
         method: "PUT",
         body: JSON.stringify({ path: target, migrate }),
       });
-      setInfo(await response.json());
+      const value = (await response.json()) as DirectoryInfo;
+      generation.current.version++;
+      setInfo(value);
+      setReadError("");
       setEditing(false);
     } catch (failure) {
       setError(
@@ -65,10 +87,28 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
     info &&
     (path.trim() !== (info.pending?.path ?? info.current) ||
       (info.pending && migrate !== info.pending.migrate));
+  useUnsavedForm(
+    "data-directory-settings",
+    saving ||
+      (editing &&
+        !!info &&
+        (!!changed || migrate !== (info.pending?.migrate ?? true))),
+  );
+  const directoryError = !editing && (error || readError || info?.error);
   return (
-    <section className={styles.directorySection}>
-      <div className={styles.directoryHeader}>
-        <h3>用户数据路径</h3>
+    <BackupActionRow
+      icon={Folder}
+      title="用户数据目录"
+      description={
+        info ? (
+          <span className={styles.path}>{info.current}</span>
+        ) : readError ? (
+          ""
+        ) : (
+          "读取中…"
+        )
+      }
+      action={
         <Dialog.Root
           open={editing}
           onOpenChange={(open) => {
@@ -82,10 +122,11 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
           }}
         >
           <Dialog.Trigger
-            className={styles.link}
+            className={rowStyles.button}
+            data-primary
             disabled={disabled || saving || !info?.configurable}
           >
-            更改路径
+            更改目录
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className={shared.overlay} />
@@ -99,7 +140,7 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
                   className={paneHeader.titleIcon}
                   aria-hidden="true"
                 />
-                <Dialog.Title>更改用户数据路径</Dialog.Title>
+                <Dialog.Title>更改用户数据目录</Dialog.Title>
               </header>
               <form
                 onSubmit={(e) => {
@@ -135,7 +176,7 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
                 <p className={shared.hint}>
                   {migrate
                     ? "请选择空文件夹，原目录会保留。"
-                    : "使用目标目录中的记录。空目录将从初始内容开始。"}
+                    : "使用目标目录中的用户数据。空目录将从初始内容开始。"}
                   {restart}
                 </p>
                 {error && (
@@ -158,35 +199,37 @@ export function DataDirectorySettings({ disabled }: { disabled: boolean }) {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-      </div>
-      <p className={styles.path}>
-        {info ? <FileLabel value={info.current} /> : error ? "" : "读取中…"}
-      </p>
-      {info?.pending && (
-        <div className={styles.pending}>
-          <div role="status" className={styles.pendingTarget}>
-            <div className={styles.targetLine}>
-              将切换到 <FileLabel value={info.pending.path} />
+      }
+    >
+      {(info?.pending || (info && !info.configurable) || directoryError) && (
+        <>
+          {info?.pending && (
+            <div className={styles.pending}>
+              <div role="status" className={styles.pendingTarget}>
+                <div className={styles.targetLine}>
+                  将切换到 <FileLabel value={info.pending.path} />
+                </div>
+                {restart}
+              </div>
+              <button
+                className={styles.link}
+                disabled={disabled || saving}
+                onClick={() => void save(info.current)}
+              >
+                撤销切换
+              </button>
             </div>
-            {restart}
-          </div>
-          <button
-            className={styles.link}
-            disabled={disabled || saving}
-            onClick={() => void save(info.current)}
-          >
-            撤销切换
-          </button>
-        </div>
+          )}
+          {info && !info.configurable && (
+            <p className={shared.hint}>数据目录由启动参数指定。</p>
+          )}
+          {directoryError && (
+            <p role="alert" className={shared.error}>
+              {directoryError}
+            </p>
+          )}
+        </>
       )}
-      {info && !info.configurable && (
-        <p className={shared.hint}>数据目录由启动参数指定。</p>
-      )}
-      {!editing && (error || info?.error) && (
-        <p role="alert" className={shared.error}>
-          {error || info?.error}
-        </p>
-      )}
-    </section>
+    </BackupActionRow>
   );
 }

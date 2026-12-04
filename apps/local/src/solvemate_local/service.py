@@ -19,8 +19,12 @@ from .metadata import (
     public_turn,
     validate_metadata,
 )
+from .note_images import IMAGE_NAME
 from .prompting import TEMPLATE_VERSION, compose_prompt, prepare_prompt
+from .session_switch import SessionSwitches
 from .store import Store
+from .user_data import UserDataError
+from .workspace_templates import install_workspace_templates
 
 logger = logging.getLogger(__name__)
 try:
@@ -35,14 +39,26 @@ def now():
 
 class AiService:
     def __init__(
-        self, store: Store, registry=None, diagnostics=None, prepare_reference=None
+        self,
+        store: Store,
+        registry=None,
+        diagnostics=None,
+        prepare_reference=None,
+        chat_images_directory=None,
+        chat_files=None,
+        user_records=None,
     ):
+        self.output_paths = None
         self.diagnostics = diagnostics
         self.prepare_reference = prepare_reference
+        self.chat_images_directory = chat_images_directory
+        self.chat_files = chat_files
         self.store = store
+        self.session_switches = SessionSwitches(store, user_records)
         self.registry = registry or AdapterRegistry()
         self.workspace = store.directory / "workspace"
         self.workspace.mkdir(exist_ok=True)
+        install_workspace_templates(self.workspace)
         self.connections = ConnectionManager(
             store, self.registry, self.workspace, self.update, self.permission
         )
@@ -51,9 +67,25 @@ class AiService:
         self.session_turns = {}
         self.permissions = {}
         self.listeners = {}
-        self.configuring = False
-        self.renaming = set()
+        self.configuring = set()
+        self.disabling_all = False
+        self.renaming = {}
         self.disconnecting = set()
+        self.on_turn_finished = None
+        self.on_turn_checkpoint = None
+        self.closing = False
+
+    def connection_changing(self, ident):
+        return (
+            self.disabling_all
+            or ident in self.configuring
+            or ident in self.disconnecting
+        )
+
+    def can_change_connection(self, ident):
+        return (
+            not self.connection_changing(ident) and ident not in self.renaming.values()
+        )
 
     async def rename_session(self, ident, request):
         binding = self.store.binding(ident, request.connectionId)
@@ -77,7 +109,7 @@ class AiService:
         if not adapter.supports_rename:
             return {"status": "unsupported"}
         if (
-            self.configuring
+            self.connection_changing(adapter.id)
             or ident in self.renaming
             or any(turn["conversationId"] == ident for turn in self.jobs.values())
         ):
@@ -86,7 +118,7 @@ class AiService:
                 "conversation_busy",
             )
         adapter, saved = self.connections.resolve(binding["connection_id"])
-        self.renaming.add(ident)
+        self.renaming[ident] = adapter.id
         try:
             executable = adapter.resolve(saved["config"]["executablePath"])
             await asyncio.wait_for(
@@ -110,7 +142,7 @@ class AiService:
                 "program_start_failed",
             ) from error
         finally:
-            self.renaming.discard(ident)
+            self.renaming.pop(ident, None)
 
     def settings(self):
         saved = self.store.config()
@@ -155,7 +187,7 @@ class AiService:
 
     async def probe(self, request):
         adapter = self.registry.provider(request.provider)
-        if self.configuring or adapter.id in self.disconnecting:
+        if self.connection_changing(adapter.id):
             raise ConnectionError(
                 "该服务正在断开或保存配置，请稍后重试。", "connection_busy"
             )
@@ -180,10 +212,17 @@ class AiService:
                 "probe_resume_failed",
             }:
                 current = self.store.connections().get(adapter.id)
-                if current and current["revision"] == expected:
-                    self.store.set_connection_state(adapter.id, False, expected)
+                # 候选路径或模型的检测结果只属于本次编辑。正式连接的健康状态
+                # 与用户的启停、默认模型选择分开维护，检测失败不能撤销配置。
+                if (
+                    current
+                    and current["revision"] == expected
+                    and current["config"]["executablePath"] == request.executablePath
+                    and (
+                        not request.model or current["config"]["model"] == request.model
+                    )
+                ):
                     self.store.record_connection_check(adapter.id, "error", str(error))
-                    await self.disconnect_resources(adapter.id)
             raise
         # 检测就是建连的判断；保存成功结果，不要求用户再点启用。
         current = self.store.connections().get(adapter.id)
@@ -239,9 +278,9 @@ class AiService:
         await self.connections.close_connection(ident)
 
     async def delete_connection(self, ident, revision, preferences_revision):
-        if self.configuring or self.renaming:
+        if not self.can_change_connection(ident):
             raise ConnectionError("配置正在保存，请稍后删除。", "connection_busy")
-        self.configuring = True
+        self.configuring.add(ident)
         try:
             # 先检查版本，再断开；资源释放失败时仍保留配置以便重试。
             current = self.store.connections().get(ident)
@@ -256,10 +295,10 @@ class AiService:
             self.store.delete_connection(ident, revision, preferences_revision)
             return self.settings()
         finally:
-            self.configuring = False
+            self.configuring.discard(ident)
 
     async def set_connection_state(self, ident, enabled, revision):
-        if self.configuring or self.renaming:
+        if not self.can_change_connection(ident):
             raise ConnectionError("配置正在保存，请稍后重试。", "connection_busy")
         if enabled:
             saved = self.store.connections().get(ident)
@@ -294,26 +333,33 @@ class AiService:
             self.disconnecting.discard(ident)
 
     async def save_settings(self, config):
-        if self.configuring or self.renaming:
+        adapter = self.registry.provider(config.provider)
+        if not self.can_change_connection(adapter.id):
             raise ConnectionError("连接配置正在保存，请稍后重试。", "connection_busy")
-        self.configuring = True
+        self.configuring.add(adapter.id)
         try:
-            return await self._save_settings(config)
+            return await self._save_settings(config, adapter)
         finally:
-            self.configuring = False
+            self.configuring.discard(adapter.id)
 
     async def disable(self, expected_revision=None):
-        if self.jobs or self.configuring or self.renaming:
+        if (
+            self.jobs
+            or self.configuring
+            or self.renaming
+            or self.disabling_all
+            or self.disconnecting
+        ):
             raise ConnectionError(
                 "有对话正在生成或配置正在保存，请稍后停用连接。", "connection_busy"
             )
-        self.configuring = True
+        self.disabling_all = True
         try:
             await self.connections.close()
             self.store.clear_config(expected_revision)
             return self.settings()
         finally:
-            self.configuring = False
+            self.disabling_all = False
 
     def check_config_revision(self, config):
         preference = self.store.preferences()
@@ -331,13 +377,12 @@ class AiService:
                 "configuration_conflict",
             )
 
-    async def _save_settings(self, config):
+    async def _save_settings(self, config, adapter):
         self.check_config_revision(config)
-        if self.jobs:
+        if any(turn["connectionId"] == adapter.id for turn in self.jobs.values()):
             raise ConnectionError(
                 "有对话正在生成，请停止或等待完成后再保存连接配置。", "connection_busy"
             )
-        adapter = self.registry.provider(config.provider)
         current = self.store.connections().get(adapter.id)
         # 选择已知模型不等于重新建连；程序配置未变时使用同一份目录校验。
         reusable = (
@@ -402,6 +447,31 @@ class AiService:
         )
         return self.settings()
 
+    def file_metadata(self, attachment):
+        if not self.chat_files:
+            raise ValueError("附件存储不可用，请重新启动本机服务。")
+        return self.chat_files.resolve(attachment)
+
+    def validate_files(self, request):
+        for attachment in request.files:
+            self.file_metadata(attachment.model_dump())
+
+    def image_paths(self, request):
+        if not request.imageIds:
+            return ()
+        adapter = self.registry.connection(request.connectionId)
+        if not adapter.supports_images:
+            raise ConnectionError("当前 Harness 无法接收图片。", "images_unsupported")
+        paths = []
+        for ident in request.imageIds:
+            if not self.chat_images_directory or not IMAGE_NAME.fullmatch(ident):
+                raise ConnectionError("找不到这条消息的图片。", "image_missing")
+            path = self.chat_images_directory / ident
+            if path.is_symlink() or not path.is_file():
+                raise ConnectionError("找不到这条消息的图片。", "image_missing")
+            paths.append(path)
+        return tuple(paths)
+
     def create_turn(self, request):
         excluded = {
             field
@@ -442,8 +512,6 @@ class AiService:
                     "该请求编号已用于其他内容，请重新提问。", "request_conflict"
                 )
             return self.public_turn(existing)
-        if self.configuring:
-            raise ConnectionError("连接配置正在保存，请稍后提问。", "connection_busy")
         if request.conversationId in self.renaming:
             raise ConnectionError("此会话正在改名，请稍后提问。", "conversation_busy")
         if any(
@@ -457,6 +525,8 @@ class AiService:
         ident = request.connectionId or (metadata or {}).get("aiConfig", {}).get(
             "connectionId"
         )
+        ident = ident or self.store.preferences()["defaultConnectionId"]
+        switching = self.session_switches.require(request.conversationId, ident)
         binding = self.store.binding(request.conversationId, ident)
         if (
             request.externalSessionId
@@ -473,14 +543,22 @@ class AiService:
                 "session_creation_uncertain",
             )
         ident = ident or (binding["connection_id"] if binding else "")
+        if self.connection_changing(
+            ident or self.store.preferences()["defaultConnectionId"]
+        ):
+            raise ConnectionError("连接配置正在保存，请稍后提问。", "connection_busy")
         adapter, saved = self.connections.resolve(ident)
-        if request.restartSession and (
-            not binding
-            or binding["state"] != "missing"
-            or request.externalSessionId != binding["external_id"]
-            or (
-                request.bindingRevision is not None
-                and request.bindingRevision != binding["revision"]
+        if (
+            request.restartSession
+            and not switching
+            and (
+                not binding
+                or binding["state"] != "missing"
+                or request.externalSessionId != binding["external_id"]
+                or (
+                    request.bindingRevision is not None
+                    and request.bindingRevision != binding["revision"]
+                )
             )
         ):
             raise ConnectionError(
@@ -611,6 +689,12 @@ class AiService:
             "userMessageId": request.userMessageId,
             "assistantMessageId": request.id + "-assistant",
             "text": request.text,
+            **({"imageIds": request.imageIds} if request.imageIds else {}),
+            **(
+                {"files": [f.model_dump() for f in request.files]}
+                if request.files
+                else {}
+            ),
             **({"research": deepcopy(request.research)} if request.research else {}),
             "teacher": request.teacher.model_dump(),
             "reference": request.reference.model_dump() if request.reference else None,
@@ -659,6 +743,8 @@ class AiService:
         self.store.save_turn(
             {key: value for key, value in turn.items() if key != "task"}
         )
+        if turn["status"] != "running" and self.on_turn_checkpoint:
+            self.on_turn_checkpoint(self.public_turn(turn))
         for listener in self.listeners.get(turn["id"], ()):
             listener.set()
 
@@ -704,10 +790,17 @@ class AiService:
     async def run_turn(self, request, turn, config):
         process = None
         sid = None
+        rebuilding = False
+        rebuild_started = False
         try:
             if turn.get("stopRequested"):
                 turn["status"] = "cancelled"
                 return
+            output_directory = (
+                await asyncio.to_thread(self.output_paths.execution_directory)
+                if self.output_paths
+                else None
+            )
             adapter = self.registry.connection(turn["connectionId"])
             executable = adapter.resolve(config["executablePath"])
             harness_home = str(adapter.home())
@@ -719,72 +812,102 @@ class AiService:
                 self.store.require_session_owner(
                     request.conversationId, adapter.id, binding["external_id"]
                 )
-            if request.restartSession:
-                self.store.restart_binding(
-                    request.conversationId, adapter.id, request.externalSessionId
+            rebuilding = (
+                self.session_switches.require(request.conversationId, adapter.id)
+                or request.restartSession
+            )
+            if rebuilding:
+                previous_id = binding["external_id"] if binding else None
+                self.session_switches.begin(
+                    request.conversationId, adapter.id, turn["id"]
                 )
-                loaded.discard(request.externalSessionId)
-                binding = self.store.binding(request.conversationId, adapter.id)
-            if not binding and request.externalSessionId:
-                # 本机恢复已有编号仍由适配器核实，不能据此另建原生会话。
-                self.store.bind(
+                rebuild_started = True
+                session = await adapter.open_session(
+                    process,
+                    str(self.workspace),
+                    turn["model"],
+                    output_directory=output_directory,
+                )
+                sid = session.id
+                if sid == previous_id:
+                    raise ConnectionError(
+                        "服务返回了原会话编号，未能重建会话。", "binding_mismatch"
+                    )
+                self.session_switches.finish(
                     request.conversationId,
-                    request.externalSessionId,
+                    adapter,
+                    sid,
                     executable,
                     str(self.workspace),
                     harness_home,
-                    adapter.id,
-                    adapter.protocol,
-                    revision=request.bindingRevision or 1,
                 )
-                binding = self.store.binding(request.conversationId, adapter.id)
-            if binding and request.externalSessionId == binding["external_id"]:
-                self.store.retain_binding_revision(
-                    request.conversationId,
-                    adapter.id,
-                    binding["external_id"],
-                    request.bindingRevision,
-                )
-                binding = self.store.binding(request.conversationId, adapter.id)
-            fresh = not binding
-            if binding and binding["external_id"]:
-                original_id = binding["external_id"]
-                turn["externalSessionId"] = original_id
+                rebuild_started = False
+                turn["externalSessionId"] = sid
                 self.persist(turn)
-                if original_id not in loaded:
-                    # 程序和配置目录可能搬迁；是否能继续由原生会话恢复结果决定。
-                    session = await adapter.resume(
-                        process, original_id, binding["workspace"]
-                    )
-                else:
-                    session = None
-                sid = original_id
-            else:
-                # 先登记待确认的绑定，创建超时或进程中断后不能盲目另建原生会话。
-                if not binding:
+                session = await adapter.inspect_session(process, session)
+                fresh = True
+            if not rebuilding:
+                if not binding and request.externalSessionId:
+                    # 本机恢复已有编号仍由适配器核实，不能据此另建原生会话。
                     self.store.bind(
                         request.conversationId,
-                        "",
+                        request.externalSessionId,
                         executable,
                         str(self.workspace),
                         harness_home,
                         adapter.id,
                         adapter.protocol,
+                        revision=request.bindingRevision or 1,
                     )
-                fresh = True
-                session = await adapter.new_session(
-                    process, str(self.workspace), turn["model"]
-                )
-                sid = session.id
-                if request.restartSession and sid == request.externalSessionId:
-                    raise ConnectionError(
-                        "服务返回了原会话编号，未能建立新会话。请检查服务后新建对话。",
-                        "binding_mismatch",
+                    binding = self.store.binding(request.conversationId, adapter.id)
+                if binding and request.externalSessionId == binding["external_id"]:
+                    self.store.retain_binding_revision(
+                        request.conversationId,
+                        adapter.id,
+                        binding["external_id"],
+                        request.bindingRevision,
                     )
-                self.store.complete_binding(request.conversationId, sid, adapter.id)
-                turn["externalSessionId"] = sid
-                self.persist(turn)
-                session = await adapter.inspect_session(process, session)
+                    binding = self.store.binding(request.conversationId, adapter.id)
+                fresh = not binding
+                if binding and binding["external_id"]:
+                    original_id = binding["external_id"]
+                    turn["externalSessionId"] = original_id
+                    self.persist(turn)
+                    if original_id not in loaded:
+                        # 程序和配置目录可能搬迁；是否能继续由原生会话恢复结果决定。
+                        session = await adapter.open_session(
+                            process,
+                            binding["workspace"],
+                            session_id=original_id,
+                            output_directory=output_directory,
+                        )
+                    else:
+                        session = None
+                    sid = original_id
+                else:
+                    # 先登记待确认的绑定，创建超时或进程中断后不能盲目另建原生会话。
+                    if not binding:
+                        self.store.bind(
+                            request.conversationId,
+                            "",
+                            executable,
+                            str(self.workspace),
+                            harness_home,
+                            adapter.id,
+                            adapter.protocol,
+                        )
+                    fresh = True
+                    session = await adapter.open_session(
+                        process,
+                        str(self.workspace),
+                        turn["model"],
+                        output_directory=output_directory,
+                    )
+                    sid = session.id
+                    self.store.complete_binding(request.conversationId, sid, adapter.id)
+                    turn["externalSessionId"] = sid
+                    self.persist(turn)
+                    session = await adapter.inspect_session(process, session)
             self.store.update_binding_protocol(
                 request.conversationId, adapter.id, adapter.protocol
             )
@@ -819,14 +942,27 @@ class AiService:
             if turn.get("stopRequested"):
                 turn["status"] = "cancelled"
                 return
+            await adapter.configure_output(process, sid, output_directory)
             prepared = prepare_prompt(
                 request,
                 self.store.receipts(adapter.id, sid),
                 fresh,
                 self.prepare_reference,
+                output_directory,
+                self.file_metadata,
             )
             info = self.connections.runtime_info.get(adapter.id, {})
             turn["dispatch"] = {
+                **(
+                    {
+                        "workingDirectory": binding["workspace"]
+                        if binding and not fresh
+                        else str(self.workspace),
+                        "outputDirectory": str(output_directory),
+                    }
+                    if output_directory
+                    else {}
+                ),
                 "submittedModelId": turn["model"],
                 "reasoningEffort": turn["reasoningEffort"] or None,
                 "submittedAt": now(),
@@ -844,7 +980,11 @@ class AiService:
             self.progress(turn, "waiting")
             generation = Generation(adapter, process, sid)
             self.generations[turn["id"]] = generation
-            result = await generation.run(prepared.text, turn["id"])
+            result = await generation.run(
+                prepared.text,
+                turn["id"],
+                self.image_paths(request),
+            )
             if result not in {"failed", "cancelled"}:
                 self.confirm_delivery(turn)
             cancelled = result == "cancelled"
@@ -880,11 +1020,19 @@ class AiService:
                 error="第三方 Harness 中的会话无法匹配。"
                 if getattr(error, "code", None) == "session_missing"
                 else str(error)
-                if isinstance(error, (ConnectionError, MaterialError))
+                if isinstance(error, (ConnectionError, MaterialError, UserDataError))
                 else "AI 执行失败，请重新检测连接。",
                 errorCode=getattr(error, "code", "execution_failed"),
             )
-            if self.store.binding(request.conversationId, turn["connectionId"]):
+            if rebuild_started and getattr(error, "code", None) in {
+                "native_request_failed",
+                "harness_error",
+                "binding_mismatch",
+            }:
+                self.session_switches.rejected(request.conversationId)
+            if not rebuilding and self.store.binding(
+                request.conversationId, turn["connectionId"]
+            ):
                 self.store.mark_binding(
                     request.conversationId,
                     "uncertain"
@@ -974,10 +1122,71 @@ class AiService:
                             turn["connectionId"],
                         )
             self.jobs.pop(turn["id"], None)
+            if self.on_turn_finished and not self.closing:
+                self.on_turn_finished(self.public_turn(turn))
 
     @staticmethod
     def compose(request, fresh):
         return compose_prompt(request, fresh)
+
+    def steering_turn(self, conversation_id):
+        return next(
+            (
+                turn
+                for ident, turn in self.jobs.items()
+                if turn["conversationId"] == conversation_id
+                and turn["status"] == "running"
+                and not turn.get("stopRequested")
+                and turn.get("externalTurnId")
+                and (generation := self.generations.get(ident))
+                and generation.adapter.supports_steer
+            ),
+            None,
+        )
+
+    async def steer(self, turn, request):
+        generation = self.generations.get(turn["id"])
+        if not generation or self.steering_turn(request.conversationId) is not turn:
+            raise ConnectionError(
+                "当前回复已结束，请检查待发送消息。", "steer_inactive"
+            )
+        if self.output_paths and turn.get("dispatch", {}).get("outputDirectory"):
+            current_output = str(
+                await asyncio.to_thread(self.output_paths.execution_directory)
+            )
+            if current_output != turn["dispatch"]["outputDirectory"]:
+                raise ConnectionError(
+                    "输出路径已更改，请等待当前回复结束后发送这条消息。",
+                    "output_changed",
+                )
+        sid = generation.session_id
+        connection = turn["connectionId"]
+        receipts = self.store.receipts(connection, sid)
+        prepared = prepare_prompt(
+            request,
+            receipts,
+            False,
+            self.prepare_reference,
+            turn.get("dispatch", {}).get("outputDirectory"),
+            self.file_metadata,
+        )
+        images = self.image_paths(request)
+        await generation.adapter.steer(
+            generation.process,
+            sid,
+            turn["externalTurnId"],
+            prepared.text,
+            request.id,
+            images,
+        )
+        self.confirm_delivery(turn)
+        self.store.confirm_receipts(
+            connection,
+            sid,
+            prepared.content_keys,
+            prepared.message_ids,
+            instruction_keys=prepared.instruction_keys,
+        )
 
     def confirm_delivery(self, turn):
         dispatch = turn.get("dispatch")
@@ -1112,10 +1321,13 @@ class AiService:
         return self.public_turn(turn)
 
     async def close(self):
+        self.closing = True
         for turn in list(self.jobs.values()):
             self.resolve_permissions(turn["id"])
-        await self.connections.close()
+        # 先结束本应用的执行并保存中断状态，再关闭连接。反过来会让生成协程
+        # 抢先收到 Harness 断线异常，把正常退出误记成实时连接恢复失败。
         tasks = [turn["task"] for turn in list(self.jobs.values())]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.connections.close()

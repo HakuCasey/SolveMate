@@ -1,6 +1,7 @@
 import { addImportedRobot } from "./robot-transfer";
 import { describe, expect, it } from "vitest";
 import { maxRobots, type AppData } from "@solvemate/contracts";
+import { createInitialData } from "../data/catalog";
 import { createStudyFixture } from "../data/__fixtures__/study";
 import { assertAppData } from "../data/validation";
 import { upgradeRobot } from "../data/migrate-ai-metadata";
@@ -32,11 +33,10 @@ function legacyData(): AppData {
 }
 
 describe("robot configuration drafts", () => {
-  it("publishes three subject-oriented teachers and permits custom specialties", () => {
-    expect(createStudyFixture().robots.map((robot) => robot.name)).toEqual([
+  it("publishes two preset robots and permits custom specialties", () => {
+    expect(createInitialData().robots.map((robot) => robot.name)).toEqual([
       "全科教师",
       "高数教师",
-      "C 语言教师",
     ]);
     expect(createRobot().prompt).toBe(createStudyFixture().robots[0].prompt);
     const english = {
@@ -61,7 +61,6 @@ describe("robot configuration drafts", () => {
     expect(next.robots.map((robot) => robot.name)).toEqual([
       "全科教师",
       "高数教师",
-      "C 语言教师",
     ]);
     expect(next.conversations[2].robotId).toBe(old.conversations[2].robotId);
     expect(next.conversations[2].messages).toBe(old.conversations[2].messages);
@@ -95,7 +94,7 @@ describe("robot configuration drafts", () => {
 
   it("updates unchanged preset instructions while keeping settings and historical records", () => {
     const data = createStudyFixture();
-    data.robots = data.robots.map((robot) => ({
+    data.robots = createInitialData().robots.map((robot) => ({
       ...robot,
       prompt: (legacyTeacherPrompts as Record<string, string>)[robot.id],
       revision: 4,
@@ -106,7 +105,7 @@ describe("robot configuration drafts", () => {
       modelId: "custom:school:model",
     };
     const upgraded = upgradeRobotCatalog(data);
-    const presets = createStudyFixture().robots;
+    const presets = createInitialData().robots;
     upgraded.robots.forEach((robot, index) => {
       expect(robot).toEqual({
         ...data.robots[index],
@@ -162,7 +161,7 @@ describe("robot configuration drafts", () => {
   });
 
   it("restores each preset without modifying its saved configuration or another robot", () => {
-    const data = createStudyFixture();
+    const data = createInitialData();
     for (const preset of data.robots) {
       const saved = {
         ...preset,

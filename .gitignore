@@ -28,6 +28,9 @@ apps/desktop/*.spec
 # 本机选择的数据路径
 /.user-location.json
 
+# 旧源码版运行数据只保留在本机，预置内容由 data 与应用资产分发。
+/user/
+
 # SQLite 运行时副文件（WAL/SHM），随服务启动产生，不纳入版本管理
 *.sqlite3-wal
 *.sqlite3-shm

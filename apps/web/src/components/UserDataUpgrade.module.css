@@ -1,0 +1,41 @@
+.steps {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sm-soft);
+  text-align: start;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.steps li[data-current="true"] {
+  color: var(--sm-ink);
+  font-weight: 600;
+}
+
+.steps svg {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+.result {
+  margin-inline-start: auto;
+}
+
+.history {
+  padding-block: 8px;
+  border-block-end: 1px solid var(--sm-line);
+}
+
+.history time {
+  display: block;
+  margin-top: 6px;
+  color: var(--sm-soft);
+}

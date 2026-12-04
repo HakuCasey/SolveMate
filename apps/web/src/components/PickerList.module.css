@@ -1,0 +1,127 @@
+.columns {
+  display: grid;
+  grid-template-columns: clamp(94px, 29%, 186px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-inline-size: 0;
+  min-block-size: 0;
+  container: picker-lists / inline-size;
+}
+
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.rail {
+  border-inline-end: 1px solid var(--sm-line);
+  background: var(--sm-ground);
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-block-size: 34px;
+  padding-inline: 10px;
+}
+
+/* 页面和弹窗中的列表操作共用布局；分类标题仍使用两端对齐的 toolbar。 */
+.contentToolbar {
+  composes: toolbar;
+  justify-content: flex-start;
+}
+
+.railHeading {
+  color: var(--sm-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font: var(--sm-ui-title-font);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.action,
+.iconAction {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--sm-accent);
+}
+
+.action {
+  gap: 4px;
+  min-block-size: 28px;
+  padding: 4px 8px;
+  font-size: var(--sm-ui-font-size);
+  white-space: nowrap;
+}
+
+.iconAction {
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+}
+
+.toolbar .action svg {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+.toolbar .iconAction svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.action:hover:not(:disabled),
+.iconAction:hover:not(:disabled) {
+  background: var(--sm-active);
+}
+
+.muted {
+  color: var(--sm-soft);
+}
+
+.scrollList {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px 8px 8px;
+}
+
+@container picker-lists (max-width: 420px) {
+  .toolbar {
+    padding-inline: 6px;
+  }
+  .action {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
+
+@container picker-lists (max-width: 280px) {
+  .action span {
+    display: none;
+  }
+}

@@ -1,0 +1,29 @@
+[data-formula-fit] {
+  display: inline-block;
+  inline-size: var(--formula-width, max-content);
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+[data-formula-fit="display"] {
+  display: block;
+  inline-size: auto;
+  margin-block: 16px;
+  text-align: center;
+}
+
+[data-formula-visual] {
+  display: inline-block;
+  inline-size: max-content;
+  white-space: nowrap;
+  vertical-align: middle;
+  zoom: var(--formula-scale, 1);
+}
+
+[data-formula-visual] .katex {
+  font-size: var(--formula-font-size, 1.1em);
+}
+
+[data-formula-visual] .katex-display {
+  margin: 0;
+}

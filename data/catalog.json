@@ -4,19 +4,16 @@
     {
       "id": "calculus",
       "title": "高等数学",
-      "description": "原创高等数学示例教材、24 道题目及配套课程记忆。",
-      "release": "example-2",
-      "published_on": { "textbooks": "2026-11-28", "questions": "2026-11-28" },
+      "description": "原创高等数学示例资料及配套课程记忆。",
+      "release": "example-3",
+      "published_on": {
+        "textbooks": "2026-11-28"
+      },
       "files": [
         {
           "id": "B001",
           "kind": "textbook",
           "path": "textbooks/primer.md"
-        },
-        {
-          "id": "calculus-questions",
-          "kind": "questions",
-          "path": "questions/questions.json"
         },
         {
           "id": "calculus-learning-points",
@@ -43,19 +40,16 @@
     {
       "id": "c-language",
       "title": "C 语言",
-      "description": "原创 C11 示例教材、12 道程序阅读题及配套课程记忆。",
-      "release": "example-2",
-      "published_on": { "textbooks": "2026-11-28", "questions": "2026-11-28" },
+      "description": "原创C 语言示例资料及配套课程记忆。",
+      "release": "example-3",
+      "published_on": {
+        "textbooks": "2026-11-28"
+      },
       "files": [
         {
           "id": "CB001",
           "kind": "textbook",
           "path": "textbooks/primer.md"
-        },
-        {
-          "id": "c-language-questions",
-          "kind": "questions",
-          "path": "questions/questions.json"
         },
         {
           "id": "c-language-learning-points",
@@ -81,7 +75,6 @@
     }
   ],
   "tools": [
-    "lecture-development",
     "question-development",
     "question-explanation"
   ],

@@ -11,6 +11,7 @@ from test_service import FakeAcp, fake_registry
 from solvemate_local.errors import ConnectionError
 from solvemate_local.models import ConnectionConfig, TurnRequest
 from solvemate_local.prompting import content_key
+from solvemate_local.record_migration import AI_DATABASE_VERSION
 from solvemate_local.service import AiService
 from solvemate_local.store import Store
 
@@ -84,7 +85,7 @@ def prompts(cls):
     ]
 
 
-def test_a_b_a_keeps_two_sessions_and_only_catches_up_unreceived_messages(tmp_path):
+def test_a_b_a_rebuilds_on_each_confirmed_service_change(tmp_path):
     async def exercise():
         store = Store(tmp_path)
         service = AiService(store, registry=fake_registry(FakeHermes))
@@ -111,6 +112,13 @@ def test_a_b_a_keeps_two_sessions_and_only_catches_up_unreceived_messages(tmp_pa
                 readingContext=page(),
                 history=history,
             )
+            service.session_switches.confirm(
+                second.conversationId,
+                second.connectionId,
+                service.session_switches.plan(
+                    second.conversationId, second.connectionId
+                )["change"],
+            )
             b = await run(service, second)
             assert b["externalSessionId"] != a["externalSessionId"]
             assert prompts(FakeHermes)[0].count(page()["content"]) == 1
@@ -126,16 +134,23 @@ def test_a_b_a_keeps_two_sessions_and_only_catches_up_unreceived_messages(tmp_pa
             third = question(
                 "third user question", readingContext=page(), history=history
             )
+            service.session_switches.confirm(
+                third.conversationId,
+                third.connectionId,
+                service.session_switches.plan(third.conversationId, third.connectionId)[
+                    "change"
+                ],
+            )
             resumed = await run(service, third)
-            assert resumed["externalSessionId"] == a["externalSessionId"]
-            assert page()["content"] not in prompts(FakeAcp)[1]
-            assert "first user question" not in prompts(FakeAcp)[1]
+            assert resumed["externalSessionId"] != a["externalSessionId"]
+            assert page()["content"] in prompts(FakeAcp)[1]
+            assert "first user question" in prompts(FakeAcp)[1]
             assert "second user question" in prompts(FakeAcp)[1]
             assert "内容标记：" in prompts(FakeAcp)[1]
             assert store.binding(first.conversationId) is None
             assert (
                 store.binding(first.conversationId, "deepseek-local")["external_id"]
-                == a["externalSessionId"]
+                == resumed["externalSessionId"]
             )
             assert (
                 store.binding(first.conversationId, "hermes-local")["external_id"]
@@ -145,9 +160,9 @@ def test_a_b_a_keeps_two_sessions_and_only_catches_up_unreceived_messages(tmp_pa
                 content_key(first.readingContext)
                 in store.receipts("deepseek-local", a["externalSessionId"])["content"]
             )
-            assert resumed["dispatch"]["contentKeys"] == []
+            assert resumed["dispatch"]["contentKeys"]
             assert resumed["dispatch"]["receivedAt"] > 0
-            assert resumed["dispatch"]["templateVersion"] == "learning-discussion-v6"
+            assert resumed["dispatch"]["templateVersion"] == "conversation-v7"
         finally:
             await service.close()
             store.close()
@@ -365,7 +380,10 @@ def test_v3_binding_migration_preserves_all_columns_and_can_add_another_service(
         assert original["workspace"] == "/original/workspace"
         restored.bind("dialog", "native-b", "/new/path", "/b", "", "hermes-local")
         assert restored.binding("dialog", "deepseek-local") == original
-        assert restored.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert (
+            restored.db.execute("PRAGMA user_version").fetchone()[0]
+            == AI_DATABASE_VERSION
+        )
         assert restored.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         restored.close()
@@ -398,15 +416,27 @@ def test_tool_instructions_follow_each_native_session_and_survive_restart(tmp_pa
             back = await run(service, question("return A", research=original))
             assert back["externalSessionId"] == sid
             assert set(back["dispatch"]["instructionKeys"]) == {"template"}
-            other = await run(
-                service, question("other service", "hermes-local", research=original)
+            request = question("other service", "hermes-local", research=original)
+            service.session_switches.confirm(
+                request.conversationId,
+                request.connectionId,
+                service.session_switches.plan(
+                    request.conversationId, request.connectionId
+                )["change"],
             )
+            other = await run(service, request)
             assert set(other["dispatch"]["instructionKeys"]) == {"skill", "template"}
-            again = await run(
-                service, question("back to first service", research=original)
+            request = question("back to first service", research=original)
+            service.session_switches.confirm(
+                request.conversationId,
+                request.connectionId,
+                service.session_switches.plan(
+                    request.conversationId, request.connectionId
+                )["change"],
             )
-            assert again["externalSessionId"] == sid
-            assert again["dispatch"]["instructionKeys"] == {}
+            again = await run(service, request)
+            assert again["externalSessionId"] != sid
+            assert set(again["dispatch"]["instructionKeys"]) == {"skill", "template"}
         finally:
             await service.close()
             store.close()

@@ -374,6 +374,45 @@ def test_model_schema_changes_fail_with_a_clear_error():
     asyncio.run(exercise())
 
 
+def test_codex_steers_only_the_expected_turn_with_native_image_input(tmp_path):
+    from solvemate_local.adapters.codex_process import CodexExecution
+
+    async def exercise():
+        process = CodexProcess("unused", str(tmp_path))
+        state = CodexExecution(
+            asyncio.get_running_loop().create_future(), turn_id="active"
+        )
+        process.active["thread"] = state
+        calls = []
+
+        async def call(method, params):
+            calls.append((method, params))
+            return {"turnId": "active"}
+
+        process.call = call
+        image = tmp_path / "photo.png"
+        await process.steer("thread", "active", "看图片", [image])
+        with pytest.raises(ConnectionError) as failure:
+            await process.steer("thread", "previous", "忽略")
+        assert failure.value.code == "steer_inactive"
+        assert calls == [
+            (
+                "turn/steer",
+                {
+                    "threadId": "thread",
+                    "expectedTurnId": "active",
+                    "input": [
+                        {"type": "text", "text": "看图片"},
+                        {"type": "localImage", "path": str(image)},
+                    ],
+                },
+            )
+        ]
+        state.future.cancel()
+
+    asyncio.run(exercise())
+
+
 def test_long_permission_details_cannot_be_approved_without_full_display():
     from solvemate_local.adapters.codex_process import CodexExecution
 

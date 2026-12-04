@@ -4,9 +4,16 @@
   display: flex;
   flex-direction: column;
 }
+@media (min-width: 801px) {
+  .app[data-view="robots"] {
+    min-height: 0;
+  }
+}
 .shell {
   display: grid;
-  --pane-toolbar-height: 36px;
+  --pane-toolbar-control-height: 36px;
+  /* 容纳搜索框及对话滚动条，各栏共用同一顶部高度。 */
+  --pane-toolbar-height: calc(var(--pane-toolbar-control-height) + 12px);
   --pane-footer-height: 34px;
   --pane-footer-control-height: 28px;
   --sidebar-width: 156px;
@@ -18,7 +25,7 @@
 }
 @media (pointer: coarse) {
   .shell {
-    --pane-toolbar-height: 46px;
+    --pane-toolbar-control-height: 46px;
     --pane-footer-height: 49px;
     --pane-footer-control-height: 44px;
   }
@@ -97,9 +104,6 @@
   .columns {
     display: flex;
     flex-direction: column;
-  }
-  .robots {
-    min-height: 800px;
   }
 }
 @media (max-width: 480px) {

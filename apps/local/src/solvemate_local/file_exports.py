@@ -4,7 +4,9 @@ import asyncio
 import json
 import re
 import shutil
+from io import BytesIO
 from pathlib import Path
+from zipfile import is_zipfile
 
 from fastapi import APIRouter, Request
 
@@ -13,16 +15,22 @@ from .user_data import UserDataError
 
 router = APIRouter(prefix="/local-api/v1/user/exports")
 MAX_EXPORT_BYTES = 128 * 1024 * 1024
+EXPORT_TYPES = {
+    ".json": "application/json",
+    ".pdf": "application/pdf",
+    ".md": "text/markdown",
+    ".zip": "application/zip",
+}
 
 
-def validate_filename(filename, extensions=None):
+def validate_filename(filename, extensions=EXPORT_TYPES):
     if (
         not filename
         or len(filename) > 180
         or len(filename.encode("utf-8")) > 240
         or re.search(r'[<>:"/\\|?*\x00-\x1f]', filename)
         or filename.endswith((".", " "))
-        or Path(filename).suffix.lower() not in (extensions or {".json", ".pdf"})
+        or Path(filename).suffix.lower() not in extensions
         or re.fullmatch(r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", filename)
     ):
         raise UserDataError(
@@ -31,7 +39,7 @@ def validate_filename(filename, extensions=None):
     return filename
 
 
-def save_download(filename, content, extensions=None):
+def save_download(filename, content, extensions=EXPORT_TYPES):
     directory = downloads_directory()
     directory.mkdir(parents=True, exist_ok=True)
     original = Path(validate_filename(filename, extensions))
@@ -90,12 +98,18 @@ async def save_export(request: Request, filename: str):
             )
         content.extend(chunk)
     media_type = request.headers.get("content-type", "").split(";", 1)[0]
-    if filename.lower().endswith(".pdf"):
-        valid = media_type == "application/pdf" and content.startswith(b"%PDF-")
-    else:
-        valid = media_type == "application/json"
+    extension = Path(filename).suffix.lower()
+    valid = media_type == EXPORT_TYPES[extension]
+    if valid:
         try:
-            json.loads(content)
+            if extension == ".pdf":
+                valid = content.startswith(b"%PDF-")
+            elif extension == ".zip":
+                valid = is_zipfile(BytesIO(content))
+            elif extension == ".md":
+                valid = bool(content.decode("utf-8").strip())
+            else:
+                json.loads(content)
         except (ValueError, UnicodeError):
             valid = False
     if not content or not valid:

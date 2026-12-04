@@ -1,3 +1,4 @@
+import { resolveRobotAi } from "../ai/robot-config";
 import { useRef } from "react";
 import { Popover } from "radix-ui";
 import {
@@ -48,16 +49,21 @@ export function RobotAiPicker({
   const editor = useRef<HTMLDivElement>(null);
   const selected = robots.find((robot) => robot.id === activeRobotId);
   const editing = target && robots.find((robot) => robot.id === target.robotId);
-  const label =
-    selected?.name ??
-    (unavailableName ? `${unavailableName}（已不可用）` : "选择机器人");
+  const ai = resolveRobotAi(selected, settings);
+  const label = selected
+    ? `${selected.name}${ai.deleted ? "（连接已删除）" : ""}`
+    : unavailableName
+      ? `${unavailableName}（已不可用）`
+      : "选择机器人";
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger
         className={styles.trigger}
         aria-label="选择机器人"
-        title={label}
+        title={
+          ai.deleted ? `${label}：请在机器人配置中重新选择服务和模型。` : label
+        }
         disabled={!robots.length}
       >
         <Bot className={styles.triggerIcon} aria-hidden="true" />
@@ -115,7 +121,12 @@ export function RobotAiPicker({
                         }
                       >
                         <Icon aria-hidden="true" />
-                        <span>{robot.name}</span>
+                        <span>
+                          {robot.name}
+                          {resolveRobotAi(robot, settings).deleted
+                            ? "（连接已删除）"
+                            : ""}
+                        </span>
                       </button>
                       <button
                         type="button"

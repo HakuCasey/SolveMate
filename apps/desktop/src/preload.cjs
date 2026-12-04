@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+contextBridge.exposeInMainWorld("solvemateUserData", {
+  quit: () => ipcRenderer.invoke("user-data-cleanup:quit"),
+});
+
 contextBridge.exposeInMainWorld("solvemateAppUpdate", {
   getState: () => ipcRenderer.invoke("app-update", "state"),
   check: () => ipcRenderer.invoke("app-update", "check"),

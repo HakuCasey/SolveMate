@@ -64,6 +64,22 @@ function serviceUrl() {
   return `http://127.0.0.1:${DESKTOP_PORT}`;
 }
 
+function desktopUserDirectory() {
+  return process.env.SOLVEMATE_DESKTOP_USER_DIR || app.getPath("userData");
+}
+
+function registerDataCleanup() {
+  ipcMain.handle("user-data-cleanup:quit", (event) => {
+    if (
+      event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !belongsToService(event.senderFrame?.url, serviceUrl())
+    )
+      throw new Error("Untrusted user data cleanup request.");
+    setImmediate(() => app.quit());
+  });
+}
+
 function installerDownloader(downloadSession) {
   let pending;
   downloadSession.on("will-download", (event, item, source) => {
@@ -208,8 +224,7 @@ async function startLocalService() {
   const output = await open(join(logs, "desktop-service.log"), "a");
   const resources = resourcesDirectory();
   const executable = localExecutable(resources);
-  const userDirectory =
-    process.env.SOLVEMATE_DESKTOP_USER_DIR || app.getPath("userData");
+  const userDirectory = desktopUserDirectory();
   let child;
   try {
     child = spawn(
@@ -422,7 +437,10 @@ if (!hasLock) {
       session.defaultSession.setCodeCachePath(
         join(cacheDirectory, "Code Cache"),
       );
-      if (updateTarget) registerDesktopUpdate(updateTarget);
+      if (updateTarget) {
+        registerDesktopUpdate(updateTarget);
+        registerDataCleanup();
+      }
       return openMainWindow();
     })
     .catch((error) => {

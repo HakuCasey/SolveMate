@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUnsavedForm } from "../refresh/drafts";
 import { Dialog } from "radix-ui";
 import { Pencil } from "lucide-react";
 import styles from "../materials/MaterialActions.module.css";
@@ -18,6 +19,8 @@ export function RenameDialog({
   const [title, setTitle] = useState(name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const changed = title.trim() !== name;
+  useUnsavedForm("rename", changed || saving);
   async function save() {
     if (saving || !title.trim()) return;
     setSaving(true);
@@ -80,7 +83,7 @@ export function RenameDialog({
               </button>
               <button
                 type="submit"
-                disabled={saving || !title.trim() || title.trim() === name}
+                disabled={saving || !title.trim() || !changed}
               >
                 {saving ? "正在保存…" : "保存"}
               </button>

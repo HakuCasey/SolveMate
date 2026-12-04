@@ -12,26 +12,26 @@ const info = {
 };
 
 describe("readable entries in official course packages", () => {
-  it("lists textbooks and question collections separately with distinct targets", () => {
+  it("lists only textbooks with distinct targets", () => {
     const entries = courses.flatMap((course) =>
       contentEntries({ ...info, id: course.id, title: course.title }, course),
     );
     expect(entries.map((entry) => entry.title)).toEqual([
       "高等数学示例教材",
-      "高等数学题目",
       "C 语言示例教材",
-      "C 语言题目",
     ]);
-    expect(new Set(entries.map((entry) => entry.id)).size).toBe(4);
-    expect(entries[1].selection).toMatchObject({
+    expect(new Set(entries.map((entry) => entry.id)).size).toBe(2);
+    expect(entries[0].selection).toMatchObject({
       courseId: "calculus",
-      kind: "questions",
-      itemId: "M001",
+      kind: "textbooks",
+      itemId: "B001",
+      pageNumber: 1,
     });
-    expect(entries[3].selection).toMatchObject({
+    expect(entries[1].selection).toMatchObject({
       courseId: "c-language",
-      kind: "questions",
-      itemId: "C001",
+      kind: "textbooks",
+      itemId: "CB001",
+      pageNumber: 1,
     });
   });
   it("uses the saved version for reading while a different release is available", async () => {
@@ -39,22 +39,18 @@ describe("readable entries in official course packages", () => {
     const latest = await packageFixture("latest");
     const course = await readPackage(old.manifest, old.archive);
     const entries = contentEntries(info, course, latest.manifest.files);
-    expect(entries).toHaveLength(2);
+    expect(entries).toHaveLength(1);
     expect(
       entries.every(
         (entry) => entry.selection?.version === old.manifest.version,
       ),
     ).toBe(true);
-    expect(entries[1].description).toContain("24 道题目");
   });
   it("lists remotely declared readable files without inventing a reading target", async () => {
     const { manifest } = await packageFixture();
     const entries = contentEntries(info, undefined, manifest.files);
-    expect(entries.map((entry) => entry.kind)).toEqual([
-      "textbooks",
-      "questions",
-    ]);
+    expect(entries.map((entry) => entry.kind)).toEqual(["textbooks"]);
     expect(entries.every((entry) => entry.selection === undefined)).toBe(true);
-    expect(entries[1].description).not.toMatch(/\d/);
+    expect(entries[0].description).not.toMatch(/\d/);
   });
 });

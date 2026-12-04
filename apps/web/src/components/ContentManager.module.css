@@ -6,20 +6,6 @@
   flex-direction: column;
   container-type: inline-size;
 }
-.heading {
-  composes: header from "./PaneHeader.module.css";
-}
-.heading h1 {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin: 0;
-}
-.headingActions {
-  composes: actions from "./PaneHeader.module.css";
-}
 .resultOverlay {
   composes: overlay from "./ConversationSwitchDialog.module.css";
 }
@@ -44,157 +30,17 @@
   min-height: 0;
   overflow: auto;
 }
-.sectionTitle {
-  margin: 20px 24px 0;
-  font-size: 15px;
-  font-weight: 600;
-}
 .list {
-  padding: 20px 24px;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  align-content: start;
-  align-items: start;
+  padding: 20px;
 }
-.card {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  border: 1px solid var(--sm-line);
-  border-radius: 12px;
-  min-width: 0;
-  background: var(--sm-paper);
-}
-.cardTitle {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 9px;
-  margin-bottom: 10px;
-}
-.icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  background: var(--sm-active);
-  color: var(--sm-accent);
-  border-radius: 9px;
-}
-.icon svg {
-  width: 17px;
-  height: 17px;
-}
-.card h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
+.noticeInline {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.titleText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.card p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--sm-soft);
-  line-height: 1.65;
-}
-.description {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 10px;
-}
-.tags span {
-  padding: 2px 7px;
-  border-radius: 5px;
-  color: var(--sm-soft);
-  background: var(--sm-ground);
-  font-size: 10px;
-  line-height: 1.6;
-}
-.tags span:first-child {
-  color: var(--sm-accent);
-  background: var(--sm-active);
-}
-.card .date {
-  padding-top: 10px;
-  font-size: 12px;
-}
-.card .noticeInline {
-  padding-top: 8px;
   color: var(--sm-danger);
-}
-.actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 6px;
-  margin-left: auto;
-}
-.primary,
-.secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
   font-size: 12px;
-  border-radius: 8px;
-  padding: 7px 10px;
-  min-height: 34px;
-  cursor: pointer;
-}
-.primary svg,
-.secondary svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-.primary {
-  background: var(--sm-accent);
-  color: var(--sm-on);
-}
-.secondary {
-  border: 1px solid var(--sm-line);
-  background: var(--sm-ground);
-  color: var(--sm-ink);
-}
-.primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-.secondary:hover:not(:disabled) {
-  background: var(--sm-active);
-}
-.primary:focus-visible,
-.secondary:focus-visible {
-  outline: 2px solid var(--sm-accent);
-  outline-offset: 3px;
-}
-.primary:disabled,
-.secondary:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 .notice {
   margin: 16px 24px 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--sm-danger);
 }
 .transfer {
@@ -202,7 +48,7 @@
   flex-direction: column;
   gap: 7px;
   padding-top: 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--sm-accent);
 }
 .transfer[role="alert"] {
@@ -213,43 +59,8 @@
   height: 5px;
   accent-color: var(--sm-accent);
 }
-@container (max-width: 900px) {
-  .list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@container (max-width: 680px) {
-  .list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 16px;
-  }
-  .notice {
-    margin-inline: 16px;
-  }
-}
 @container (max-width: 420px) {
   .list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.card .updateNotice {
-  color: var(--sm-accent);
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-.updateNotice svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-@container (max-width: 260px) {
-  .updateLabel {
-    display: none;
+    padding: 12px;
   }
 }

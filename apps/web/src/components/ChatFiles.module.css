@@ -1,0 +1,60 @@
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.file {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border-radius: 8px;
+  background: var(--sm-ground);
+}
+.file button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--sm-soft);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.file button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file svg {
+  flex-shrink: 0;
+}
+.files[data-compact="true"] {
+  flex-wrap: nowrap;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.files[data-compact="true"] .file {
+  max-inline-size: min(180px, 100%);
+  background: transparent;
+}
+.files[data-compact="true"] .file button {
+  padding: 2px 0;
+  gap: 4px;
+}
+.files[data-compact="true"] .file svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.more {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  color: var(--sm-accent);
+  border-radius: 4px;
+}
+.more:hover {
+  background: var(--sm-active);
+}

@@ -51,11 +51,9 @@
 }
 .dialog h2 {
   margin: 0;
-  font-size: 15px;
 }
 .dialog p {
   margin: 0;
-  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .dialog textarea {

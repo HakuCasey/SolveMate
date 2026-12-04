@@ -17,7 +17,11 @@ import type { CourseInfo, RemoteCourse, UpdateResponse } from "./contracts";
 import type { ContentSnapshot } from "./storage";
 import { isSupportedReadingLocation } from "../reading/reference";
 
-type LibraryData = { subjects?: Subject[]; materials?: Material[] };
+type LibraryData = {
+  subjects?: Subject[];
+  subjectOrder?: readonly string[];
+  materials?: Material[];
+};
 type Entry = ReturnType<typeof contentEntries>[number];
 
 /** 社区目录展示发布信息，并引用本机资料记录；不保存或修改资料状态。 */
@@ -137,7 +141,7 @@ export class CommunityCatalogEntry {
       isSupportedReadingLocation(previous) &&
       previous.courseId === target.courseId &&
       previous.kind === target.kind &&
-      (target.kind === "questions" || previous.itemId === target.itemId)
+      previous.itemId === target.itemId
     )
       return updatedSelection(previous, this.course);
     return { ...target };
@@ -157,6 +161,7 @@ export class OfficialLibrary {
     this.directory = createSubjectDirectory(
       snapshot.activeCourses,
       data.subjects,
+      data.subjectOrder,
     );
     const sources: (CourseInfo | RemoteCourse)[] = [...remote];
     for (const course of snapshot.activeCourses)

@@ -4,12 +4,114 @@ test("各主页面均可打开并导航", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await page.waitForTimeout(3000);
-  for (const label of ["学科", "对话", "笔记", "教研室", "机器人"]) {
-    const button = page.getByRole("button", { name: label, exact: true });
+  for (const label of ["学科", "对话", "笔记", "教研室", "机器人", "发现"]) {
+    const button = page
+      .getByRole("navigation", { name: "功能菜单" })
+      .getByRole("button", { name: label, exact: true });
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await page.waitForTimeout(400);
   }
+});
+
+test("再次点击当前入口回列表，右侧对话保留", async ({ page }) => {
+  await page.goto("/");
+  const navigation = page.getByRole("navigation", { name: "功能菜单" });
+  const entry = (name: string) =>
+    navigation.getByRole("button", { name, exact: true });
+  const chat = page.getByRole("region", { name: "聊天栏" });
+  const composer = chat.locator("textarea");
+  const currentChat = chat.getByRole("tab", { selected: true });
+  const materials = page.getByRole("region", { name: "资料选择" });
+  const book = "高等数学示例教材";
+  const pageNumber = page.getByLabel("资料页码");
+
+  for (const name of ["学科", "教研室"]) {
+    await entry(name).click();
+    await entry(name).click();
+    await materials
+      .getByRole("navigation", { name: "学科", exact: true })
+      .getByRole("button", { name: "高等数学", exact: true })
+      .click();
+    await materials
+      .getByRole("region", { name: "学习资料列表" })
+      .getByRole("button", { name: new RegExp(book) })
+      .click();
+    await pageNumber.fill("3");
+    await pageNumber.press("Enter");
+    await chat.getByRole("button", { name: "在聊天栏新建对话" }).click();
+    const draft = `${name}的对话草稿`;
+    await composer.fill(draft);
+    await expect(currentChat).toBeVisible();
+    const originalChat = await chat.elementHandle();
+
+    await entry(name).click();
+    await expect(materials).toBeVisible();
+    await expect(pageNumber).toHaveCount(0);
+    await expect(composer).toHaveValue(draft);
+    await expect(currentChat).toBeVisible();
+    expect(
+      await chat.evaluate(
+        (current, before) => current === before,
+        originalChat,
+      ),
+    ).toBe(true);
+    await originalChat.dispose();
+
+    // 已在首页时再次点击，列表与原来的资料页签都保留。
+    await entry(name).click();
+    await expect(materials).toBeVisible();
+    await page
+      .getByRole("group", { name: "已打开的资料", exact: true })
+      .getByRole("button", { name: book, exact: true })
+      .click();
+    await expect(pageNumber).toHaveValue("3");
+    await expect(composer).toHaveValue(draft);
+  }
+
+  await entry("笔记").click();
+  const notes = page.getByRole("region", { name: "笔记选择" });
+  const title = `侧栏首页验收笔记 ${Date.now()}`;
+  await notes.getByRole("button", { name: "未分类", exact: true }).click();
+  await notes.getByRole("button", { name: "新建笔记", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "新建笔记" })
+    .getByRole("button", { name: "开始编辑", exact: true })
+    .click();
+  const reader = page.getByRole("region", { name: "笔记阅读区" });
+  await reader.getByRole("textbox", { name: "笔记标题" }).fill(title);
+  await reader
+    .locator('[contenteditable="true"][aria-label="笔记正文"]')
+    .fill("用于验证从编辑页回到笔记列表。");
+  await reader.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    reader.getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible();
+  await composer.fill("保留的笔记对话草稿");
+  await reader.getByRole("button", { name: "编辑笔记", exact: true }).click();
+  await reader.getByRole("textbox", { name: "笔记标题" }).fill("暂存的修改");
+  await entry("笔记").click();
+  const unsaved = page.getByRole("alertdialog", { name: "笔记有未保存的修改" });
+  await unsaved.getByRole("button", { name: "继续编辑" }).click();
+  await expect(reader.getByRole("textbox", { name: "笔记标题" })).toHaveValue(
+    "暂存的修改",
+  );
+  await entry("笔记").click();
+  await unsaved.getByRole("button", { name: "放弃并离开" }).click();
+  await expect(notes).toBeVisible();
+  await expect(composer).toHaveValue("保留的笔记对话草稿");
+  await expect(
+    page
+      .getByRole("group", { name: "已打开的笔记", exact: true })
+      .getByRole("button", { name: title, exact: true }),
+  ).toBeVisible();
+
+  await entry("对话").click();
+  await expect(page.getByRole("region", { name: "会话列表" })).toBeVisible();
+  await composer.fill("会话列表保持当前草稿");
+  await entry("对话").click();
+  await expect(page.getByRole("region", { name: "会话列表" })).toBeVisible();
+  await expect(composer).toHaveValue("会话列表保持当前草稿");
 });
 
 test("系统设置菜单可打开帮助与反馈", async ({ page }) => {
@@ -21,7 +123,7 @@ test("系统设置菜单可打开帮助与反馈", async ({ page }) => {
   await expect(menu.locator("button, a")).toHaveText([
     "AI 配置",
     "显示设置",
-    "社区内容",
+    "通用设置",
     "备份与恢复",
     "帮助与反馈",
   ]);
@@ -134,7 +236,7 @@ test("后台刷新失败沿系统设置提示，重试成功后清除标记", as
   expect(box?.width).toBe(avatar?.width);
   await page.getByRole("button", { name: "展开侧栏" }).click();
 
-  const url = "**/local-api/v1/materials";
+  const url = /\/local-api\/v1\/materials(?:\?.*)?$/;
   await page.route(url, (route) =>
     route.fulfill({
       status: 503,
@@ -150,6 +252,7 @@ test("后台刷新失败沿系统设置提示，重试成功后清除标记", as
     .click();
   const backup = page.getByRole("dialog", { name: "备份与恢复" });
   await expect(backup).toBeInViewport({ ratio: 1 });
+  await backup.getByText("查看详情", { exact: true }).click();
   await expect(
     backup.getByText("资料列表测试故障", { exact: false }),
   ).toBeVisible();
@@ -185,7 +288,7 @@ test("窄屏设置气泡按内容取宽，链接和表单都在视口内", async
   expect(widths[1]).toBeLessThan(widths[2]);
 });
 
-test("窄屏切换学科、阅读和教研工具时保留有效内容空间", async ({ page }) => {
+test("窄屏切换学科、阅读和教研技能时保留有效内容空间", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "功能菜单" });
@@ -203,14 +306,26 @@ test("窄屏切换学科、阅读和教研工具时保留有效内容空间", as
     page.getByRole("button", { name: "双向引用", exact: true }),
   ).toBeInViewport();
   await nav.getByRole("button", { name: "教研室" }).click();
+  // 再次点击回到列表；其他用例可能已留下阅读页签。
+  await nav.getByRole("button", { name: "教研室" }).click();
   await expect(page.getByRole("region", { name: "资料选择" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "选择教研工具" }),
+    page.getByRole("button", { name: "选择教研技能" }),
   ).toBeInViewport();
-  await page.getByRole("button", { name: "选择教研工具" }).click();
-  const dialog = page.getByRole("dialog");
-  const editor = await dialog.locator("textarea").first().boundingBox();
-  expect(editor!.width).toBeGreaterThan(250);
+  await page.getByRole("button", { name: "选择教研技能" }).click();
+  const dialog = page.getByRole("dialog", { name: "技能选择", exact: true });
+  await dialog.getByRole("button", { name: "PPT 生成", exact: true }).click();
+  const field = dialog.locator("textarea").first();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  const editor = (await field.boundingBox())!;
+  const sidebar = (await dialog
+    .getByRole("complementary", { name: "技能列表" })
+    .boundingBox())!;
+  // 共用选择弹窗保留左侧导航；编辑区应宽于导航且不能横向溢出。
+  expect(editor.width).toBeGreaterThan(sidebar.width);
+  expect(
+    await field.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
   await page.keyboard.press("Escape");
   await nav.getByRole("button", { name: "机器人" }).click();
   const hint = page.getByText("记忆与能力选项目前仅保存配置。");

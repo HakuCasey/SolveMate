@@ -1,0 +1,207 @@
+.surface {
+  --available-width: min(
+    calc(100vw - 26px),
+    calc(var(--radix-popover-content-available-width, 100vw) - 2px)
+  );
+  --available-height: min(
+    calc(100dvh - 26px),
+    calc(var(--radix-popover-content-available-height, 100dvh) - 2px)
+  );
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, var(--available-width));
+  min-width: min(260px, var(--available-width));
+  max-width: min(740px, var(--available-width));
+  min-height: min(165px, var(--available-height));
+  max-height: min(680px, var(--available-height));
+  padding: 10px 10px 13px;
+  overflow: auto;
+  resize: both;
+  border-radius: inherit;
+  font-size: 12px;
+}
+.toolbar,
+.requestControls,
+.languages,
+.actions,
+.modes {
+  display: flex;
+  align-items: center;
+}
+.toolbar {
+  justify-content: space-between;
+  align-items: flex-start;
+  flex: none;
+  gap: 6px;
+}
+.requestControls {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+}
+.modes {
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sm-ground);
+}
+.modes button {
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--sm-soft);
+  white-space: nowrap;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--sm-accent);
+  background: var(--sm-active);
+}
+.modes button:disabled {
+  cursor: default;
+}
+.languages {
+  gap: 4px;
+  color: var(--sm-soft);
+}
+.languages > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.source {
+  --field-background: var(--sm-translation-source-background);
+  --field-border: var(--sm-translation-source-border);
+  --field-accent: var(--sm-translation-source-accent);
+}
+.target {
+  --field-background: var(--sm-translation-target-background);
+  --field-border: var(--sm-translation-target-border);
+  --field-accent: var(--sm-translation-target-accent);
+}
+.languages .source,
+.languages .target {
+  --select-compact-background: var(--field-background);
+  --select-compact-text: var(--field-accent);
+}
+.languages button {
+  border-color: var(--field-border);
+}
+.actions {
+  flex: none;
+  gap: 2px;
+}
+.actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 27px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--sm-soft);
+}
+.actions button:enabled:hover {
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+}
+.actions button:disabled {
+  opacity: 0.48;
+}
+.stop > svg {
+  fill: currentColor;
+  max-width: 10px;
+  max-height: 10px;
+}
+.actions svg,
+.waiting svg,
+.retranslate svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.retranslate {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+  color: var(--sm-accent);
+}
+.retranslate:enabled:hover,
+.retranslate[aria-busy="true"] {
+  background: var(--sm-ground);
+}
+.retranslate:disabled:not([aria-busy="true"]) {
+  opacity: 0.48;
+}
+.editors {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(54px, 1fr));
+  flex: 1;
+  gap: 7px;
+  margin-top: 8px;
+}
+.editors > * {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  padding: 7px 9px;
+  border: 1px solid var(--field-border);
+  border-radius: 7px;
+  background: var(--field-background);
+  color: var(--sm-ink);
+  font: inherit;
+  line-height: 1.55;
+}
+.editors textarea {
+  resize: none;
+  font-size: var(--sm-reading-font-size);
+  overscroll-behavior: contain;
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--field-accent);
+}
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+.feedback,
+.error {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 7px 0 0;
+  color: var(--sm-soft);
+}
+.error {
+  color: var(--sm-danger);
+}
+.feedback button,
+.error button {
+  color: var(--sm-accent);
+}
+.tooltip {
+  z-index: var(--sm-layer-select, 110);
+  padding: 5px 8px;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+  background: var(--sm-paper);
+  color: var(--sm-ink);
+  box-shadow: var(--sm-shadow-tooltip);
+  font-size: 12px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}

@@ -1,37 +1,51 @@
-import { useEffect, useState } from "react";
+import { useState, type DragEvent } from "react";
 import { ContextMenu } from "radix-ui";
 import {
   BookOpen,
-  ChevronRight,
   FileText,
-  ListChecks,
   Pencil,
   Plus,
   RefreshCw,
   Trash2,
   Upload,
 } from "lucide-react";
-import type {
-  Subject,
-  Material,
-  MaterialLocation,
-  Question,
-} from "@solvemate/contracts";
-import { MaterialActions } from "../materials/MaterialActions";
+import type { Subject, Material, MaterialLocation } from "@solvemate/contracts";
+import {
+  MaterialActions,
+  type MaterialNavigation,
+} from "../materials/MaterialActions";
 import menu from "../materials/MaterialActions.module.css";
-import { materialApi } from "../materials/api";
+import {
+  processingPresentation,
+  ProcessingStatusLine,
+} from "../materials/MaterialProcessingDialog";
 import { MaterialUploadDialog } from "../materials/MaterialUploadDialog";
 import type { SubjectAction } from "./SubjectDialog";
-import type { SubjectDirectory } from "../state/subjects";
+import {
+  subjectOrderScope,
+  unclassifiedSubjectOrderId,
+  type SubjectDirectory,
+} from "../state/subjects";
 import type { PersonalMaterials } from "../materials/useMaterials";
-import { materialsInCourse, type LibraryScope } from "../reading/library";
+import {
+  materialCourse,
+  materialsInCourse,
+  type LibraryScope,
+} from "../reading/library";
 import { useSaveFeedback } from "./SaveFeedback";
 import { dataRefresh } from "../refresh/coordinator";
+import listRow from "./ListRow.module.css";
 import styles from "./SubjectContentList.module.css";
+import picker from "./PickerList.module.css";
 import { useListReorder } from "./useListReorder";
 import { ReorderError, ReorderGrip } from "./ReorderGrip";
-import type { EntryMove } from "../state/entry-order";
 import type { ListOrders } from "../storage/useListOrders";
+
+const uploadHint = "拖入 PDF、PPTX 或图片，或点击「上传资料」。";
+
+function carriesFiles(event: DragEvent) {
+  return event.dataTransfer.types.includes("Files");
+}
 
 export function SubjectContentList({
   scope,
@@ -41,10 +55,11 @@ export function SubjectContentList({
   onUploadedMaterials,
   library,
   materialSelection,
+  materialNavigation,
   onOpenMaterial,
   orders,
-  onReorderSubjects,
   subjectPicker,
+  inDialog = false,
 }: {
   scope: LibraryScope;
   directory: SubjectDirectory;
@@ -53,23 +68,26 @@ export function SubjectContentList({
   onUploadedMaterials?: (materials: Material[]) => void;
   library: PersonalMaterials;
   materialSelection: MaterialLocation | null;
+  materialNavigation: MaterialNavigation;
   onOpenMaterial: (location: MaterialLocation) => void;
   orders: ListOrders;
-  onReorderSubjects: (move: EntryMove) => Promise<void>;
+  inDialog?: boolean;
   subjectPicker?: {
     onChange: (subjectId: string | null) => void;
-    onKindChange?: (kind: LibraryScope["kind"]) => void;
     onSubjectAction?: (action: SubjectAction) => void;
   };
 }) {
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [startingProcessing, setStartingProcessing] = useState("");
+  const [fileDropScope, setFileDropScope] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const showFeedback = useSaveFeedback();
   const activeSubjects = directory.active;
-  const subject = activeSubjects.find((item) => item.id === scope.courseId);
-  const questions = scope.kind === "questions";
+  const subjectEntries = orders.arranged(subjectOrderScope, [
+    ...activeSubjects.map((item) => ({ id: item.id, item })),
+    { id: unclassifiedSubjectOrderId, item: null },
+  ]);
   const scoped = materialsInCourse(library.items, scope.courseId, directory);
   const materialScope = JSON.stringify([
     "materials",
@@ -78,69 +96,71 @@ export function SubjectContentList({
   ]);
   const materials = scoped.filter((item) => item.kind === scope.kind);
   const entries = orders.arranged(materialScope, materials);
-  const files = questions ? [] : entries;
-  const groups = questions ? entries : [];
-  const groupKey = JSON.stringify(
-    questions ? materials.map((item) => [item.id, item.currentVersion]) : [],
+  const files = entries;
+  const reorder = useListReorder(
+    (list, move) => {
+      if (list === subjectOrderScope)
+        return orders.move(list, subjectEntries, move);
+      if (list === materialScope) return orders.move(list, materials, move);
+      return orders.move(list, materials, move);
+    },
+    subjectPicker
+      ? {
+          accepts: (list, id, destinationId) =>
+            list === materialScope &&
+            subjectEntries.some((entry) => entry.id === destinationId) &&
+            materials.some(
+              (item) =>
+                item.id === id &&
+                (materialCourse(item, directory) ??
+                  unclassifiedSubjectOrderId) !== destinationId,
+            ),
+          move: async (list, id, destinationId) => {
+            const item =
+              list === materialScope
+                ? materials.find((entry) => entry.id === id)
+                : undefined;
+            const destination = subjectEntries.find(
+              (entry) => entry.id === destinationId,
+            );
+            if (!item || !destination)
+              throw new Error("资料或目标学科已变化，请重新拖动。");
+            await library.assignCourse(item, destination.item?.id ?? null);
+            showFeedback(`已移至「${destination.item?.title ?? "未分类"}」`);
+          },
+        }
+      : undefined,
   );
-  const [questionSets, setQuestionSets] = useState<{
-    key: string;
-    byMaterial: Record<string, Question[]>;
-  }>({ key: "", byMaterial: {} });
-  useEffect(() => {
-    let alive = true;
-    void Promise.all(
-      (JSON.parse(groupKey) as [string, string][]).map(
-        async ([materialId, contentVersion]) =>
-          [
-            materialId,
-            await materialApi.questions({ materialId, contentVersion }),
-          ] as const,
-      ),
-    )
-      .then((values) => {
-        if (alive)
-          setQuestionSets({
-            key: groupKey,
-            byMaterial: Object.fromEntries(values),
-          });
-      })
-      .catch((error: unknown) => {
-        if (alive)
-          setNotice(
-            error instanceof Error
-              ? error.message
-              : "题目读取失败，请刷新列表。",
-          );
-      });
-    return () => {
-      alive = false;
-    };
-  }, [groupKey]);
-  const questionsByMaterial =
-    questionSets.key === groupKey ? questionSets.byMaterial : {};
-  const questionScope = (materialId: string) =>
-    JSON.stringify(["questions", materialId]);
-  const reorder = useListReorder((list, move) => {
-    if (list === "subjects") return onReorderSubjects(move);
-    if (list === materialScope) return orders.move(list, materials, move);
-    const material = groups.find((item) => questionScope(item.id) === list);
-    return orders.move(
-      list,
-      material ? (questionsByMaterial[material.id] ?? []) : [],
-      move,
-    );
-  });
-  const count =
-    files.length +
-    Object.values(questionsByMaterial).reduce(
-      (total, set) => total + set.length,
-      0,
-    );
-  function chooseFiles(values: File[]) {
-    if (!values.length) return;
+  function openUpload(values: File[] = []) {
     setNotice("");
     setPendingFiles(values);
+  }
+  function rejectFileDrop(event: DragEvent) {
+    if (!carriesFiles(event)) return;
+    // 在侧栏或工具栏松手时阻止浏览器直接打开文件。
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+    setFileDropScope(null);
+  }
+  function enterFileDrop(event: DragEvent) {
+    if (library.busy || !carriesFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    setFileDropScope(materialScope);
+  }
+  function leaveFileDrop(event: DragEvent) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    setFileDropScope(null);
+  }
+  function dropFiles(event: DragEvent) {
+    if (!carriesFiles(event) || library.busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setFileDropScope(null);
+    const dropped = Array.from(event.dataTransfer.files);
+    if (dropped.length) openUpload(dropped);
   }
   async function refreshList() {
     if (refreshing) return;
@@ -161,6 +181,8 @@ export function SubjectContentList({
     }
   }
   function openFile(item: Material) {
+    if (item.availability?.processing && !item.availability.processing.ready)
+      return;
     onOpenMaterial(
       materialSelection?.materialId === item.id &&
         materialSelection.contentVersion === item.currentVersion
@@ -172,203 +194,187 @@ export function SubjectContentList({
           },
     );
   }
+  async function openProcessing(item: Material) {
+    const status = item.availability?.processing;
+    const action = status && processingPresentation(status).action;
+    if (!action) return;
+    setNotice("");
+    setStartingProcessing(item.id);
+    try {
+      await library.controlProcessing(item, action);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "操作失败，请重试。");
+    } finally {
+      setStartingProcessing("");
+    }
+  }
+  const createSubject = subjectPicker?.onSubjectAction && (
+    <button
+      type="button"
+      className={inDialog ? picker.iconAction : styles.createSubject}
+      aria-label="新增学科"
+      title="新增学科"
+      onClick={() => subjectPicker.onSubjectAction?.({ kind: "create" })}
+    >
+      <Plus aria-hidden="true" />
+      {!inDialog && <span>新增学科</span>}
+    </button>
+  );
   return (
     <section
-      className={`${styles.library} ${subjectPicker ? styles.pickerLibrary : ""}`}
-      aria-label={questions ? "题目列表" : "学习资料列表"}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes("Files")) {
-          event.preventDefault();
-          if (!questions) setDragging(true);
-        }
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node))
-          setDragging(false);
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        setDragging(false);
-        if (questions) setNotice("题目暂不支持自定义上传。");
-        else if (!library.busy)
-          chooseFiles(Array.from(event.dataTransfer.files));
-      }}
+      className={`${styles.library} ${inDialog ? picker.columns : subjectPicker ? styles.pickerLibrary : styles.plainLibrary}`}
+      aria-label="学习资料列表"
+      onDragOver={rejectFileDrop}
+      onDrop={rejectFileDrop}
     >
       {subjectPicker && (
-        <nav className={styles.subjectRail} aria-label="学科">
-          <ReorderError reorder={reorder} scope="subjects" />
-          <div
-            className={styles.subjectRailItems}
-            data-reorder-scroll
-            data-reorder-scope="subjects"
-            data-reorder-adaptive
-          >
-            {activeSubjects.map((item) => (
-              <ContextMenu.Root key={item.id}>
-                <div
-                  className={styles.subjectRow}
-                  {...reorder.rowProps(item.id, "subjects")}
-                >
-                  <ContextMenu.Trigger
-                    asChild
-                    disabled={!subjectPicker.onSubjectAction}
-                  >
-                    <button
-                      aria-current={
-                        item.id === scope.courseId ? "true" : undefined
-                      }
-                      onClick={() => subjectPicker.onChange(item.id)}
-                      title={item.title}
-                    >
-                      {item.title}
-                    </button>
-                  </ContextMenu.Trigger>
-                  {activeSubjects.length > 1 && (
-                    <ReorderGrip name={item.title} reorder={reorder} />
-                  )}
-                </div>
-                {subjectPicker.onSubjectAction && (
-                  <ContextMenu.Portal>
-                    <ContextMenu.Content
-                      className={menu.menu}
-                      collisionPadding={12}
-                    >
-                      <ContextMenu.Item
-                        className={menu.menuItem}
-                        onSelect={() =>
-                          subjectPicker.onSubjectAction?.({
-                            kind: "rename",
-                            subject: item,
-                          })
-                        }
-                      >
-                        <Pencil />
-                        重命名
-                      </ContextMenu.Item>
-                      <ContextMenu.Item
-                        className={`${menu.menuItem} ${menu.dangerText}`}
-                        onSelect={() =>
-                          subjectPicker.onSubjectAction?.({
-                            kind: "delete",
-                            subject: item,
-                          })
-                        }
-                      >
-                        <Trash2 />
-                        删除
-                      </ContextMenu.Item>
-                    </ContextMenu.Content>
-                  </ContextMenu.Portal>
-                )}
-              </ContextMenu.Root>
-            ))}
-            <button
-              aria-current={scope.courseId === null ? "true" : undefined}
-              onClick={() => subjectPicker.onChange(null)}
-            >
-              未分类
-            </button>
-          </div>
-          {subjectPicker.onSubjectAction && (
-            <button
-              className={styles.createSubject}
-              aria-label="新增学科"
-              title="新增学科"
-              onClick={() =>
-                subjectPicker.onSubjectAction?.({ kind: "create" })
-              }
-            >
-              <Plus />
-              <span>新增学科</span>
-            </button>
+        <nav
+          className={
+            inDialog ? `${picker.pane} ${picker.rail}` : styles.subjectRail
+          }
+          aria-label="学科"
+        >
+          {inDialog ? (
+            <header className={picker.toolbar}>
+              <span className={picker.railHeading}>学科</span>
+              {createSubject}
+            </header>
+          ) : (
+            <ReorderError reorder={reorder} scope={subjectOrderScope} />
           )}
+          <div
+            className={inDialog ? picker.scrollList : styles.subjectRailItems}
+            data-reorder-scroll
+            data-reorder-scope={subjectOrderScope}
+            data-reorder-adaptive
+            {...reorder.destinationListProps}
+          >
+            {inDialog && (
+              <ReorderError reorder={reorder} scope={subjectOrderScope} />
+            )}
+            {subjectEntries.map(({ id, item }) =>
+              item ? (
+                <ContextMenu.Root key={item.id}>
+                  <div
+                    className={`${listRow.row} ${styles.subjectRow}`}
+                    data-active={item.id === scope.courseId}
+                    {...reorder.rowProps(item.id, subjectOrderScope)}
+                    {...reorder.destinationProps(item.id)}
+                  >
+                    {subjectEntries.length > 1 && (
+                      <ReorderGrip name={item.title} reorder={reorder} />
+                    )}
+                    <ContextMenu.Trigger
+                      asChild
+                      disabled={!subjectPicker.onSubjectAction}
+                    >
+                      <button
+                        className={styles.subjectSelect}
+                        aria-current={
+                          item.id === scope.courseId ? "true" : undefined
+                        }
+                        onClick={() => subjectPicker.onChange(item.id)}
+                        title={item.title}
+                      >
+                        {item.title}
+                      </button>
+                    </ContextMenu.Trigger>
+                  </div>
+                  {subjectPicker.onSubjectAction && (
+                    <ContextMenu.Portal>
+                      <ContextMenu.Content
+                        className={menu.menu}
+                        collisionPadding={12}
+                      >
+                        <ContextMenu.Item
+                          className={menu.menuItem}
+                          onSelect={() =>
+                            subjectPicker.onSubjectAction?.({
+                              kind: "rename",
+                              subject: item,
+                            })
+                          }
+                        >
+                          <Pencil />
+                          重命名
+                        </ContextMenu.Item>
+                        <ContextMenu.Item
+                          className={`${menu.menuItem} ${menu.dangerText}`}
+                          onSelect={() =>
+                            subjectPicker.onSubjectAction?.({
+                              kind: "delete",
+                              subject: item,
+                            })
+                          }
+                        >
+                          <Trash2 />
+                          删除
+                        </ContextMenu.Item>
+                      </ContextMenu.Content>
+                    </ContextMenu.Portal>
+                  )}
+                </ContextMenu.Root>
+              ) : (
+                <div
+                  key={id}
+                  className={`${listRow.row} ${styles.subjectRow}`}
+                  data-active={scope.courseId === null}
+                  {...reorder.rowProps(id, subjectOrderScope)}
+                  {...reorder.destinationProps(id)}
+                >
+                  {subjectEntries.length > 1 && (
+                    <ReorderGrip name="未分类" reorder={reorder} />
+                  )}
+                  <button
+                    className={styles.subjectSelect}
+                    aria-current={scope.courseId === null ? "true" : undefined}
+                    onClick={() => subjectPicker.onChange(null)}
+                  >
+                    未分类
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+          {!inDialog && createSubject}
         </nav>
       )}
       <div className={styles.listPane}>
         <header
-          className={`${styles.header} ${subjectPicker ? styles.pickerHeader : ""}`}
+          className={`${picker.contentToolbar} ${inDialog ? "" : styles.pageToolbar}`}
+          aria-label="资料列表操作"
         >
-          {subjectPicker ? (
-            subjectPicker.onKindChange ? (
-              <div className={styles.kindPickerRow}>
-                <div className={styles.kindPicker} aria-label="资料类型">
-                  <button
-                    aria-pressed={!questions}
-                    onClick={() => subjectPicker.onKindChange?.("textbooks")}
-                  >
-                    学习资料
-                  </button>
-                  <button
-                    aria-pressed={questions}
-                    onClick={() => subjectPicker.onKindChange?.("questions")}
-                  >
-                    题目
-                  </button>
-                </div>
-                <small className={styles.kindCount}>
-                  {count} {questions ? "道" : "份"}
-                </small>
-              </div>
-            ) : (
-              <h1 className={styles.pickerHeading}>
-                <span>{questions ? "题目" : "学习资料"}</span>
-                <small>
-                  {count} {questions ? "道" : "份"}
-                </small>
-              </h1>
-            )
-          ) : (
-            <h1 className={styles.heading}>
-              <span
-                className={styles.course}
-                title={subject?.title ?? "未分类"}
-              >
-                {subject?.title ?? "未分类"}
-              </span>
-              <ChevronRight className={styles.separator} aria-hidden="true" />
-              <span className={styles.title}>
-                {questions ? "题目" : "学习资料"}
-              </span>
-              <span className={styles.count}>
-                {count} {questions ? "道" : "份"}
-              </span>
-            </h1>
-          )}
-          <div className={styles.actions}>
-            {!questions && (
-              <>
-                <button
-                  className={styles.upload}
-                  aria-label="上传资料"
-                  title="上传资料"
-                  disabled={!!library.busy}
-                  onClick={() => {
-                    setNotice("");
-                    setPendingFiles([]);
-                  }}
-                >
-                  <Upload aria-hidden="true" />
-                  <span>上传资料</span>
-                </button>
-                <button
-                  aria-label={
-                    refreshing ? "正在刷新学习资料列表" : "刷新学习资料列表"
-                  }
-                  title={refreshing ? "正在刷新…" : "刷新资料列表"}
-                  aria-busy={refreshing}
-                  disabled={refreshing || !!library.busy}
-                  onClick={() => void refreshList()}
-                >
-                  <RefreshCw
-                    className={refreshing ? styles.refreshing : undefined}
-                    aria-hidden="true"
-                  />
-                </button>
-              </>
-            )}
+          <div className={picker.actions}>
+            <button
+              type="button"
+              className={picker.action}
+              aria-label="上传资料"
+              title="上传资料"
+              disabled={!!library.busy}
+              onClick={() => openUpload()}
+            >
+              <Upload aria-hidden="true" />
+              <span>上传资料</span>
+            </button>
+            <button
+              type="button"
+              className={`${picker.iconAction} ${picker.muted}`}
+              aria-label={
+                refreshing ? "正在刷新学习资料列表" : "刷新学习资料列表"
+              }
+              title={refreshing ? "正在刷新…" : "刷新资料列表"}
+              aria-busy={refreshing}
+              disabled={refreshing || !!library.busy}
+              onClick={() => void refreshList()}
+            >
+              <RefreshCw
+                className={refreshing ? styles.refreshing : undefined}
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </header>
-        {!questions && (library.error || library.busy) && (
+        {(library.error || library.busy) && (
           <p
             className={styles.notice}
             role={library.error ? "alert" : "status"}
@@ -383,141 +389,120 @@ export function SubjectContentList({
         )}
         <ReorderError reorder={reorder} scope={materialScope} />
         <div
-          className={styles.items}
+          className={`${inDialog ? picker.scrollList : styles.items} ${styles.dropArea}`}
           data-reorder-scroll
           data-reorder-scope={materialScope}
+          data-dragging-files={
+            (!library.busy && fileDropScope === materialScope) || undefined
+          }
+          onDragEnter={enterFileDrop}
+          onDragOver={enterFileDrop}
+          onDragLeave={leaveFileDrop}
+          onDrop={dropFiles}
         >
-          {!files.length && !groups.length && (
-            <div className={styles.empty}>
-              {questions ? (
-                <ListChecks aria-hidden="true" />
-              ) : (
-                <BookOpen aria-hidden="true" />
-              )}
-              <h2>{questions ? "本科目暂无题目" : "添加本科目的学习资料"}</h2>
-              {!questions && (
-                <p>上传 PDF 课本或 PPTX 课件，也可以将文件拖到这里。</p>
-              )}
-              {!questions && <small>单个文件最大 100 MiB</small>}
+          {!files.length && (
+            <div
+              className={`${styles.empty} ${styles.materialEmpty}`}
+              data-list-empty
+            >
+              <BookOpen aria-hidden="true" />
+              <h2>暂无学习资料</h2>
+              <p>{uploadHint}</p>
             </div>
           )}
-          {files.map((item) => (
-            <MaterialActions
-              key={item.id}
-              item={item}
-              directory={directory}
-              library={library}
-            >
-              <div
-                className={styles.fileRow}
-                {...reorder.rowProps(item.id, materialScope)}
+          {files.map((item) => {
+            const ocr = item.availability?.processing;
+            const processing = ocr ? processingPresentation(ocr) : undefined;
+            return (
+              <MaterialActions
+                key={item.id}
+                item={item}
+                directory={directory}
+                navigation={materialNavigation}
+                library={library}
               >
-                <button
-                  className={styles.fileOpen}
-                  onClick={() => openFile(item)}
+                <div
+                  className={listRow.row}
+                  {...reorder.rowProps(item.id, materialScope, true)}
                 >
-                  <span className={styles.icon}>
+                  <button
+                    data-reorder-anchor
+                    className={styles.fileOpen}
+                    aria-disabled={ocr && !ocr.ready ? true : undefined}
+                    onClick={() => openFile(item)}
+                  >
                     <FileText aria-hidden="true" />
-                  </span>
-                  <span className={styles.copy}>
-                    <strong>{item.title}</strong>
-                    <small>
-                      {item.version.mediaType === "application/pdf"
-                        ? "PDF"
-                        : "PPTX"}{" "}
-                      ·{" "}
-                      {item.version.status === "ready"
-                        ? `${item.version.pageCount} 页`
-                        : item.version.status === "processing"
-                          ? "正在处理"
-                          : "处理失败"}
-                    </small>
-                    {item.version.error && (
-                      <span className={styles.error}>{item.version.error}</span>
-                    )}
-                  </span>
-                </button>
-                <div className={styles.fileActions}>
-                  {item.version.status === "failed" && (
-                    <button onClick={() => void library.retry(item.id)}>
-                      重试
+                    <span className={listRow.copy}>
+                      <strong className={listRow.title} title={item.title}>
+                        {item.title}
+                      </strong>
+                      {ocr && processing?.listAction ? (
+                        <>
+                          <small className={listRow.meta}>
+                            <ProcessingStatusLine status={ocr} />
+                          </small>
+                          {ocr.error && (
+                            <small className={styles.error}>{ocr.error}</small>
+                          )}
+                          {processing.active &&
+                            !ocr.redoPage &&
+                            ocr.total > 0 && (
+                              <progress
+                                className={styles.ocrProgress}
+                                max={ocr.total}
+                                value={ocr.completed.length}
+                                aria-label={`${item.title} 解析进度`}
+                              />
+                            )}
+                        </>
+                      ) : (
+                        <small className={listRow.meta}>
+                          {item.version.mediaType === "application/pdf"
+                            ? "PDF"
+                            : "PPTX"}{" "}
+                          ·{" "}
+                          {item.version.status === "ready"
+                            ? `${item.version.pageCount} 页`
+                            : item.version.status === "processing"
+                              ? "正在处理"
+                              : "处理失败"}
+                        </small>
+                      )}
+                      {!ocr && item.version.error && (
+                        <span className={styles.error}>
+                          {item.version.error}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  {processing?.listAction ? (
+                    <button
+                      className={styles.fileAction}
+                      type="button"
+                      aria-label={`${processing.listAction}：${item.title}`}
+                      disabled={!!startingProcessing || !processing.action}
+                      onClick={() => void openProcessing(item)}
+                    >
+                      {processing.listAction}
                     </button>
+                  ) : (
+                    item.version.status === "failed" && (
+                      <button
+                        className={styles.fileAction}
+                        type="button"
+                        onClick={() => void library.retry(item.id)}
+                      >
+                        重试
+                      </button>
+                    )
                   )}
                 </div>
-                {files.length > 1 && (
-                  <ReorderGrip name={item.title} reorder={reorder} />
-                )}
-              </div>
-            </MaterialActions>
-          ))}
-          {groups.map((material) => {
-            const list = questionScope(material.id);
-            const items = orders.arranged(
-              list,
-              questionsByMaterial[material.id] ?? [],
-            );
-            return (
-              <details
-                key={material.id}
-                className={styles.questionSet}
-                {...reorder.rowProps(material.id, materialScope)}
-              >
-                <MaterialActions
-                  item={material}
-                  library={library}
-                  directory={directory}
-                >
-                  <summary
-                    className={styles.setHeading}
-                    title="右键管理题目集"
-                    aria-label={material.title}
-                    data-reorder-anchor
-                  >
-                    <ChevronRight aria-hidden="true" />
-                    <span>{material.title}</span>
-                    {groups.length > 1 && (
-                      <ReorderGrip name={material.title} reorder={reorder} />
-                    )}
-                  </summary>
-                </MaterialActions>
-                <div data-reorder-scope={list}>
-                  <ReorderError reorder={reorder} scope={list} />
-                  {items.map((item) => (
-                    <div
-                      key={item.id}
-                      className={styles.courseItem}
-                      {...reorder.rowProps(item.id, list)}
-                    >
-                      <button
-                        className={styles.fileOpen}
-                        onClick={() =>
-                          onOpenMaterial({
-                            materialId: material.id,
-                            contentVersion: material.currentVersion,
-                            questionId: item.id,
-                          })
-                        }
-                      >
-                        <span className={styles.icon}>
-                          <ListChecks aria-hidden="true" />
-                        </span>
-                        <span className={styles.copy}>
-                          <strong>{item.title}</strong>
-                          <small>
-                            {item.id} · {item.topic} · {item.difficulty}
-                          </small>
-                        </span>
-                        <ChevronRight aria-hidden="true" />
-                      </button>
-                      {items.length > 1 && (
-                        <ReorderGrip name={item.title} reorder={reorder} />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </details>
+              </MaterialActions>
             );
           })}
+          {files.length > 0 && (
+            <p className={styles.uploadHint}>{uploadHint}</p>
+          )}
         </div>
       </div>
       {pendingFiles && (
@@ -528,14 +513,19 @@ export function SubjectContentList({
           library={library}
           onClose={() => setPendingFiles(null)}
           onCreateSubject={onCreateSubject}
-          onComplete={(courseId, uploaded) => {
+          onComplete={(courseId, uploaded, open) => {
             onUploaded(courseId);
-            onUploadedMaterials?.(uploaded);
+            if (onUploadedMaterials && uploaded.length)
+              onUploadedMaterials(uploaded);
+            else if (open && uploaded[0]) {
+              onOpenMaterial({
+                materialId: uploaded[0].id,
+                contentVersion: uploaded[0].currentVersion,
+                pageNumber: 1,
+              });
+            }
           }}
         />
-      )}
-      {dragging && (
-        <div className={styles.drop}>松开以添加本科目的学习资料</div>
       )}
     </section>
   );

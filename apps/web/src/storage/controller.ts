@@ -5,6 +5,13 @@ import type { AppData } from "@solvemate/contracts";
 import type { AppStorage, UnsavedRecord } from "./index";
 import { logError } from "../logger";
 import { dataRefresh } from "../refresh/coordinator";
+import {
+  applyRecords,
+  recordChanges,
+  type RecordWriteOptions,
+} from "./application-records";
+import type { RecordChange } from "./application-records";
+import type { TurnInput } from "@solvemate/contracts";
 import { isStaleData } from "../refresh/errors";
 import {
   dataEqual,
@@ -42,12 +49,16 @@ export class LocalDataController {
   };
   private base: AppData | null = null;
   private listeners = new Set<() => void>();
-  private lastWrite: Promise<void> = Promise.resolve();
+  private lastWrite: Promise<RecordChange[] | void> = Promise.resolve();
+  private readingWrite: Promise<void> = Promise.resolve();
+  private localReadingProgress: AppData["readingProgress"];
   private generation = 0;
+  private scopedGeneration = 0;
   private locked = false;
   private deferred: Change[] = [];
   private refreshPromise?: Promise<void>;
   private refreshWanted = false;
+  private refreshSkipped = false;
   private recoveryId = crypto.randomUUID();
   private restoringRecoveryId: string | null = null;
   private failedCommits = new Map<string, string>();
@@ -74,7 +85,8 @@ export class LocalDataController {
     for (const callback of this.listeners) callback();
   }
   initialize = (data: AppData) => {
-    this.base = structuredClone(data);
+    this.base = data;
+    this.localReadingProgress = data.readingProgress;
     this.publish({
       data,
       loadState: "ready",
@@ -119,14 +131,17 @@ export class LocalDataController {
     if (this.locked) this.refreshWanted = true;
     else dataRefresh.recover(error, ["records"]);
   }
-  private persist(data: AppData, transactional = false) {
+  private persist(data: AppData, transactional = false, previous?: AppData) {
     if (!this.base)
       return Promise.reject(
         new Error(
-          "原记录尚未读取成功，输入已保留。请在“备份与恢复”中加载用户数据。",
+          "用户数据尚未读取成功，输入已保留。请在“备份与恢复”中加载用户数据。",
         ),
       );
     const generation = ++this.generation;
+    const changes = this.storage.saveRecords
+      ? recordChanges(previous ?? this.base, data)
+      : undefined;
     // 未发布的配置提交独立保留，后续回复或阅读进度不能覆盖这份候选内容。
     const backupId = transactional ? crypto.randomUUID() : this.recoveryId;
     const description = recordOperation(this.base, data);
@@ -139,9 +154,16 @@ export class LocalDataController {
       : null;
     this.publish({ saveState: "saving" });
     const result = Promise.resolve()
-      .then(() => this.storage.save(data))
-      .then(() => {
-        this.base = structuredClone(data);
+      .then<RecordChange[] | void>(() =>
+        changes && this.storage.saveRecords
+          ? this.storage.saveRecords(changes)
+          : this.storage.save(data),
+      )
+      .then((applied) => {
+        this.base =
+          applied && this.base
+            ? applyRecords(this.base, applied)
+            : structuredClone(data);
         if (operation) operations.finish(operation);
         if (transactional && operation)
           this.failedCommits.delete(operation.key);
@@ -173,6 +195,7 @@ export class LocalDataController {
           this.recoveryId = crypto.randomUUID();
         if (generation === this.generation)
           this.publish({ saveState: "saved", conflict: false, saveError: "" });
+        return applied;
       })
       .catch(async (error: unknown) => {
         const failed =
@@ -204,17 +227,27 @@ export class LocalDataController {
         logError("Failed to save local learning data.", error);
         throw error;
       });
-    this.lastWrite = result;
     return result;
+  }
+  private schedulePersist(
+    data: AppData,
+    transactional = false,
+    previous?: AppData,
+  ) {
+    const task = this.lastWrite
+      .catch(() => undefined)
+      .then(() => this.persist(data, transactional, previous));
+    this.lastWrite = task;
+    return task;
   }
   update = (change: Change) => {
     if (this.locked) {
       this.deferred.push(change);
       return;
     }
-    const next =
-      typeof change === "function" ? change(this.state.data) : change;
-    if (next === this.state.data) return;
+    const previous = this.state.data;
+    const next = typeof change === "function" ? change(previous) : change;
+    if (next === previous) return;
     this.publish({ data: next });
     if (!next) return;
     if (!this.base) {
@@ -229,27 +262,41 @@ export class LocalDataController {
       );
       return;
     }
-    void this.persist(next).catch(() => undefined);
+    // 常规保存按工作区生成顺序提交。独立的对话事务不进入这个等待链。
+    if (!this.storage.saveRecords) {
+      this.lastWrite = this.persist(next);
+      void this.lastWrite.catch(() => undefined);
+      return;
+    }
+    void this.schedulePersist(next, false, previous ?? undefined).catch(
+      () => undefined,
+    );
   };
   commit = async (change: (previous: AppData) => AppData): Promise<AppData> => {
-    if (this.refreshPromise) await this.refreshPromise;
+    if (this.refreshPromise && !this.storage.saveRecords)
+      await this.refreshPromise;
     if (this.locked) throw new Error("正在保存另一项修改，请稍后重试。");
     if (this.state.conflicts.length)
       throw new Error("有尚未确认的修改冲突，请先在“处理修改冲突”中核对。");
     this.locked = true;
     try {
       await this.lastWrite.catch(() => undefined);
-      if (!this.state.data) throw new Error("学习记录尚未读取完成。");
-      const next = change(this.state.data);
+      if (!this.state.data) throw new Error("用户数据尚未读取完成。");
+      const previous = this.state.data;
+      const next = change(previous);
       if (!this.base) {
         await this.retain(next);
         throw new Error(
-          "原记录尚未读取成功，输入已保留。请在“备份与恢复”中加载用户数据。",
+          "用户数据尚未读取成功，输入已保留。请在“备份与恢复”中加载用户数据。",
         );
       }
-      await this.persist(next, true);
-      this.publish({ data: next });
-      return next;
+      const applied = await this.schedulePersist(next, true, previous);
+      const committed =
+        applied && this.state.data
+          ? applyRecords(this.state.data, applied)
+          : next;
+      this.publish({ data: committed });
+      return committed;
     } catch (error) {
       this.requestRefresh(error);
       throw error;
@@ -257,10 +304,68 @@ export class LocalDataController {
       this.unlock();
     }
   };
+  saveReadingProgress = (next: NonNullable<AppData["readingProgress"]>) => {
+    const task = this.readingWrite
+      .catch(() => undefined)
+      .then(async () => {
+        const previous = this.localReadingProgress;
+        const changedPositions = Object.entries(next.positions).filter(
+          ([id, value]) => !dataEqual(value, previous?.positions[id]),
+        );
+        const changedDocuments = Object.entries(next.documents).filter(
+          ([id, value]) => !dataEqual(value, previous?.documents[id]),
+        );
+        if (!changedPositions.length && !changedDocuments.length) return;
+        await this.commitScoped((data) => ({
+          ...data,
+          readingProgress: {
+            positions: {
+              ...data.readingProgress?.positions,
+              ...Object.fromEntries(changedPositions),
+            },
+            documents: {
+              ...data.readingProgress?.documents,
+              ...Object.fromEntries(changedDocuments),
+            },
+          },
+        }));
+        this.localReadingProgress = next;
+      });
+    this.readingWrite = task;
+    return task;
+  };
+  commitScoped = async (
+    change: (previous: AppData) => AppData,
+    options?: RecordWriteOptions,
+    prepareTurn?: (data: AppData) => TurnInput | undefined,
+  ): Promise<AppData> => {
+    if (!this.storage.saveRecords) return this.commit(change);
+    const previous = this.state.data;
+    if (!this.base || !previous) throw new Error("本机数据尚未读取完成。");
+    const next = change(previous);
+    const turn = prepareTurn?.(next);
+    try {
+      const changes = await this.storage.saveRecords(
+        recordChanges(previous, next),
+        turn ? { ...options, turn } : options,
+      );
+      return this.adoptRecords(changes) ?? previous;
+    } catch (error) {
+      this.requestRefresh(error);
+      throw error;
+    }
+  };
+  adoptRecords = (changes: RecordChange[]): AppData | null => {
+    if (changes.length) this.scopedGeneration++;
+    if (this.base) this.base = applyRecords(this.base, changes);
+    if (this.state.data && changes.length)
+      this.publish({ data: applyRecords(this.state.data, changes) });
+    return this.state.data;
+  };
   private unlock() {
     this.locked = false;
     for (const change of this.deferred.splice(0)) this.update(change);
-    if (this.refreshWanted) {
+    if (this.refreshWanted && !this.refreshPromise) {
       this.refreshWanted = false;
       void dataRefresh.refresh(["records"], true);
     }
@@ -295,11 +400,11 @@ export class LocalDataController {
           conflicts: result.conflicts,
           conflict: true,
           saveState: "error",
-          saveError: "备份与当前记录存在修改冲突，请选择要保留的内容。",
+          saveError: "备份与当前用户数据存在修改冲突，请选择要保留的内容。",
         });
         return false;
       }
-      await this.persist(restored, true);
+      await this.schedulePersist(restored, true, current);
       this.publish({ data: restored });
       return true;
     } catch (error) {
@@ -320,7 +425,7 @@ export class LocalDataController {
       const [operationKey, id] = candidate;
       return (
         this.restoringRecoveryId === id && this.state.data
-          ? this.persist(this.state.data, true).then(() => true)
+          ? this.schedulePersist(this.state.data, true).then(() => true)
           : this.restoreRecovery(id)
       )
         .then((restored) => {
@@ -336,7 +441,7 @@ export class LocalDataController {
     if (this.state.conflict) {
       return dataRefresh.refresh(["records"]).then(() => undefined);
     }
-    return this.persist(this.state.data).catch(() => undefined);
+    return this.schedulePersist(this.state.data).catch(() => undefined);
   };
   resolve = (index: number, choice: "local" | "remote") => {
     const conflict = this.state.conflicts[index];
@@ -374,32 +479,73 @@ export class LocalDataController {
   refresh = (): Promise<void> => {
     if (this.refreshPromise) return this.refreshPromise;
     const task = (async () => {
-      await this.lastWrite.catch(() => undefined);
+      const concurrent = !!this.storage.saveRecords && !!this.storage.refresh;
+      if (!concurrent) await this.lastWrite.catch(() => undefined);
       if (this.locked) {
         this.refreshWanted = true;
         return;
       }
       if (!this.state.data || !this.base) return;
-      this.locked = true;
+      let ownsLock = !concurrent;
+      if (ownsLock) this.locked = true;
       try {
+        const scopedGeneration = this.scopedGeneration;
+        const startingBase = this.base;
+        const {
+          value: latest,
+          previousStoreId,
+          changes,
+        } = this.storage.refresh
+          ? await this.storage.refresh()
+          : {
+              value: await this.storage.load(),
+              previousStoreId: undefined,
+              changes: undefined,
+            };
+        if (concurrent) {
+          await this.lastWrite.catch(() => undefined);
+          if (this.locked) {
+            this.refreshSkipped = true;
+            this.refreshWanted = true;
+            return;
+          }
+          ownsLock = true;
+          this.locked = true;
+        }
+        if (
+          !previousStoreId &&
+          (scopedGeneration !== this.scopedGeneration ||
+            startingBase !== this.base)
+        ) {
+          this.refreshSkipped = true;
+          this.refreshWanted = true;
+          return;
+        }
         const working = this.state.data;
+        if (!working || !this.base) return;
+        if (
+          changes?.length === 0 &&
+          !this.refreshSkipped &&
+          !this.state.conflict
+        ) {
+          if (this.state.refreshError) this.publish({ refreshError: "" });
+          return;
+        }
+        this.refreshSkipped = false;
         const dirty = !dataEqual(working, this.base);
-        if (dirty)
+        if (dirty && !previousStoreId)
           void this.retain(working).catch((error: unknown) =>
             logError(
               "Failed to retain edits before reading current records.",
               error,
             ),
           );
-        const { value: latest, previousStoreId } = this.storage.refresh
-          ? await this.storage.refresh()
-          : { value: await this.storage.load(), previousStoreId: undefined };
         if (previousStoreId) {
           // 此前排队的修改基于旧记录，只能回到原数据时使用。
           let retained: AppData | null = working;
           for (const change of this.deferred.splice(0))
             retained = typeof change === "function" ? change(retained) : change;
-          if (retained && !dataEqual(working, retained))
+          if (retained && (dirty || !dataEqual(working, retained)))
             void this.retain(retained, this.recoveryId, previousStoreId).catch(
               (error: unknown) =>
                 logError(
@@ -409,7 +555,8 @@ export class LocalDataController {
             );
           const current = latest ?? this.temporaryBase;
           if (!current) throw new Error("本机数据尚未初始化。");
-          this.base = structuredClone(current);
+          this.base = current;
+          this.localReadingProgress = current.readingProgress;
           this.recoveryId = crypto.randomUUID();
           this.restoringRecoveryId = null;
           this.failedCommits.clear();
@@ -427,8 +574,11 @@ export class LocalDataController {
               operations.resolve(failure.key);
           return;
         }
-        if (!latest) throw new Error("本机记录暂不可读，当前内容仍保留。");
-        const result = mergeData(this.base, working, latest);
+        if (!latest) throw new Error("暂时无法读取用户数据，当前内容仍保留。");
+        const result =
+          dirty || this.state.conflicts.length
+            ? mergeData(this.base, working, latest)
+            : { data: latest, conflicts: [] };
         // 保留尚未解决的字段冲突；一次普通刷新不能把冲突解释成用户已确认。
         const conflicts = pendingConflicts(
           this.state.conflicts,
@@ -436,7 +586,7 @@ export class LocalDataController {
           result.data,
           latest,
         );
-        this.base = structuredClone(latest);
+        this.base = latest;
         const data = {
           ...result.data,
           selection: working.selection,
@@ -455,7 +605,7 @@ export class LocalDataController {
           saveError: conflicts.length
             ? "内容存在修改冲突，输入已保留，请在“处理修改冲突”中核对。"
             : dirty
-              ? "最新记录已读取，本页修改已保留，请确认后重试保存。"
+              ? "已读取最新的用户数据，本页修改已保留，请确认后重试保存。"
               : "",
         });
       } catch (error) {
@@ -468,10 +618,14 @@ export class LocalDataController {
         logError("Failed to refresh local records.", error);
         throw error;
       } finally {
-        this.unlock();
+        if (ownsLock) this.unlock();
       }
     })().finally(() => {
       if (this.refreshPromise === task) this.refreshPromise = undefined;
+      if (this.refreshWanted && !this.locked) {
+        this.refreshWanted = false;
+        void dataRefresh.refresh(["records"], true);
+      }
     });
     this.refreshPromise = task;
     return task;

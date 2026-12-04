@@ -18,7 +18,7 @@ export function createRobot(id: string = crypto.randomUUID()): Robot {
     temperature: 0.4,
     memoryEnabled: true,
     courseMemory: true,
-    skills: ["questions", "textbooks", "notes"],
+    skills: ["textbooks", "notes"],
   };
 }
 

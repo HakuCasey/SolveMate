@@ -65,7 +65,6 @@ def test_cancel_empty_switch_and_return_to_existing_data(tmp_path):
     with open_service(old) as client:
         state = client.get(STATE).json()
         assert state["value"] is None
-        assert state["acceptLegacyBrowserData"] is False
         assert change(client, old, False).is_success
     with open_service(old) as client:
         assert client.get(STATE).json()["value"] is not None
@@ -84,3 +83,21 @@ def test_directory_validation_and_failed_switch_keeps_original(tmp_path):
         assert info["current"] == str(old) and info["error"] and info["pending"] is None
         assert (new / "precious.txt").read_text() == "keep"
         assert (old / "app.sqlite3").is_file()
+
+
+def test_invalid_control_characters_do_not_change_pending_or_user_data(tmp_path):
+    old, new = tmp_path / "user", tmp_path / "new"
+    with open_service(old) as client:
+        assert client.put(
+            STATE, json={"value": data(), "expectedRevision": 0}
+        ).is_success
+        assert change(client, new).is_success
+        before = client.get(DIRECTORY).json()
+        saved = client.get(STATE).json()
+        for control in ("\0", "\n", "\t", "\x7f"):
+            response = change(client, str(tmp_path / "invalid") + control)
+            assert response.status_code == 422, response.text
+            assert "控制字符" in response.json()["detail"]
+            assert client.get(DIRECTORY).json() == before
+            assert client.get(STATE).json() == saved
+        assert change(client, old).is_success

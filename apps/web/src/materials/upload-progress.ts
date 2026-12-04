@@ -5,11 +5,12 @@ export interface UploadEntry {
   total: number;
   phase: "queued" | "uploading" | "uploaded" | "failed";
   record?: Material;
+  reused?: boolean;
   error?: string;
 }
 export type UploadEvent = { file: File; loaded: number; total: number } & (
   | { phase: "uploading" }
-  | { phase: "uploaded"; record: Material }
+  | { phase: "uploaded"; record: Material; reused: boolean }
   | { phase: "failed"; error: string }
 );
 export function updateUpload(

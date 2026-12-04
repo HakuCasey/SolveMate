@@ -1,7 +1,10 @@
 import type {
   AppData,
+  ChatFile,
+  ConversationAiConfig,
   AiSettings,
   Conversation,
+  Message,
   ReadingReference,
   SessionBinding,
   QuestionResearchContext,
@@ -30,6 +33,8 @@ export interface QuestionInput {
   messageId: string;
   turnId: string;
   text: string;
+  imageIds?: string[];
+  files?: ChatFile[];
   references: ReadingReference[];
   createdAt: number;
   draftKey?: string;
@@ -39,6 +44,39 @@ export interface QuestionInput {
   readingContext?: ReadingReference;
   contextError?: string;
   expectedBinding?: SessionBinding;
+  aiSelection?: ConversationAiConfig;
+}
+
+export function createQuestionMessage(
+  input: Pick<
+    QuestionInput,
+    | "messageId"
+    | "turnId"
+    | "text"
+    | "imageIds"
+    | "files"
+    | "research"
+    | "createdAt"
+    | "readingContext"
+    | "references"
+  >,
+): Message {
+  return {
+    id: input.messageId,
+    turnId: input.turnId,
+    role: "user",
+    content: input.text,
+    ...(input.imageIds?.length ? { imageIds: [...input.imageIds] } : {}),
+    ...(input.files?.length ? { files: structuredClone(input.files) } : {}),
+    createdAt: input.createdAt,
+    ...(input.research ? { research: structuredClone(input.research) } : {}),
+    ...(input.readingContext
+      ? { readingContext: structuredClone(input.readingContext) }
+      : {}),
+    ...(input.references.length
+      ? { references: structuredClone(input.references) }
+      : {}),
+  };
 }
 
 /** 消息与本次执行准备一次保存；AI 不可用只记录未提交原因，不阻止保存问题。 */
@@ -52,7 +90,10 @@ export function recordQuestion(
   );
   if (!saved && !input.create) throw new Error("原对话已删除，请重新打开。");
   if (!saved) requireConversationCapacity(data.conversations, "active");
-  const conversation = saved ?? input.conversation;
+  const originalConversation = saved ?? input.conversation;
+  const conversation = input.aiSelection
+    ? { ...originalConversation, aiConfig: input.aiSelection }
+    : originalConversation;
   if (input.expectedBinding) {
     const binding = activeSessionBinding(conversation);
     if (
@@ -106,7 +147,10 @@ export function recordQuestion(
     throw new Error("上次请求的结果尚未确认，请先重新查询。");
   const effective = resolveConversationAi(conversation, robot, settings);
   const text = original?.content ?? input.text;
-  if (!text.trim()) throw new Error("请输入消息内容。");
+  const imageIds = original?.imageIds ?? input.imageIds;
+  const files = original?.files ?? input.files;
+  if (!text.trim() && !imageIds?.length && !files?.length)
+    throw new Error("请输入消息或添加附件。");
   const references = original ? messageReferences(original) : input.references;
   const readingContext = original?.readingContext?.content.trim()
     ? original.readingContext
@@ -138,31 +182,17 @@ export function recordQuestion(
           ? { readingContext: structuredClone(readingContext) }
           : {}),
       }
-    : {
-        id: input.messageId,
-        turnId: input.turnId,
-        role: "user" as const,
-        content: text,
-        ...(input.research
-          ? { research: structuredClone(input.research) }
-          : {}),
-        createdAt: input.createdAt,
-        ...(readingContext
-          ? { readingContext: structuredClone(readingContext) }
-          : {}),
-        ...(references.length
-          ? { references: structuredClone(references) }
-          : {}),
-      };
+    : createQuestionMessage({ ...input, readingContext });
   const messages = conversation.messages.map((item) =>
     conversation.example && !item.turnId ? { ...item, example: true } : item,
   );
   const changed: Conversation = {
     ...conversation,
     example: false,
-    ...(!input.retry && input.research
-      ? { research: structuredClone(input.research) }
-      : {}),
+    // 对话保留创建时的技能归属；每轮技能选择单独保存在消息中。
+    research:
+      conversation.research ??
+      (input.research ? structuredClone(input.research) : undefined),
     revision: conversation.revision + 1,
     ...(!input.retry && readingContext?.material
       ? { material: { ...readingContext.material }, selection: null }
@@ -174,7 +204,7 @@ export function recordQuestion(
       conversation.titleSource === "default"
         ? uniqueConversationTitle(
             data.conversations,
-            text.slice(0, 24),
+            text.slice(0, 24) || files?.[0]?.name.slice(0, 24) || "图片",
             conversation.id,
           )
         : conversation.title,
@@ -222,15 +252,18 @@ export function recordQuestion(
       draft,
       text,
       input.draftReferenceIds ?? new Set(),
+      imageIds,
+      files,
     );
     if (remaining !== draft)
       withDraft = storeConversationDraft(data, input.draftKey, remaining);
   }
   return {
     ...withDraft,
-    conversations: [
-      changed,
-      ...data.conversations.filter((item) => item.id !== changed.id),
-    ],
+    conversations: saved
+      ? data.conversations.map((item) =>
+          item.id === changed.id ? changed : item,
+        )
+      : [...data.conversations, changed],
   };
 }

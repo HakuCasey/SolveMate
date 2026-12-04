@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MessagesSquare, ChevronRight } from "lucide-react";
 import { StatusPopover } from "./StatusPopover";
+import { ReplyTimer } from "../components/ReplyActivity";
 import type { AiTurn, Conversation } from "@solvemate/contracts";
 import { conversationTasks } from "./state";
 import styles from "./StatusBar.module.css";
@@ -56,10 +57,17 @@ export function ConversationStatus({
                 }}
               >
                 <MessagesSquare aria-hidden="true" />
-                <span className={styles.taskCopy}>
-                  <strong>{task.conversation.title}</strong>
-                  {tasks.length > 1 && <small>{task.label}</small>}
-                </span>
+                <strong title={task.conversation.title}>
+                  {task.conversation.title}
+                </strong>
+                {task.label === "正在回复…" ? (
+                  <ReplyTimer
+                    startedAt={task.startedAt}
+                    className={styles.taskMeta}
+                  />
+                ) : tasks.length > 1 ? (
+                  <span className={styles.taskMeta}>{task.label}</span>
+                ) : null}
                 <ChevronRight aria-hidden="true" />
               </button>
               {(task.error || task.label === "回复失败") && (

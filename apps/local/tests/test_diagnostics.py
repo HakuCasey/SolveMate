@@ -72,7 +72,7 @@ def test_failed_storage_keeps_code_and_excludes_private_text(tmp_path, monkeypat
         def fail():
             raise PermissionError(13, "PRIVATE exception text", "PRIVATE path")
 
-        monkeypatch.setattr(app.state.user, "state", fail)
+        monkeypatch.setattr(app.state.user, "state_snapshot", fail)
         assert client.get("/local-api/v1/user/state").status_code == 503
         rows = client.get("/local-api/v1/user/diagnostics").json()["errors"]
         assert len(rows) == 1 and rows[0]["errno"] == 13

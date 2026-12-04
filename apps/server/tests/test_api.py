@@ -65,8 +65,7 @@ def test_download_preserves_all_original_assets(
             )
             assert len(payload) == item["size_bytes"]
             assert hashlib.sha256(payload).hexdigest() == item["sha256"]
-        questions = json.loads(archive.read("questions/questions.json"))
-        assert len(questions["questions"]) == count
+        assert "questions/questions.json" not in archive.namelist()
         assert (
             len(json.loads(archive.read("memory/learning-points.json"))["points"]) == 12
         )
@@ -140,7 +139,7 @@ def test_updates_keep_previous_versions_available_without_restart(
         ]
         == "up_to_date"
     )
-    questions = content_settings.data_dir / "calculus/questions/questions.json"
+    questions = content_settings.data_dir / "calculus/memory/learning-points.json"
     questions.write_text(
         questions.read_text(encoding="utf-8") + "\n",
         encoding="utf-8",

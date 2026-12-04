@@ -1,9 +1,23 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Note, Notebook, NoteOrigin } from "@solvemate/contracts";
+import printFontUrl from "../assets/fonts/solvemate-print.woff2?url";
 import katexCss from "katex/dist/katex.min.css?inline";
 import { DataRequestError } from "../refresh/errors";
 import { dataRefresh } from "../refresh/coordinator";
-import { NotebookDocument, notebookPrintCss } from "./NotebookDocument";
+import { normalizeMathDelimiters } from "../reading/normalize-math";
+import {
+  noteImageName,
+  noteImagePresentation,
+  readNoteImage,
+} from "./note-images";
+import { markdownImages } from "./note-markdown-images";
+import formulaCss from "./formula-layout.css?inline";
+import { fitFormulas } from "./formula-layout";
+import {
+  NotebookDocument,
+  notebookPrintCss,
+  notebookPrintWidth,
+} from "./NotebookDocument";
 
 let embeddedFonts: Promise<string> | null = null;
 function fontStyles(base: string) {
@@ -14,6 +28,7 @@ function fontStyles(base: string) {
         const first = src.match(/url\([^)]+\)\s*format\(["']woff2["']\)/);
         return first ? `src:${first[0]};` : all;
       });
+      css += `\n@font-face { font-family: "SolveMate Print"; font-style: normal; font-weight: 400; src: url("${printFontUrl}") format("woff2"); }`;
       const urls = [
         ...new Set(
           [...css.matchAll(/url\(["']?([^)'"\s]+)["']?\)/g)].map(
@@ -47,14 +62,132 @@ function fontStyles(base: string) {
     });
   return embeddedFonts;
 }
+const maxPrintSize = 20 * 1024 * 1024;
+
+function printSizeError() {
+  return new Error("这个笔记本的导出内容超过 PDF 容量限制，请分批导出。");
+}
+
+async function printImagesFor(notes: Note[], signal?: AbortSignal) {
+  const images = new Map<string, string>();
+  let imageBytes = 0;
+  for (const note of notes) {
+    for (const { alt, target } of markdownImages(
+      normalizeMathDelimiters(note.content),
+    )) {
+      signal?.throwIfAborted();
+      const { source } = noteImagePresentation(target.url);
+      if (!images.has(source)) {
+        const name = noteImageName(source);
+        try {
+          if (name) {
+            const blob = await readNoteImage(name, signal);
+            images.set(
+              source,
+              await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+              }),
+            );
+          } else if (
+            /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(
+              source,
+            )
+          ) {
+            images.set(source, source);
+          } else {
+            throw new Error("图片需要先保存到笔记。");
+          }
+        } catch (error) {
+          signal?.throwIfAborted();
+          throw new Error(
+            `「${note.title}」中的图片「${alt || source}」无法嵌入 PDF。`,
+            { cause: error },
+          );
+        }
+      }
+      imageBytes += images.get(source)!.length;
+      if (imageBytes > maxPrintSize) throw printSizeError();
+    }
+  }
+  return images;
+}
+
+async function layOutPrintFormulas(
+  markup: string,
+  css: string,
+  signal?: AbortSignal,
+) {
+  if (!markup.includes("data-formula-fit=")) return markup;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-same-origin");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  Object.assign(frame.style, {
+    position: "fixed",
+    visibility: "hidden",
+    border: "0",
+    width: notebookPrintWidth,
+    height: "1px",
+  });
+  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"><style>${css}</style><body>${markup}</body>`;
+  const deadline = AbortSignal.timeout(10000);
+  const wait = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const loaded = new Promise<void>((resolve) =>
+    frame.addEventListener("load", () => resolve(), { once: true }),
+  );
+  let onAbort: (() => void) | undefined;
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => reject(wait.reason);
+    wait.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    wait.throwIfAborted();
+    document.body.append(frame);
+    await Promise.race([loaded, cancelled]);
+    const paper = frame.contentDocument;
+    if (!paper) throw new Error("无法读取 PDF 排版预览，请重试。");
+    await Promise.race([paper.fonts.ready, cancelled]);
+    fitFormulas(paper);
+    return paper.body.innerHTML;
+  } catch (failure) {
+    if (deadline.aborted && !signal?.aborted)
+      throw new Error("PDF 公式排版超时，请重试。", { cause: failure });
+    throw failure;
+  } finally {
+    if (onAbort) wait.removeEventListener("abort", onAbort);
+    frame.remove();
+  }
+}
+
 export async function notebookHtml(
   notebook: Notebook,
   notes: Note[],
   tags: Record<string, string>,
   base = window.location.href,
   originLabel?: (origin: NoteOrigin) => string,
+  signal?: AbortSignal,
 ) {
-  return `<style>${await fontStyles(base)}\n${notebookPrintCss}</style>${renderToStaticMarkup(<NotebookDocument notebook={notebook} notes={notes} tags={tags} originLabel={originLabel} />)}`;
+  const images = await printImagesFor(notes, signal);
+  const fontCss = await fontStyles(base);
+  signal?.throwIfAborted();
+  const css = `${fontCss}\n${formulaCss}\n${notebookPrintCss}`;
+  const markup = renderToStaticMarkup(
+    <NotebookDocument
+      notebook={notebook}
+      notes={notes}
+      tags={tags}
+      originLabel={originLabel}
+      printImages={images}
+    />,
+  );
+  const style = `<style>${css}</style>`;
+  if (style.length + markup.length > maxPrintSize) throw printSizeError();
+  const layout = await layOutPrintFormulas(markup, css, signal);
+  if (style.length + layout.length > maxPrintSize) throw printSizeError();
+  return style + layout;
 }
 
 export async function exportNotebook(
@@ -70,6 +203,7 @@ export async function exportNotebook(
     tags,
     window.location.href,
     originLabel,
+    signal,
   );
   let response: Response;
   try {

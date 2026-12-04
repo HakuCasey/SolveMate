@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from solvemate_local.models import TurnRequest
-from solvemate_local.prompting import compose_prompt
+from solvemate_local.prompting import compose_prompt, prepare_prompt
 
 
 def request(**extra):
@@ -60,7 +60,7 @@ def test_template_keeps_question_first_and_separates_current_page_and_four_fragm
         history=[{"role": "user", "content": "上一轮问题"}],
     )
     prompt = compose_prompt(body, True)
-    assert prompt.startswith(body.text + "\n\n")
+    assert f"【用户消息】\n{body.text}" in prompt
     assert "本轮关联的阅读内容" in prompt
     assert "资料页码：第 20 页" in prompt
     assert json.dumps(page["content"], ensure_ascii=False) in prompt
@@ -68,7 +68,7 @@ def test_template_keeps_question_first_and_separates_current_page_and_four_fragm
         assert prompt.count(fragment["content"]) == 1
     assert "上一轮问题" in prompt
     assert "上一轮问题" not in compose_prompt(body, False)
-    assert "不要求按本模板的章节或顺序组织回答" in prompt
+    assert "不照搬本提示词的标题或排列顺序" in prompt
 
 
 def test_old_requests_and_plain_chat_do_not_invent_a_linked_page():
@@ -162,7 +162,7 @@ def test_mixed_references_prepare_only_files_that_need_delivery():
     assert '资料文件："/managed/c-book.pdf"' in prepared.text
     assert "指定页码：第 6、8 页" in prepared.text
     assert '资料文件："/managed/b-book.pdf"' in prepared.text
-    assert "本轮选段和指定页码都是任务范围" in prepared.text
+    assert "引用用于定位用户讨论的内容" in prepared.text
     assert "本轮关联的阅读内容" not in prepared.text
     assert len(body.references) == 3
     repeat = prepare_prompt(
@@ -214,7 +214,7 @@ def test_content_identity_ignores_title_and_old_chapter_but_keeps_version_and_bo
 def research_context():
     return {
         "kind": "question-research",
-        "skill": {
+        "instructions": {
             "id": "question-skill",
             "title": "试题研发",
             "content": "核对答案与解析，不编造依据。",
@@ -232,7 +232,7 @@ def test_question_research_keeps_user_text_first_and_preserves_template_and_skil
         text="生成三道选择题", readingContext=context(), research=research_context()
     )
     prompt = compose_prompt(body, False)
-    assert prompt.startswith("生成三道选择题\n\n")
+    assert "【用户消息】\n生成三道选择题" in prompt
     assert "核对答案与解析，不编造依据。" in prompt
     assert "# 题目\n# 答案与解析" in prompt
     assert "int *p = &a;" in prompt
@@ -273,8 +273,8 @@ def test_instruction_delivery_first_unchanged_each_part_and_return_to_a():
     receipts["instructions"] = first.instruction_keys
     same = prepare_prompt(request(research=task), receipts)
     assert same.instruction_keys == {}
-    assert "【技能要求】" not in same.text
-    assert "【输出模板】" not in same.text
+    assert "技能指令：" not in same.text
+    assert "技能输出模板：" not in same.text
     changed = deepcopy(task)
     changed["template"]["content"] = "模板 B"
     second = prepare_prompt(request(research=changed), receipts)
@@ -283,7 +283,7 @@ def test_instruction_delivery_first_unchanged_each_part_and_return_to_a():
     back = prepare_prompt(request(research=task), receipts)
     assert set(back.instruction_keys) == {"template"}
     assert "# 题目\n# 答案与解析" in back.text
-    changed["skill"]["content"] = "技能 B"
+    changed["instructions"]["content"] = "技能 B"
     third = prepare_prompt(request(research=changed), receipts)
     assert set(third.instruction_keys) == {"skill"}
     fresh = prepare_prompt(request(research=task), receipts, fresh=True)
@@ -297,16 +297,16 @@ def test_selection_sets_task_scope_and_page_remains_background_after_receipt():
     excerpt = {**context(content="形参获得实参值的副本。"), "quoteKind": "selection"}
     body = request(readingContext=page, references=[excerpt])
     fresh = prepare_prompt(body, {"content": set(), "message": set()}, fresh=True)
-    assert "本轮选段是任务对象" in fresh.text
-    assert "用户明确指定的范围优先" in fresh.text
-    assert "不能因为同页出现其他知识点就自动扩大任务范围" in fresh.text
+    assert "引用用于定位用户讨论的内容" in fresh.text
+    assert "以用户当前消息为核心" in fresh.text
+    assert "不因资料中出现其他内容而自行扩大任务范围" in fresh.text
     assert "本轮关联的阅读内容（补充背景）" in fresh.text
     assert "本轮选段（任务对象" in fresh.text
     assert page["content"] in fresh.text and excerpt["content"] in fresh.text
     continued = prepare_prompt(
         body, {"content": set(fresh.content_keys), "message": set(fresh.message_ids)}
     )
-    assert "本轮选段是任务对象" in continued.text
+    assert "引用用于定位用户讨论的内容" in continued.text
     assert excerpt["content"] not in continued.text
     assert "原文已在本会话提供" in continued.text
 
@@ -314,10 +314,10 @@ def test_selection_sets_task_scope_and_page_remains_background_after_receipt():
 def test_followup_keeps_existing_scope_and_allows_explicit_expansion():
     body = request(text="这次扩大到整页，加入递归。", readingContext=context())
     prompt = compose_prompt(body, False)
-    assert prompt.startswith(body.text)
-    assert "继续修改时沿用此前的范围" in prompt
-    assert "用户明确要求整页、其他内容或扩大范围时，按该要求执行" in prompt
-    assert "本轮选段是任务对象" not in prompt
+    assert f"【用户消息】\n{body.text}" in prompt
+    assert "结合上下文准确理解用户意图" in prompt
+    assert "以用户当前消息为核心" in prompt
+    assert "这次扩大到整页，加入递归。" in prompt
 
 
 @pytest.mark.parametrize("research", [None, research_context()])
@@ -331,12 +331,54 @@ def test_answers_are_self_contained_without_removing_source_identifiers(research
         body, {"content": set(first.content_keys), "message": set(first.message_ids)}
     )
     for prompt in (first.text, continued.text):
-        assert "不用资料编号、页码或‘见原文’代替解释" in prompt
-        assert "给全必要的条件、代码和数据" in prompt
-        assert "无需回看参考资料即可理解或作答" in prompt
-        assert "资料名称、编号和页码可用于标注来源" in prompt
-        assert "正常追问可承接已有对话" in prompt
-        assert "资料不足时说明缺失，不补造条件" in prompt
+        assert "不能代替必要的解释" in prompt
+        assert "给全必要的条件、代码和数据" not in prompt
+        assert "不编造结论、出处或验证结果" in prompt
+        assert "表达简洁" in prompt
     assert page["content"] in first.text
     assert not continued.content_keys
     assert "原文已在本会话提供" in continued.text
+
+
+def test_skill_authoring_passes_draft_as_data_and_trial_uses_it_as_instructions():
+    authoring = {
+        **research_context(),
+        "kind": "skill-authoring",
+        "skillId": "user-skill",
+        "skillTitle": "",
+        "template": {"id": "template", "title": "输出模板", "content": ""},
+    }
+    with pytest.raises(ValidationError):
+        request(research=authoring)
+    with pytest.raises(ValidationError):
+        request(research={**authoring, "kind": "skill-trial"})
+    trial = {
+        **research_context(),
+        "kind": "skill-trial",
+        "skillId": "user-skill",
+        "skillTitle": "试用技能",
+    }
+    prompt = compose_prompt(request(research=trial), False)
+    assert "准确解释。" in prompt
+    assert "技能指令：" in prompt
+    assert "技能输出模板：" in prompt
+    assert "solvemate-skill" not in prompt
+
+
+def test_skill_cancel_is_confirmed_once_and_reselection_resends_both_parts():
+    receipts = {"content": [], "message": [], "instructions": {}}
+    assert "取消此前" not in prepare_prompt(request(), receipts).text
+    first = prepare_prompt(request(research=research_context()), receipts)
+    receipts["instructions"] = first.instruction_keys
+    without = prepare_prompt(request(), receipts)
+    assert "用户已取消此前在 SolveMate 中选择的技能" in without.text
+    assert without.instruction_keys == {"skill": "cancelled", "template": "cancelled"}
+    # 未收到确认不能消费取消通知；失败重试仍然发送。
+    assert (
+        prepare_prompt(request(), receipts).instruction_keys == without.instruction_keys
+    )
+    receipts["instructions"] = without.instruction_keys
+    assert "取消此前" not in prepare_prompt(request(), receipts).text
+    again = prepare_prompt(request(research=research_context()), receipts)
+    assert set(again.instruction_keys) == {"skill", "template"}
+    assert "取消此前" not in prepare_prompt(request(), receipts, fresh=True).text

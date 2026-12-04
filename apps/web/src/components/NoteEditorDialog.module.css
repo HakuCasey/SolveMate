@@ -33,6 +33,9 @@
   align-items: center;
   gap: 12px;
 }
+.selection .destination > label {
+  margin: 0;
+}
 .selectionBody {
   display: grid;
   min-width: 0;

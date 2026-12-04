@@ -1,6 +1,13 @@
 import { useRef, useState, type ReactElement } from "react";
 import { ContextMenu, Dialog } from "radix-ui";
-import { FolderInput, Pencil, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FolderInput,
+  Link2,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import type { SubjectDirectory } from "../state/subjects";
 import { SettingsSelect } from "../components/SettingsSelect";
 import { useSaveFeedback } from "../components/SaveFeedback";
@@ -66,6 +73,7 @@ export function MaterialActionDialog({
   initialSubjectId,
   directory,
   unit = "资料",
+  deletion,
   onSubmit,
   onClose: finish,
 }: {
@@ -75,7 +83,18 @@ export function MaterialActionDialog({
   initialSubjectId: string | null;
   directory: SubjectDirectory;
   unit?: "资料" | "题目集";
-  onSubmit: (title: string, subjectId: string | null) => Promise<unknown>;
+  deletion?: {
+    allowCopies: boolean;
+    references: {
+      label: string;
+      rows: { id: string; title: string; pages?: string; open: () => void }[];
+    }[];
+  };
+  onSubmit: (
+    title: string,
+    subjectId: string | null,
+    deleteCopies: boolean,
+  ) => Promise<unknown>;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
@@ -85,6 +104,12 @@ export function MaterialActionDialog({
   const saved = useSaveFeedback();
   const cancel = useRef<HTMLButtonElement>(null);
   const deleting = action === "delete";
+  const [deleteCopies, setDeleteCopies] = useState(false);
+  const referenceCount =
+    deletion?.references.reduce(
+      (total, group) => total + group.rows.length,
+      0,
+    ) ?? 0;
   const release = useUnsavedForm(
     `material:${action}:${id}`,
     !deleting &&
@@ -107,13 +132,19 @@ export function MaterialActionDialog({
     setSaving(true);
     setError("");
     try {
-      await onSubmit(title.trim(), courseId === unclassified ? null : courseId);
+      await onSubmit(
+        title.trim(),
+        courseId === unclassified ? null : courseId,
+        deleteCopies,
+      );
       saved(
         action === "rename"
           ? `${unit}已重命名`
           : action === "move"
             ? `${unit}已移动`
-            : `${unit}已删除`,
+            : deleteCopies
+              ? "文件副本已删除"
+              : `${unit}已移除`,
       );
       onClose();
     } catch (failure) {
@@ -133,7 +164,7 @@ export function MaterialActionDialog({
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
         <Dialog.Content
-          className={styles.dialog}
+          className={`${styles.dialog}${deleting ? ` ${styles.deleteDialog}` : ""}`}
           role={deleting ? "alertdialog" : "dialog"}
           onOpenAutoFocus={(event) => {
             if (deleting) {
@@ -147,19 +178,104 @@ export function MaterialActionDialog({
             {labels[action]}
             {unit}
           </Dialog.Title>
-          <Dialog.Description>
-            {deleting
-              ? `该${unit}将从列表中删除，文件和历史对话保留。`
-              : action === "move"
-                ? "选择目标学科。"
-                : `修改${unit}名称。`}
-          </Dialog.Description>
+          {deleting && referenceCount ? (
+            <details className={styles.references}>
+              <summary className={styles.referenceHeader}>
+                <Dialog.Description asChild>
+                  <span title={initialTitle}>{initialTitle}</span>
+                </Dialog.Description>
+                <span>
+                  <Link2 aria-hidden="true" /> {referenceCount} 处引用{" "}
+                  <ChevronDown
+                    className={styles.referenceChevron}
+                    aria-hidden="true"
+                  />
+                </span>
+              </summary>
+              {deletion?.references.map((group) => (
+                <section
+                  key={group.label}
+                  className={styles.referenceGroup}
+                  aria-label={group.label}
+                >
+                  <h3>{group.label}</h3>
+                  {group.rows.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        onClose();
+                        row.open();
+                      }}
+                    >
+                      <span title={row.title}>{row.title}</span>
+                      {row.pages && (
+                        <small title={row.pages}>{row.pages}</small>
+                      )}
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </details>
+          ) : deleting ? (
+            <Dialog.Description
+              className={styles.deleteTitle}
+              title={initialTitle}
+            >
+              {initialTitle}
+            </Dialog.Description>
+          ) : (
+            <Dialog.Description>
+              {action === "move" ? "选择目标学科。" : `修改${unit}名称。`}
+            </Dialog.Description>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
           >
+            {deleting &&
+              (deletion?.allowCopies ? (
+                <fieldset
+                  className={styles.deleteOptions}
+                  aria-label="选择删除方式"
+                  disabled={saving}
+                >
+                  <label>
+                    <input
+                      type="radio"
+                      name="delete-material-mode"
+                      checked={!deleteCopies}
+                      onChange={() => setDeleteCopies(false)}
+                    />
+                    <span>
+                      仅从列表中移除
+                      <small>保留文件副本，引用仍可打开原文。</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="delete-material-mode"
+                      checked={deleteCopies}
+                      onChange={() => setDeleteCopies(true)}
+                    />
+                    <span>
+                      删除文件副本
+                      <small>
+                        {referenceCount
+                          ? "同时从列表移除，引用将无法打开原文。"
+                          : "同时从列表移除，并删除应用保存的副本。"}
+                      </small>
+                    </span>
+                  </label>
+                </fieldset>
+              ) : (
+                <p>从列表中移除，保留文件和历史引用。</p>
+              ))}
             {action === "rename" && (
               <label>
                 {unit}名称
@@ -209,14 +325,16 @@ export function MaterialActionDialog({
               <button
                 type="submit"
                 disabled={saving || (action === "rename" && !title.trim())}
-                className={deleting ? styles.danger : styles.primary}
+                className={deleteCopies ? styles.danger : styles.primary}
               >
                 {saving
                   ? deleting
                     ? "正在删除…"
                     : "正在保存…"
                   : deleting
-                    ? "确认删除"
+                    ? deleteCopies
+                      ? "删除副本"
+                      : `移除${unit}`
                     : action === "move"
                       ? "移动"
                       : "保存"}

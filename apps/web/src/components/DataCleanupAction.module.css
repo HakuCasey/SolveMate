@@ -1,0 +1,17 @@
+.content {
+  display: grid;
+  gap: 8px;
+}
+
+.path {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--sm-ground);
+  overflow-wrap: anywhere;
+}
+
+.danger:not(:disabled) {
+  border-color: var(--sm-danger);
+  background: var(--sm-danger);
+  color: var(--sm-on);
+}

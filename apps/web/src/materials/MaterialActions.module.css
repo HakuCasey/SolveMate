@@ -125,3 +125,122 @@
   height: 20px;
   flex-shrink: 0;
 }
+.deleteDialog {
+  padding: 14px 16px 16px;
+}
+.deleteDialog .actions {
+  margin-top: 12px;
+}
+.deleteDialog .actions button {
+  padding: 6px 12px;
+}
+.deleteTitle,
+.referenceHeader > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sm-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deleteDialog .deleteTitle {
+  margin: 0;
+  color: var(--sm-ink);
+}
+.references {
+  max-height: min(260px, 36dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.referenceHeader,
+.referenceHeader > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.referenceHeader {
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+.referenceHeader::-webkit-details-marker {
+  display: none;
+}
+.referenceHeader > span:last-child {
+  color: var(--sm-accent);
+  white-space: nowrap;
+}
+.referenceHeader svg,
+.referenceGroup svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.references[open] .referenceChevron {
+  transform: rotate(180deg);
+}
+.referenceGroup {
+  margin-top: 6px;
+}
+.referenceGroup h3 {
+  margin: 0;
+  color: var(--sm-soft);
+  font: var(--sm-ui-body-font);
+  font-size: 12px;
+}
+.referenceGroup button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 5px;
+  border-radius: 5px;
+  text-align: start;
+}
+.referenceGroup button:hover {
+  background: var(--sm-active);
+}
+.referenceGroup button > svg {
+  grid-column: 3;
+}
+.referenceGroup button :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.referenceGroup small {
+  max-width: 10em;
+  color: var(--sm-soft);
+}
+.deleteOptions {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--sm-line);
+}
+.deleteDialog .deleteOptions label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+}
+.deleteOptions label:has(input:checked) {
+  background: var(--sm-active);
+}
+.deleteOptions small {
+  display: block;
+  margin-top: 2px;
+  color: var(--sm-soft);
+}
+.deleteOptions input[type="radio"] {
+  width: auto;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--sm-accent);
+}

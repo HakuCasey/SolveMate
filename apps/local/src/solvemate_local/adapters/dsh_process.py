@@ -93,12 +93,26 @@ class DshProcess:
                 await asyncio.wait_for(child.wait(), 3)
         return {"version": self.version, "capabilities": {}}
 
-    async def host(self, workspace):
+    async def host(self, workspace, output_directory=None):
         if not self.open:
             raise ConnectionError(
                 "AI 连接已断开，请重新检测连接。", "connection_disabled"
             )
-        host = self.host_factory(self.executable, workspace, self.home, self.rows)
+        rows = self.rows
+        if output_directory:
+            # 每个执行 Host 独立授权，避免并发会话互相改变输出路径。
+            rows = [
+                *rows,
+                {
+                    "id": "sandbox-policy",
+                    "config": {
+                        "mode": "workspace-write",
+                        "workspaceRoot": str(workspace),
+                        "additionalWritableRoots": [str(output_directory)],
+                    },
+                },
+            ]
+        host = self.host_factory(self.executable, workspace, self.home, rows)
         self.starting.add(host)
         try:
             await host.start()
@@ -133,8 +147,8 @@ class DshProcess:
         finally:
             await host.close()
 
-    async def create(self, workspace):
-        host = await self.host(workspace)
+    async def create(self, workspace, output_directory=None):
+        host = await self.host(workspace, output_directory)
         try:
             result = await host.rpc("session/create", {"cwd": workspace})
             sid = result.get("sessionId")
@@ -154,10 +168,10 @@ class DshProcess:
             await host.close()
             raise
 
-    async def resume(self, sid, workspace):
+    async def resume(self, sid, workspace, output_directory=None):
         if sid in self.sessions:
             raise ConnectionError("此 DSH 会话正在处理中，请等待完成。", "session_busy")
-        host = await self.host(workspace)
+        host = await self.host(workspace, output_directory)
         # 启动 Host 期间另一个请求可能已经取得这个编号。
         if sid in self.sessions:
             await host.close()
@@ -201,7 +215,7 @@ class DshProcess:
         if self.on_update:
             self.on_update(event)
 
-    async def prompt(self, sid, text, request_id=None):
+    async def prompt(self, sid, text, request_id=None, images=()):
         state = self.sessions[sid]
         if state.stopped:
             raise ConnectionError(
@@ -209,7 +223,8 @@ class DshProcess:
             )
         state.task = asyncio.current_task()
         try:
-            return await self.follow(state, sid, text, request_id or str(uuid4()))
+            content = await self.prompt_content(text, images)
+            return await self.follow(state, sid, content, request_id or str(uuid4()))
         except (ValueError, KeyError, TypeError) as error:
             raise ConnectionError(
                 "DSH 实时数据格式不受支持，请检查 Harness 版本；已有正文仍保留。",
@@ -248,7 +263,7 @@ class DshProcess:
             snapshot = {**snapshot, "records": rows}
         fold.snapshot(snapshot)
 
-    async def follow(self, state, sid, text, request_id):
+    async def follow(self, state, sid, content, request_id):
         fold, submitted = DshStream(sid, self.emit), False
         attempts = 0
         death = asyncio.create_task(state.host.process.wait())
@@ -315,7 +330,7 @@ class DshProcess:
                                     "requestId": request_id,
                                     "sessionId": sid,
                                     "mode": "queue",
-                                    "content": [{"type": "text", "text": text}],
+                                    "content": content,
                                 },
                             )
                         except ConnectionError as error:
@@ -475,6 +490,61 @@ class DshProcess:
                 pending.pop(event_id, None)
 
         pending[event_id] = asyncio.create_task(answer())
+
+    @staticmethod
+    async def prompt_content(text, images):
+        from ..note_images import encoded_images
+
+        return [
+            {"type": "text", "text": text},
+            *(
+                await asyncio.to_thread(encoded_images, images, "mediaType")
+                if images
+                else []
+            ),
+        ]
+
+    async def steer(self, sid, text, request_id, images=()):
+        content = await self.prompt_content(text, images)
+        state = self.sessions.get(sid)
+        if not state or state.stopped or state.finished.is_set():
+            raise ConnectionError("当前回复已结束，请继续发送。", "steer_inactive")
+        current = await state.host.rpc("session/state", {"sessionId": sid})
+        if not current.get("running") or state.stopped or state.finished.is_set():
+            raise ConnectionError("当前回复已结束，请继续发送。", "steer_inactive")
+        try:
+            accepted = await state.host.rpc(
+                "session/prompt",
+                {
+                    "requestId": request_id,
+                    "sessionId": sid,
+                    "mode": "steer",
+                    "content": content,
+                },
+            )
+        except ConnectionError as error:
+            if error.code != "native_transport_lost":
+                raise
+            # 回执丢失时只查 DSH 保存的原生编号，找不到仍交由上层保留待确认消息。
+            recent = await state.host.rpc(
+                "session/events",
+                {"address": {"kind": "session", "sessionId": sid}, "maxMessages": 48},
+            )
+            for event in records(recent):
+                if event["type"] == "agent/inbox/spliced":
+                    candidates = event["data"]["inserted"]
+                elif event["type"] == "user/message":
+                    candidates = [event["data"]]
+                else:
+                    continue
+                if any(
+                    message.get("source", {}).get("rpcId") == request_id
+                    for message in candidates
+                ):
+                    return
+            raise
+        if accepted.get("accepted") is not True:
+            raise ConnectionError("无法确认引导已接收。", "steer_unconfirmed")
 
     async def cancel(self, sid):
         state = self.sessions.get(sid)

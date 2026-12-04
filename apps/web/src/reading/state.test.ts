@@ -32,7 +32,6 @@ describe("reading state", () => {
     const before = empty();
     let state = updateReadingPosition(before, first, (position) => ({
       ...position,
-      answerVisible: true,
       scroll: { top: 321, left: 15 },
     }));
     const saved = state.positions[first];
@@ -41,9 +40,7 @@ describe("reading state", () => {
       scroll: { top: 87, left: 0 },
     }));
     expect(state.positions[first]).toBe(saved);
-    expect(saved.answerVisible).toBe(true);
     expect(saved.scroll).toEqual({ top: 321, left: 15 });
-    expect(state.positions[second].answerVisible).toBe(false);
     expect(before.positions).toEqual({});
     expect(emptyReadingPosition().scroll.top).toBe(0);
   });
@@ -135,8 +132,8 @@ describe("reading state", () => {
       state,
       chapterConversation,
     );
-    expect(restoredChapter.selection).toBe(chapter);
-    expect(restoredChapter.selection?.chapterIndex).toBe(0);
+    expect(restoredChapter.selection?.pageNumber).toBe(chapter.pageNumber);
+    expect(restoredChapter.selection?.chapterIndex).toBe(3);
     const pdfConversation = { selection: null, material: page };
     expect(
       readingLocationForConversation(state, pdfConversation).material

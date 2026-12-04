@@ -34,6 +34,8 @@ python -m build --wheel --no-isolation
 
 改动社区内容接口后，从 `create_app().openapi()` 重新生成 `packages/contracts/content-api.openapi.json`，同步客户端校验与接口说明。修改内容资产时检查题号、章节锚点和记忆来源引用，并运行发布测试。
 
+功能变更应同步更新[测试清单、缺陷状态与回归脚本](docs/testing.md)。`npm run check` 会检查用例编号和脚本索引；具体用例的执行结果与覆盖范围分别维护。
+
 ## 提交改动
 
 特性背景、需求和验收标准位于 `docs/features/编号-名称/spec.md`，必要的技术设计位于同目录 `design.md`。模块职责和主要功能见[系统架构](docs/architecture/overview.md#模块架构)。特性使用全局编号，可以涉及多个模块；规格和设计应写明对应功能、协作方式及前置依赖。PR 说明应写清具体问题、改动后的行为和实际运行的验证。当前未实现的能力应保留为待办，不写成已交付。

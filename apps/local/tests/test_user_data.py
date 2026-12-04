@@ -1,4 +1,4 @@
-"""本机正式记录、浏览器迁移、课程版本和目录迁移的故障恢复验证。"""
+"""本机用户数据、课程版本和目录升级的故障恢复验证。"""
 
 import base64
 import hashlib
@@ -6,7 +6,6 @@ import io
 import json
 import shutil
 import sqlite3
-import uuid
 import zipfile
 from copy import deepcopy
 from pathlib import Path
@@ -16,22 +15,25 @@ from fastapi.testclient import TestClient
 from test_service import HEADERS
 
 from solvemate_local import user_data
+from solvemate_local.application_records import ApplicationRecords
 from solvemate_local.main import create_app
 from solvemate_local.note_metadata import reading_origins
+from solvemate_local.record_migration import RECORD_FORMAT
 from solvemate_local.user_data import UserData, UserDataError, migrate_uploads
 
 
 def data():
     return {
-        "schemaVersion": 4,
+        "schemaVersion": RECORD_FORMAT,
         "robots": [],
         "defaultRobotId": None,
         "conversations": [],
         "settings": {"fontSize": 14, "appearance": "light", "globalModel": ""},
         "selection": {
             "courseId": "c-language",
-            "kind": "questions",
-            "itemId": "C001",
+            "kind": "textbooks",
+            "pageNumber": 1,
+            "itemId": "B001",
             "chapterIndex": 0,
         },
         "noteLibrary": {
@@ -48,10 +50,10 @@ def data():
                     "updatedAt": None,
                     "origins": [
                         {
-                            "kind": "question",
-                            "materialId": "c-language:questions",
+                            "kind": "document",
+                            "materialId": "c-language:textbooks:B001",
                             "version": "example-1",
-                            "questionId": "C001",
+                            "pageNumber": 1,
                         }
                     ],
                     "revision": 1,
@@ -63,11 +65,166 @@ def data():
     }
 
 
+def test_scoped_note_and_draft_writes_do_not_load_workspace(tmp_path, monkeypatch):
+    store = UserData(tmp_path)
+    initial = data()
+    store.save(initial, 0)
+    notebook = initial["noteLibrary"]["notes"][0]
+    revised = {**notebook, "content": "只改这一篇", "revision": 2}
+
+    def reject_full_read():
+        pytest.fail("Scoped writes must not load the workspace snapshot")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(store.records, "read", reject_full_read)
+        note = {
+            "kind": "notes",
+            "owner": "",
+            "id": notebook["id"],
+            "before": {"position": 0, "value": notebook},
+            "after": {"position": 0, "value": revised},
+        }
+        assert store.save_records(store.store_id, [note])["revision"] == 2
+        draft_data = {
+            "kind": "drafts",
+            "owner": "",
+            "id": "ordinary-chat",
+            "before": None,
+            "after": {"position": 0, "value": {"text": "草稿", "references": []}},
+        }
+        empty_drafts = {
+            "kind": "root",
+            "owner": "",
+            "id": "drafts",
+            "before": None,
+            "after": {"position": 0, "value": {}},
+        }
+        assert (
+            store.save_records(store.store_id, [empty_drafts, draft_data])["revision"]
+            == 3
+        )
+        with pytest.raises(UserDataError) as error:
+            store.save_records(
+                store.store_id,
+                [
+                    {
+                        **note,
+                        "after": {
+                            **note["after"],
+                            "value": {**revised, "content": "旧版本覆盖"},
+                        },
+                    }
+                ],
+            )
+        assert error.value.code == "revision_conflict"
+    state = store.state()["value"]
+    assert state["noteLibrary"]["notes"] == [revised]
+    assert state["drafts"]["ordinary-chat"]["text"] == "草稿"
+    assert state["settings"] == initial["settings"]
+    store.close()
+
+
+def test_note_contents_and_order_have_independent_revisions(tmp_path, monkeypatch):
+    store = UserData(tmp_path)
+    original = data()
+    template = original["noteLibrary"]["notes"][0]
+    store.save(original, 0)
+    store_id = store.store_id
+
+    def note_change(ident, before=None, **fields):
+        return {
+            "kind": "notes",
+            "owner": "",
+            "id": ident,
+            "before": before,
+            "after": {"position": 0, "value": {**template, "id": ident, **fields}},
+        }
+
+    first = note_change("note-a")
+    second = note_change("note-b")
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            store.records, "read", lambda: pytest.fail("Whole state was read")
+        )
+        store.save_records(store_id, [{**first, "placement": "first"}])
+        saved = store.save_records(store_id, [{**second, "placement": "first"}])
+        assert [item["kind"] for item in saved["changes"]] == ["notes", "order"]
+        assert [item["id"] for item in saved["changes"] if item["kind"] == "notes"] == [
+            "note-b"
+        ]
+        revised = note_change(
+            "note-a", first["after"], content="编辑旧页面的位置也可以保存", revision=2
+        )
+        store.save_records(store_id, [revised])
+        increment = store.records_since(store_id, saved["revision"])
+        assert [item["id"] for item in increment["changes"]] == ["note-a"]
+        ordered = ["note-b", "note-a", template["id"]]
+        order = {
+            "kind": "order",
+            "owner": "",
+            "id": "notes",
+            "before": {"position": 0, "value": ordered},
+            "after": {"position": 0, "value": ordered[::-1]},
+        }
+        updated = store.save_records(store_id, [order])
+        assert [
+            item["kind"]
+            for item in store.records_since(store_id, increment["revision"])["changes"]
+        ] == ["order"]
+        assert store.records_since(store_id, updated["revision"])["changes"] == []
+    assert [
+        note["id"] for note in store.state()["value"]["noteLibrary"]["notes"]
+    ] == ordered[::-1]
+    store.close()
+
+
+def test_course_package_preparation_does_not_block_notes(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    store = UserData(tmp_path)
+    initial = data()
+    store.save(initial, 0)
+    ready, finish = Event(), Event()
+    prepare = store.prepare_package
+
+    def slow_prepare(record):
+        ready.set()
+        assert finish.wait(5)
+        return prepare(record)
+
+    monkeypatch.setattr(store, "prepare_package", slow_prepare)
+    note = initial["noteLibrary"]["notes"][0]
+    change = {
+        "kind": "notes",
+        "owner": "",
+        "id": note["id"],
+        "before": {"position": 0, "value": note},
+        "after": {"position": 0, "value": {**note, "title": "保存成功", "revision": 2}},
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        install = pool.submit(store.install, package(), None)
+        try:
+            assert ready.wait(5)
+            assert (
+                pool.submit(store.save_records, store.store_id, [change]).result(
+                    timeout=2
+                )["revision"]
+                == 2
+            )
+            assert not install.done()
+        finally:
+            finish.set()
+        install.result(timeout=5)
+    store.close()
+
+
 def package(text="课程"):
     payload = text.encode()
     files = [
         {
             "path": "textbook.md",
+            "kind": "textbook",
             "size_bytes": len(payload),
             "sha256": hashlib.sha256(payload).hexdigest(),
         }
@@ -89,26 +246,6 @@ def package(text="课程"):
         },
         "archive": base64.b64encode(raw).decode(),
         "installedAt": 1,
-    }
-
-
-def migration(value=None, **kwargs):
-    original = value or data()
-    return {
-        "sourceId": str(uuid.uuid4()),
-        "expectedRevision": 0,
-        "payload": {
-            "legacyState": {
-                "id": "main",
-                "value": original,
-                "legacyBackup": {"schemaVersion": 1},
-                "metadataBackups": {"2": {"saved": True}},
-            },
-            "value": original,
-            "versions": [],
-            "heads": [],
-        },
-        **kwargs,
     }
 
 
@@ -237,102 +374,13 @@ def test_theme_choice_survives_reopening_and_accepts_old_settings(tmp_path, them
     reopened.close()
 
 
-def test_migration_backs_up_raw_envelope_and_is_repeatable(tmp_path):
-    store = UserData(tmp_path)
-    body = migration()
-    saved = store.migrate(body)
-    assert saved["value"] == body["payload"]["value"]
-    assert store.migrate(body) == saved
-    backups = list((tmp_path / "backups").glob("browser-*.json"))
-    assert len(backups) == 1
-    assert json.loads(backups[0].read_text(encoding="utf-8")) == body["payload"]
-    assert store.db.execute("SELECT COUNT(*) FROM migrations").fetchone()[0] == 1
-    store.close()
-
-
-def test_browser_receipt_remains_valid_after_record_format_upgrade(tmp_path):
-    store = UserData(tmp_path)
-    try:
-        old = data()
-        old["schemaVersion"] = 3
-        body = migration(old)
-        source = body["sourceId"]
-        archived = user_data.encoded(body["payload"]).encode("utf-8")
-        old_digest = hashlib.sha256(archived).hexdigest()
-        backup_dir = tmp_path / "backups"
-        backup_dir.mkdir()
-        (backup_dir / f"browser-{source}-{old_digest}.json").write_bytes(archived)
-        with store.db:
-            store.db.execute(
-                "INSERT INTO migrations VALUES (?,?)", (source, old_digest)
-            )
-
-        current = data()
-        current["settings"]["fontSize"] = 20
-        saved = store.save(current, 0)
-        body["payload"]["value"] = data()
-        body["expectedRevision"] = saved["revision"]
-        assert store.migrate(body) == saved
-        assert list(backup_dir.glob("browser-*.json")) == [
-            backup_dir / f"browser-{source}-{old_digest}.json"
-        ]
-
-        # 浏览器原记录确实有变化时，仍然需要用户确认。
-        body["payload"]["legacyState"]["value"]["settings"]["fontSize"] = 19
-        with pytest.raises(UserDataError, match="都有记录"):
-            store.migrate(body)
-        assert store.state() == saved
-    finally:
-        store.close()
-
-
-def test_second_browser_requires_choice_and_preserves_both_copies(tmp_path):
-    store = UserData(tmp_path)
-    store.save(data(), 0)
-    browser = data()
-    browser["settings"]["appearance"] = "dark"
-    body = migration(browser, expectedRevision=1)
-    with pytest.raises(UserDataError, match="都有记录"):
-        store.migrate(body)
-    assert store.state()["value"] == data()
-    assert list((tmp_path / "backups").glob("browser-*.json"))
-    assert store.migrate({**body, "decision": "keep"})["value"] == data()
-    # 原浏览器后来被旧版本改动时，变化的内容仍要重新确认。
-    body["payload"]["value"]["settings"]["fontSize"] = 18
-    with pytest.raises(UserDataError):
-        store.migrate(body)
-    assert (
-        store.migrate({**body, "decision": "replace"})["value"]
-        == body["payload"]["value"]
-    )
-    previous = next((tmp_path / "backups").glob("before-import-*.sqlite3"))
-    with sqlite3.connect(previous) as database:
-        assert (
-            json.loads(database.execute("SELECT value FROM state").fetchone()[0])
-            == data()
-        )
-    store.close()
-
-
-def test_write_failure_and_invalid_import_do_not_replace_state(tmp_path, monkeypatch):
+def test_invalid_write_does_not_replace_state(tmp_path):
     store = UserData(tmp_path)
     store.save(data(), 0)
     broken = data()
     broken["noteLibrary"]["notes"][0]["notebookId"] = "missing"
     with pytest.raises(UserDataError):
         store.save(broken, 1)
-    with pytest.raises(UserDataError):
-        store.migrate(migration(broken, expectedRevision=1, decision="replace"))
-    assert store.state()["value"] == data()
-    changed = data()
-    changed["settings"]["fontSize"] = 21
-    monkeypatch.setattr(
-        user_data,
-        "atomic_write",
-        lambda *args: (_ for _ in ()).throw(OSError("Disk full")),
-    )
-    with pytest.raises(OSError):
-        store.migrate(migration(changed, expectedRevision=1, decision="replace"))
     assert store.state()["value"] == data()
     store.close()
 
@@ -357,35 +405,6 @@ def test_course_versions_are_retained_and_failed_updates_keep_head(
     with pytest.raises(UserDataError):
         store.install(first, old)
     assert store.content()["heads"][0]["version"] == new
-    store.close()
-
-
-def test_migration_failure_after_package_write_retries_without_partial_index(
-    tmp_path, monkeypatch
-):
-    store = UserData(tmp_path)
-    body = migration()
-    record = package()
-    body["payload"]["versions"] = [record]
-    body["payload"]["heads"] = [
-        {"courseId": "c-language", "version": record["manifest"]["version"]}
-    ]
-    original = user_data.atomic_write
-
-    def fail_manifest(path, content):
-        if path.name == "manifest.json":
-            raise OSError("Disk full")
-        original(path, content)
-
-    monkeypatch.setattr(user_data, "atomic_write", fail_manifest)
-    with pytest.raises(OSError):
-        store.migrate(body)
-    assert store.state()["value"] is None
-    assert store.content()["versions"] == []
-    monkeypatch.setattr(user_data, "atomic_write", original)
-    store.migrate(body)
-    assert store.state()["value"] == data()
-    assert store.content()["heads"] == body["payload"]["heads"]
     store.close()
 
 
@@ -448,8 +467,10 @@ def test_user_routes_apply_browser_boundary_and_safe_paths(tmp_path):
             == 403
         )
         assert (
-            client.post("/local-api/v1/user/migrate", json=migration()).status_code
-            == 200
+            client.post(
+                "/local-api/v1/user/migrate", json={"value": data()}
+            ).status_code
+            == 404
         )
         assert client.get("/local-api/v1/user/content/not-valid!/bad").status_code in {
             404,
@@ -498,7 +519,12 @@ def test_native_session_ids_messages_and_historical_references_survive_migration
     value = data()
     value["conversations"] = [conversation]
     store = UserData(tmp_path)
-    assert store.migrate(migration(value))["value"] == value
+    with store.db:
+        store.db.execute(
+            "INSERT INTO state VALUES (1, ?, 1)", (user_data.encoded(value),)
+        )
+    store.upgrade()
+    assert store.state()["value"] == value
     store.close()
     reopened = UserData(tmp_path)
     assert reopened.state()["value"]["conversations"][0] == conversation
@@ -524,7 +550,9 @@ def test_sqlite_failure_rolls_back_and_future_database_is_preserved(tmp_path):
     with sqlite3.connect(tmp_path / "app.sqlite3") as database:
         assert database.execute("PRAGMA user_version").fetchone()[0] == 99
         assert (
-            json.loads(database.execute("SELECT value FROM state").fetchone()[0])
+            ApplicationRecords(database).load(
+                database.execute("SELECT value FROM state").fetchone()[0]
+            )
             == data()
         )
 
@@ -561,9 +589,7 @@ def test_deleted_shared_subject_cannot_receive_upload_from_stale_browser(tmp_pat
         )
 
 
-def test_changed_directory_is_rejected_by_server_and_disk_failure_is_explicit(
-    tmp_path, monkeypatch
-):
+def test_changed_directory_is_rejected_by_server(tmp_path):
     with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client:
         assert (
             client.put(
@@ -576,21 +602,7 @@ def test_changed_directory_is_rejected_by_server_and_disk_failure_is_explicit(
             ).status_code
             == 409
         )
-        original = user_data.atomic_write
-        monkeypatch.setattr(
-            user_data,
-            "atomic_write",
-            lambda *args: (_ for _ in ()).throw(OSError("Disk full")),
-        )
-        response = client.post("/local-api/v1/user/migrate", json=migration())
-        assert response.status_code == 503
-        assert "磁盘空间" in response.json()["detail"]
         assert client.get("/local-api/v1/user/state").json()["value"] is None
-        monkeypatch.setattr(user_data, "atomic_write", original)
-        assert (
-            client.post("/local-api/v1/user/migrate", json=migration()).status_code
-            == 200
-        )
 
 
 def test_missing_course_file_does_not_delete_version_index_or_personal_records(
@@ -1016,10 +1028,10 @@ def test_merged_note_origins_roundtrip_and_invalid_origin_preserves_data(tmp_pat
                 "pageNumber": 3,
             },
             {
-                "kind": "question",
-                "materialId": "c-language:questions",
+                "kind": "document",
+                "materialId": "c-language:textbooks:B001",
                 "version": "example-1",
-                "questionId": "C001",
+                "pageNumber": 1,
             },
         ],
     )

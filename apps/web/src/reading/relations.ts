@@ -5,6 +5,7 @@ import type {
   LearningLocation,
   Material,
   Note,
+  Message,
   MaterialLocation,
   ReadingReference,
   NoteOrigin,
@@ -23,28 +24,66 @@ import { pageSelectionLabel } from "./page-selection";
 
 /** 资料身份不含学科名称、页码或版本；位置与版本仍由原记录各自保留。 */
 export function learningMaterialId(source: LearningLocation): string {
-  return "materialId" in source
-    ? source.questionId
-      ? `${source.materialId}:${source.questionId}`
-      : source.materialId
-    : source.kind === "questions"
-      ? `${officialEntryId(source)}:${source.itemId}`
-      : officialEntryId(source);
+  return "materialId" in source ? source.materialId : officialEntryId(source);
 }
 
 export { sourceForNote } from "../state/note-origins";
 
-function sourcesForConversation(conversation: Conversation) {
-  const sources: LearningLocation[] = [];
-  if (conversation.material) sources.push(conversation.material);
-  if (conversation.selection) sources.push(conversation.selection);
-  for (const message of conversation.messages) {
-    for (const reference of messageReadingReferences(message)) {
-      if (reference.material) sources.push(reference.material);
-      if (reference.selection) sources.push(reference.selection);
+const messageReferences = new WeakMap<
+  Message,
+  { locations: LearningLocation[]; noteIds: string[] }
+>();
+
+function referenceIndex(message: Message) {
+  const cached = messageReferences.get(message);
+  if (cached) return cached;
+  const locations: LearningLocation[] = [];
+  const noteIds: string[] = [];
+  for (const reference of messageReadingReferences(message)) {
+    if (reference.material) {
+      const location = reference.material;
+      locations.push(
+        ...(reference.pageNumbers?.map((pageNumber) => ({
+          ...location,
+          pageNumber,
+        })) ?? [location]),
+      );
     }
+    if (reference.selection) locations.push(reference.selection);
+    if (reference.note) noteIds.push(reference.note.noteId);
   }
-  return sources;
+  const index = { locations, noteIds };
+  messageReferences.set(message, index);
+  return index;
+}
+
+const conversationReferences = new WeakMap<
+  Conversation,
+  {
+    locations: LearningLocation[];
+    noteIds: Set<string>;
+    messages: Map<string, Message>;
+  }
+>();
+
+function conversationReferenceIndex(conversation: Conversation) {
+  const cached = conversationReferences.get(conversation);
+  if (cached) return cached;
+  const locations: LearningLocation[] = [];
+  if (conversation.material) locations.push(conversation.material);
+  if (conversation.selection) locations.push(conversation.selection);
+  const noteIds = new Set<string>();
+  if (conversation.noteId) noteIds.add(conversation.noteId);
+  const messages = new Map<string, Message>();
+  for (const message of conversation.messages) {
+    messages.set(message.id, message);
+    const references = referenceIndex(message);
+    locations.push(...references.locations);
+    for (const id of references.noteIds) noteIds.add(id);
+  }
+  const index = { locations, noteIds, messages };
+  conversationReferences.set(conversation, index);
+  return index;
 }
 
 export class LearningMaterial {
@@ -72,12 +111,12 @@ export class LearningMaterial {
     const membership = materialMembership(material, official.directory);
     this.title = material?.title ?? "原资料不可用";
     this.position = location
-      ? (location.questionId ?? `第 ${location.pageNumber} 页`)
+      ? `第 ${location.pageNumber} 页`
       : UNSUPPORTED_READING_REFERENCE;
     this.subjectId = membership.subjectId;
     this.subjectTitle =
       official.directory.byId.get(material?.subjectId ?? "")?.title ?? "未分类";
-    this.available = !!material;
+    this.available = !!material && !material.availability?.copiesRemoved;
     this.removed = !!material && membership.state === "removed";
   }
 
@@ -91,7 +130,7 @@ export class LearningMaterial {
       ? `${this.title} · ${pageSelectionLabel(pages)}`
       : this.readingLabel;
   }
-  /** 空正文仅用于保存读取失败的问题；提交 Harness 前必须读取成功。 */
+  /** 正文和交给 Harness 读取的 PDF 页码分别保存。 */
   contextReference(content = "", pageNumbers?: number[]): ReadingReference {
     const selectedPages: [number, ...number[]] | undefined = pageNumbers?.length
       ? [pageNumbers[0], ...pageNumbers.slice(1)]
@@ -115,18 +154,20 @@ export class LearningMaterial {
     };
   }
   async readContext(readPage: (location: MaterialLocation) => Promise<string>) {
-    if (!isSupportedReadingLocation(this.source))
+    if (
+      !("materialId" in this.source) ||
+      !isSupportedReadingLocation(this.source)
+    )
       throw new Error(UNSUPPORTED_READING_REFERENCE);
     if (!this.available)
       throw new Error(
         "关联资料或版本暂不可用，问题和原位置已保留，请刷新资料后重试。",
       );
-    const text =
-      "materialId" in this.source ? await readPage(this.source) : undefined;
-    if (!text?.trim())
-      throw new Error(
-        "关联内容没有可读取的文字，当前暂不支持图片识别。问题已保留，请补充文字或在普通对话中继续。",
-      );
+    const text = await readPage(this.source);
+    if (!text.trim() && this.source.pageNumber)
+      return this.contextReference("", [this.source.pageNumber]);
+    if (!text.trim())
+      throw new Error("关联内容没有可读取的文字，问题和原位置已保留。");
     if (text.length > 100000)
       throw new Error(
         "关联页文字超过 100,000 字符，问题已保留，请换页或在普通对话中继续。",
@@ -157,22 +198,14 @@ export class LearningRelations {
     for (const conversation of data.conversations) {
       if (conversation.status === "deleted") continue;
       this.conversationsById.set(conversation.id, conversation);
-      const ids = new Set(
-        sourcesForConversation(conversation).map(learningMaterialId),
-      );
+      const index = conversationReferenceIndex(conversation);
+      const ids = new Set(index.locations.map(learningMaterialId));
       for (const id of ids) {
         const list = this.conversations.get(id) ?? [];
         list.push(conversation);
         this.conversations.set(id, list);
       }
-      // 从笔记发起的对话，以及在消息中引用笔记的对话，均按笔记编号去重。
-      const noteIds = new Set<string>();
-      if (conversation.noteId) noteIds.add(conversation.noteId);
-      for (const message of conversation.messages) {
-        for (const reference of messageReadingReferences(message))
-          if (reference.note) noteIds.add(reference.note.noteId);
-      }
-      for (const id of noteIds) {
+      for (const id of index.noteIds) {
         const list = this.noteConversations.get(id) ?? [];
         list.push(conversation);
         this.noteConversations.set(id, list);
@@ -186,26 +219,62 @@ export class LearningRelations {
             (a.lastActivityAt ?? a.createdAt ?? 0),
         );
     for (const note of data.noteLibrary?.notes ?? []) {
-      const sources = note.origins.flatMap((origin) => {
-        const source = locationForOrigin(origin);
-        if (source) return [source];
-        if (origin.kind !== "conversation") return [];
-        const conversation = this.conversationsById.get(origin.conversationId);
-        return conversation
-          ? sourcesForConversation({
-              ...conversation,
-              messages: conversation.messages.filter((item) =>
-                origin.messageIds.includes(item.id),
-              ),
-            })
-          : [];
-      });
+      const sources = this.noteSources(note);
       for (const id of new Set(sources.map(learningMaterialId))) {
         const list = this.notes.get(id) ?? [];
         list.push(note);
         this.notes.set(id, list);
       }
     }
+  }
+  private noteSources(note: Note) {
+    return note.origins.flatMap((origin) => {
+      const source = locationForOrigin(origin);
+      if (source) return [source];
+      if (origin.kind !== "conversation") return [];
+      const conversation = this.conversationsById.get(origin.conversationId);
+      if (!conversation) return [];
+      const { messages } = conversationReferenceIndex(conversation);
+      return [
+        ...(conversation.material ? [conversation.material] : []),
+        ...(conversation.selection ? [conversation.selection] : []),
+        ...origin.messageIds.flatMap((id) => {
+          const message = messages.get(id);
+          return message ? referenceIndex(message).locations : [];
+        }),
+      ];
+    });
+  }
+  referencesForDeletion(materialId: string) {
+    const pagesFor = (locations: LearningLocation[]) => {
+      const pages = locations.flatMap((original) => {
+        if (!isSupportedReadingLocation(original)) return [];
+        const location =
+          "materialId" in original ? original : materialLocation(original);
+        return location.materialId === materialId && location.pageNumber
+          ? [location.pageNumber]
+          : [];
+      });
+      return pages.length ? pageSelectionLabel(pages) : undefined;
+    };
+    return (
+      [
+        {
+          label: "对话",
+          records: (this.conversations.get(materialId) ?? []).map((item) => ({
+            item,
+            pages: pagesFor(conversationReferenceIndex(item).locations),
+          })),
+        },
+        {
+          label: "笔记",
+          records: (this.notes.get(materialId) ?? []).map((item) => ({
+            item,
+            pages: pagesFor(this.noteSources(item)),
+          })),
+        },
+      ] as const
+    ).filter(({ records }) => records.length);
   }
   material(source: LearningLocation) {
     return new LearningMaterial(
@@ -221,6 +290,8 @@ export class LearningRelations {
       const material = this.material(location);
       return {
         label: `${material.title} · ${material.position}${material.removed ? "（资料已从列表删除）" : ""}`,
+        title: material.title,
+        detail: material.available ? material.position : undefined,
         available: material.available,
         location,
         message: null,
@@ -236,10 +307,12 @@ export class LearningRelations {
     };
     return {
       label,
+      title: label,
+      detail: undefined,
       available:
         !!conversation &&
         origin.messageIds.every((id) =>
-          conversation.messages.some((item) => item.id === id),
+          conversationReferenceIndex(conversation).messages.has(id),
         ),
       location: null,
       message,

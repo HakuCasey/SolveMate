@@ -87,7 +87,7 @@ describe("reopen the served application after startup failure", () => {
       new Response("{}", { headers: { "content-type": "application/json" } }),
     ]) {
       test.fetchPage.mockResolvedValueOnce(response);
-      await expect(reopenApplication()).rejects.toThrow("原记录未修改");
+      await expect(reopenApplication()).rejects.toThrow("原有用户数据未修改");
     }
     expect(test.unregister).not.toHaveBeenCalled();
     expect(test.replace).not.toHaveBeenCalled();

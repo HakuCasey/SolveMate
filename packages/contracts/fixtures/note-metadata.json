@@ -14,14 +14,7 @@
       "questionId": "C008",
       "summary": "旧预览"
     },
-    "origins": [
-      {
-        "kind": "question",
-        "materialId": "c-language:questions",
-        "version": "example-1",
-        "questionId": "C008"
-      }
-    ]
+    "origins": []
   },
   {
     "name": "pdf-excerpt",
@@ -232,12 +225,6 @@
       }
     },
     "origins": [
-      {
-        "kind": "question",
-        "materialId": "c-language:questions",
-        "version": "example-1",
-        "questionId": "C008"
-      },
       {
         "kind": "conversation",
         "conversationId": "conversation-original",

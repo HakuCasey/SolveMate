@@ -20,9 +20,10 @@ function setup() {
     "物理",
     "subject-physics",
   );
-  const importFile = vi.fn(async (value: File, id: string) =>
-    record(value, id || null),
-  );
+  const importFile = vi.fn(async (value: File, id: string) => ({
+    record: record(value, id || null),
+    reused: false,
+  }));
   const assignCourse = vi.fn(async (item: Material, id: string | null) => ({
     ...item,
     subjectId: id,
@@ -50,7 +51,10 @@ describe("material operations use the subject directory", () => {
       progress = vi.fn(),
       saved = vi.fn();
     test.importFile
-      .mockImplementationOnce(async (value, id) => record(value, id))
+      .mockImplementationOnce(async (value, id) => ({
+        record: record(value, id),
+        reused: false,
+      }))
       .mockRejectedValueOnce(new Error("Service unavailable"));
     const result = await test.operations.importFiles(
       [first, second],
@@ -101,7 +105,7 @@ describe("material operations use the subject directory", () => {
       saved = vi.fn();
     test.importFile.mockImplementationOnce(async (value, id) => {
       test.change((data) => removeSubject(data, courses, id));
-      return record(value, id);
+      return { record: record(value, id), reused: false };
     });
     const result = await test.operations.importFiles(
       [file("a.pdf"), file("b.pdf")],
@@ -119,7 +123,7 @@ describe("material operations use the subject directory", () => {
     const test = setup();
     test.importFile.mockImplementationOnce(async (value, id) => {
       test.change((data) => renameSubject(data, courses, id, "物理实验"));
-      return record(value, id);
+      return { record: record(value, id), reused: false };
     });
     expect(
       (
@@ -162,7 +166,10 @@ describe("material operations use the subject directory", () => {
     const operations = createMaterialOperations({
       readSubjects: () =>
         createSubjectDirectory(courses, controller.readData()?.subjects),
-      importFile: async (value, id) => record(value, id),
+      importFile: async (value, id) => ({
+        record: record(value, id),
+        reused: false,
+      }),
       assignCourse: vi.fn(),
     });
     const result = await operations.importFiles(
@@ -174,4 +181,17 @@ describe("material operations use the subject directory", () => {
     expect(result.failed).toEqual([]);
     expect(result.saved[0].subjectId).toBe("subject-new");
   });
+});
+
+it("propagates server reuse identity and outcome instead of guessing from the uploaded filename", async () => {
+  const test = setup();
+  const renamed = file("renamed.pdf");
+  const existing = {
+    ...record(file("original.pdf"), null),
+    title: "已有资料",
+  } as Material;
+  test.importFile.mockResolvedValueOnce({ record: existing, reused: true });
+  const saved = vi.fn();
+  await test.operations.importFiles([renamed], null, vi.fn(), saved);
+  expect(saved).toHaveBeenCalledWith(existing, renamed, true);
 });

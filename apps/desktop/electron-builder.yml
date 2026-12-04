@@ -38,6 +38,7 @@ win:
   target:
     - nsis
 nsis:
+  include: installer.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
   artifactName: SolveMate-${version}-${arch}-Setup.${ext}

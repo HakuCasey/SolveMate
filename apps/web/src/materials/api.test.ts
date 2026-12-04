@@ -123,6 +123,28 @@ const location = {
   contentVersion: "version",
   pageNumber: 1,
 };
+it("replaces a legacy cached PDF when a new reader asset is published", async () => {
+  const file = { ...location, materialId: "reader-revision" };
+  const send = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", send);
+  send.mockResolvedValueOnce(new Response("%PDF-original"));
+  expect(await (await materialApi.reader(file)).blob.text()).toBe(
+    "%PDF-original",
+  );
+  const revision = "ocr-11111111111111111111111111111111.pdf";
+  send.mockRejectedValueOnce(new TypeError("Offline"));
+  const offline = await materialApi.reader(file, false, revision);
+  expect(await offline.blob.text()).toBe("%PDF-original");
+  expect(offline.warning).toContain("上次保存的阅读文件");
+  send.mockResolvedValueOnce(new Response("%PDF-revised"));
+  const fresh = await materialApi.reader(file, false, revision);
+  expect(await fresh.blob.text()).toBe("%PDF-revised");
+  expect(
+    await (await materialApi.reader(file, false, revision)).blob.text(),
+  ).toBe("%PDF-revised");
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
 it("does not hide missing page text or a mismatched response behind cached text", async () => {
   vi.stubGlobal("fetch", vi.fn());
   vi.mocked(fetch).mockResolvedValueOnce(

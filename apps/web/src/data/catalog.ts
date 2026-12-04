@@ -5,11 +5,9 @@ import type {
   CurrentContent,
   ReadingSelection,
 } from "@solvemate/contracts";
-import calculusQuestions from "../../../../data/calculus/questions/questions.json";
 import calculusMarkdown from "../../../../data/calculus/textbooks/primer.md?raw";
 import calculusLearning from "../../../../data/calculus/memory/learning-points.json";
 import calculusDiscussion from "../../../../data/calculus/memory/discussion-points.json";
-import cQuestions from "../../../../data/c-language/questions/questions.json";
 import cMarkdown from "../../../../data/c-language/textbooks/primer.md?raw";
 import cLearning from "../../../../data/c-language/memory/learning-points.json";
 import cDiscussion from "../../../../data/c-language/memory/discussion-points.json";
@@ -19,6 +17,7 @@ import { parseTextbook } from "./textbooks";
 import { requireReadingLocation } from "../reading/reference";
 import { migrateAiMetadata } from "./migrate-ai-metadata";
 import { initializeNotes } from "../state/notes";
+import { createInitialNotes } from "./initial-notes";
 
 // 全科教师的指令同时用于新建机器人，保持通用要求一致。
 export const defaultTeacherPrompt = seedData.robots.find(
@@ -29,9 +28,8 @@ export const defaultTeacherPrompt = seedData.robots.find(
 export const courses: Course[] = [
   {
     id: "calculus",
-    title: calculusQuestions.course,
+    title: "高等数学",
     version: "example-1",
-    questions: calculusQuestions.questions,
     textbooks: [
       {
         ...parseTextbook("B001", calculusMarkdown),
@@ -45,9 +43,8 @@ export const courses: Course[] = [
   },
   {
     id: "c-language",
-    title: cQuestions.course,
+    title: "C 语言",
     version: "example-1",
-    questions: cQuestions.questions,
     textbooks: [
       {
         ...parseTextbook("CB001", cMarkdown),
@@ -73,7 +70,8 @@ export function getCourse(
   return course;
 }
 
-export function createInitialData(): AppData {
+/** 读取失败时的空白工作区；不包含仅供首次安装的用户内容。 */
+export function createEmptyData(): AppData {
   const data: unknown = {
     schemaVersion: 1,
     robotCatalogVersion: 1,
@@ -91,8 +89,9 @@ export function createInitialData(): AppData {
     },
     selection: {
       courseId: "calculus",
-      kind: "questions",
-      itemId: "M001",
+      kind: "textbooks",
+      itemId: "B001",
+      pageNumber: 1,
       chapterIndex: 0,
     },
   };
@@ -101,26 +100,17 @@ export function createInitialData(): AppData {
   return initializeNotes(initial);
 }
 
+/** 只有确认本机尚未初始化时，才写入安装示例。 */
+export function createInitialData(): AppData {
+  return { ...createEmptyData(), noteLibrary: createInitialNotes() };
+}
+
 export function getCurrentContent(
   selection: ReadingSelection,
   available = courses,
 ): CurrentContent {
   requireReadingLocation(selection);
   const course = getCourse(selection.courseId, selection.version, available);
-  if (selection.kind === "questions") {
-    const question = course.questions.find(
-      (item) => item.id === selection.itemId,
-    );
-    if (!question)
-      throw new Error(`Question was not found: ${selection.itemId}`);
-    return {
-      ...question,
-      courseId: course.id,
-      kind: "questions",
-      content: question.question,
-    };
-  }
-
   const book = course.textbooks.find((item) => item.id === selection.itemId);
   if (!book?.pdf)
     throw new Error(`Textbook PDF was not found: ${selection.itemId}`);
@@ -134,10 +124,7 @@ export function getCurrentContent(
     kind: "textbooks",
     title: `第 ${pageNumber} 页`,
     topic: book.title,
-    difficulty: "学习资料",
     content: page,
-    answer: "",
-    explanation: "",
   };
 }
 

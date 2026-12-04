@@ -1,6 +1,7 @@
+import { createStudyFixture } from "../data/__fixtures__/study";
 import { describe, expect, it } from "vitest";
 import { assertMetadata } from "@solvemate/contracts";
-import { createInitialData, getCurrentContent } from "../data/catalog";
+import { getCurrentContent } from "../data/catalog";
 import { assertAppData } from "../data/validation";
 import { createConversation, saveUnsentConversation } from "./conversations";
 import { conversationDraftKey } from "./conversation-drafts";
@@ -10,7 +11,7 @@ import { mergeAiTurn } from "../ai/state";
 import { makeReadingReference } from "../reading/reference";
 
 function fixture() {
-  const data = createInitialData();
+  const data = createStudyFixture();
   const conversation = createConversation(data, null, "c-language-teacher");
   data.conversations = [conversation];
   const reference = makeReadingReference(
@@ -30,6 +31,43 @@ function fixture() {
 }
 
 describe("save questions before requesting AI", () => {
+  it("uses the checked selection for both sends and retries without changing native bindings", () => {
+    const { data, conversation, input } = fixture();
+    conversation.aiConfig = { connectionId: "hermes-local", modelId: "a" };
+    conversation.bindings = [
+      {
+        conversationId: conversation.id,
+        connectionId: "hermes-local",
+        externalSessionId: "original",
+        revision: 1,
+        protocol: "acp",
+        state: "bound",
+      },
+    ];
+    const aiSelection = {
+      connectionId: "deepseek-local",
+      modelId: "a",
+      reasoningEffort: "",
+    };
+    const sent = recordQuestion(data, { ...input, aiSelection }, aiSettings());
+    expect(sent.conversations[0].aiConfig).toEqual(aiSelection);
+    expect(sent.conversations[0].bindings).toEqual(conversation.bindings);
+    sent.conversations[0].turns[0].status = "failed";
+    sent.conversations[0].turns[0].submissionStatus = "rejected";
+    const retry = recordQuestion(
+      sent,
+      { ...input, retry: true, turnId: "retry", aiSelection },
+      aiSettings(),
+    );
+    expect(retry.conversations[0].messages).toHaveLength(1);
+    expect(retry.conversations[0].turns.at(-1)?.connectionId).toBe(
+      "deepseek-local",
+    );
+    expect(retry.conversations[0].messages[0].references).toEqual(
+      input.references,
+    );
+    expect(retry.conversations[0].bindings).toEqual(conversation.bindings);
+  });
   it("stores a reference-only conversation once and consumes only sent references", () => {
     const { data, conversation, input } = fixture();
     const draftKey = conversationDraftKey(conversation.id);

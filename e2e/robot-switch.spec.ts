@@ -1,11 +1,13 @@
 import { test, expect } from "@playwright/test";
 import type { AppData } from "@solvemate/contracts";
 import { aiSettings } from "../apps/web/src/ai/fixtures.test-support";
+import { mockSameServicePlan } from "./helpers/conversation";
 
 test("从机器人名称选用并配置，设置图标只修改该机器人的默认模型", async ({
   page,
 }) => {
   const settings = aiSettings();
+  await mockSameServicePlan(page);
   await page.route("**/local-api/v1/settings", (route) =>
     route.fulfill({ json: settings }),
   );
@@ -173,7 +175,8 @@ test("对话页签超出顶栏时，可在下拉列表切换和关闭", async ({
   const draft = `从下拉列表关闭的草稿 ${Date.now()}`;
   await page.getByRole("textbox", { name: "向阅读助手提问" }).fill(draft);
   await expect(overflow).toBeVisible();
-  await expect(tabList).toHaveCSS("scrollbar-width", "none");
+  await expect(tabList).toHaveCSS("scrollbar-width", "auto");
+  // 滚动条使用工具栏内的预留空间，溢出时不再改变相邻栏的高度。
   expect((await toolbar.boundingBox())!.height).toBe(initialHeight);
   const [tabBounds, addBounds, pickerBounds] = await Promise.all([
     tabList.getByRole("tab", { selected: true }).boundingBox(),

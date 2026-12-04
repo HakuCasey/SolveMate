@@ -1,7 +1,6 @@
 import { dataRefresh } from "../refresh/coordinator";
 import {
   ContentConflictError,
-  ContentStorage,
   makeSnapshot,
   type SavedCourse,
   type CourseHead,
@@ -11,7 +10,6 @@ import { parseManifest, ContentError, type ReleaseManifest } from "./contracts";
 import { readPackage } from "./package";
 import { logError } from "../logger";
 import {
-  prepareUserStorage,
   localRequest,
   LocalServiceError,
   userCache,
@@ -22,7 +20,6 @@ import {
 /** 下载内容的正式副本和版本指针保存在本机；浏览器副本只用于缓存阅读。 */
 export class LocalContentStorage {
   async load() {
-    await prepareUserStorage();
     let records: SavedCourse[], heads: CourseHead[], missingHeads: CourseHead[];
     try {
       const result = (await (await localRequest("/content")).json()) as {
@@ -116,10 +113,7 @@ export class LocalContentStorage {
         heads: CourseHead[];
         missingHeads?: CourseHead[];
       }>("content");
-      if (!cached) {
-        // 初次迁移尚未连接服务时，允许只读原来的课程缓存。
-        return new ContentStorage().load();
-      }
+      if (!cached) throw error;
       ({ records, heads } = cached);
       missingHeads = cached.missingHeads ?? [];
     }

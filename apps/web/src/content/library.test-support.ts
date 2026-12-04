@@ -42,11 +42,6 @@ export function materialFixtures(courses: Course[]): Material[] {
         title: book.title,
         kind: "textbooks" as const,
       })),
-      {
-        id: `${course.id}:questions`,
-        title: `${course.title}题目`,
-        kind: "questions" as const,
-      },
     ].map((entry) => ({
       ...entry,
       subjectId: course.id,

@@ -7,11 +7,15 @@ export function ConfirmDeleteDialog({
   description,
   onConfirm,
   onClose,
+  pendingLabel = "正在删除…",
+  failureMessage = "删除失败，请重试。",
 }: {
   title: string;
   description: string;
   onConfirm: () => Promise<unknown>;
   onClose: () => void;
+  pendingLabel?: string;
+  failureMessage?: string;
 }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
@@ -47,15 +51,13 @@ export function ConfirmDeleteDialog({
                   onClose();
                 } catch (failure) {
                   setError(
-                    failure instanceof Error
-                      ? failure.message
-                      : "删除失败，请重试。",
+                    failure instanceof Error ? failure.message : failureMessage,
                   );
                   setDeleting(false);
                 }
               }}
             >
-              {deleting ? "正在删除…" : title}
+              {deleting ? pendingLabel : title}
             </AlertDialog.Action>
           </div>
         </AlertDialog.Content>

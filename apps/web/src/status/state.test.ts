@@ -33,6 +33,7 @@ describe("status bar derives current business state", () => {
     expect(tasks).toHaveLength(4);
     expect(tasks[0].label).toBe("等待确认");
     expect(tasks[0].conversation.id).toBe(data.conversations[1].id);
+    expect(tasks[0].startedAt).toBe(turn.startedAt);
     data.conversations[1].turns[0].revision = 3;
     expect(
       conversationTasks(data.conversations, { [turn.id]: turn }, null).find(

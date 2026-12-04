@@ -1,3 +1,6 @@
+import { primaryVisiblePage } from "./visible-page";
+import { ContextMenu } from "radix-ui";
+import { History, ScanText } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -46,15 +49,27 @@ import {
 import { WheelPaging } from "./wheel-paging";
 import { PdfFind } from "./PdfFind";
 import { PdfMarkupActions, PdfMarkupLayer, usePdfMarkup } from "./PdfMarkup";
+import { PdfTranslationPopover } from "./PdfTranslationPopover";
+import {
+  maxTranslationLength,
+  SelectionTranslation,
+} from "./selection-translation";
 import type { AnnotationTarget, PdfAnnotation } from "./pdf-annotations";
 import { logError } from "../logger";
 import styles from "./MaterialReader.module.css";
+import menu from "./MaterialActions.module.css";
 import actionStyles from "../reading/SelectionAction.module.css";
 
 interface Props {
   documentKey: string;
   annotationTarget: AnnotationTarget;
+  readerRevision?: string;
+  historyNotice?: string;
+  onRedoPage?: (page: number) => void;
+  redoBusy?: boolean;
   findOpen: boolean;
+  findQuery: string;
+  onFindQuery: (query: string) => void;
   onFindChange: (open: boolean) => void;
   pageNumber: number;
   load: (retry: boolean) => Promise<{ blob: Blob; warning: string }>;
@@ -88,7 +103,12 @@ const plugins = [
 
 /** 应用持有版本、页码和滚动位置，阅读器只负责当前资料的显示与选段。 */
 export function PdfPage(props: Props) {
-  return <PdfDocument key={props.documentKey} {...props} />;
+  return (
+    <PdfDocument
+      key={`${props.documentKey}/${props.readerRevision ?? ""}`}
+      {...props}
+    />
+  );
 }
 
 function PdfDocument(props: Props) {
@@ -195,6 +215,14 @@ function PdfStage({
   const stage = useStage();
   const markup = usePdfMarkup(props.annotationTarget);
   const selection = useSelection();
+  const actions = useSelectionActions();
+  const stageViewport = useRef<HTMLDivElement>(null);
+  const [translation, setTranslation] = useState<{
+    reference: ReadingReference;
+    bounds: DOMRect;
+    boundary: HTMLElement;
+    session: SelectionTranslation;
+  } | null>(null);
   const scrollMetrics = useScrollMetrics();
   const metrics = useRef(scrollMetrics);
   const latest = useRef(props);
@@ -202,6 +230,62 @@ function PdfStage({
   const frame = useRef(0);
   const pendingBottom = useRef(false);
   const restoring = useRef(false);
+
+  function openTranslation(reference: ReadingReference) {
+    const anchor = selection.getAnchor();
+    const boundary = stageViewport.current;
+    const rect = anchor && stage.pageRectToViewport(anchor.page, anchor.bounds);
+    if (!boundary || !rect) throw new Error("选段位置已变化，请重新选择。");
+    if (reference.content.trim().length > maxTranslationLength)
+      throw new Error("选段超过 4000 个字符，请缩短后再翻译。");
+    const viewportBounds = boundary.getBoundingClientRect();
+    const bounds = new DOMRect(
+      viewportBounds.left + rect.x,
+      viewportBounds.top + rect.y,
+      rect.width,
+      rect.height,
+    );
+    const session = new SelectionTranslation(reference.content);
+    setTranslation({ reference, bounds, boundary, session });
+    void session.submit(false);
+  }
+
+  function closeTranslation() {
+    if (!translation) return;
+    translation.session.close();
+    setTranslation(null);
+    selection.clear();
+  }
+
+  useEffect(() => () => translation?.session.close(), [translation]);
+
+  function reportScroll(endOnly = false) {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const { zoom, continuous, onPageChange, onPageScroll } = latest.current;
+      const { scrollLeft, scrollTop, scrollHeight, clientHeight } =
+        metrics.current;
+      // 短的末页可能永远到不了视口顶部，滚到底时以最后一页为准。
+      const atDocumentEnd =
+        continuous &&
+        scrollTop > 0 &&
+        scrollTop + clientHeight >= scrollHeight - 1;
+      if (endOnly && !atDocumentEnd) return;
+      const box = atDocumentEnd
+        ? stage.getPageBox(stage.getPageCount() - 1)
+        : continuous
+          ? primaryVisiblePage(stage.listVisiblePages())
+          : stage.getPageBox(stage.getCurrentPageIndex());
+      if (!box) return;
+      const page = box.pageIndex + 1;
+      applied.current.page = page;
+      onPageScroll(page, {
+        left: scrollLeft / zoom,
+        top: Math.max(0, -box.screenY) / zoom,
+      });
+      if (latest.current.pageNumber !== page) onPageChange(page);
+    });
+  }
 
   function restoreView() {
     const { pageNumber, continuous, zoom, position } = latest.current;
@@ -231,6 +315,8 @@ function PdfStage({
       stage.scrollBy({ top: position.scroll.top * zoom });
     }
     restoring.current = false;
+    // 恢复旧版保存的页内偏移也可能直接落在文档末尾。
+    if (continuous && position.scroll.top > 0) reportScroll(true);
   }
 
   useLayoutEffect(() => {
@@ -242,22 +328,9 @@ function PdfStage({
   useStageEvent(
     (api) => api.onCameraChanged,
     () => {
+      closeTranslation();
       if (restoring.current || !applied.current.width) return;
-      cancelAnimationFrame(frame.current);
-      frame.current = requestAnimationFrame(() => {
-        const { zoom, continuous, onPageChange, onPageScroll } = latest.current;
-        // 连续阅读以视口顶部的可见页为准。余量仍按应用原有的缩放倍率保存。
-        const box = continuous
-          ? stage.listVisiblePages().find((page) => page.visibleRect.height > 0)
-          : stage.getPageBox(stage.getCurrentPageIndex());
-        if (!box) return;
-        const page = box.pageIndex + 1;
-        const left = metrics.current.scrollLeft;
-        const top = Math.max(0, -box.screenY);
-        applied.current.page = page;
-        onPageScroll(page, { left: left / zoom, top: top / zoom });
-        if (latest.current.pageNumber !== page) onPageChange(page);
-      });
+      reportScroll();
     },
   );
 
@@ -338,8 +411,9 @@ function PdfStage({
     }
   }
 
-  return (
+  const reader = (
     <div
+      ref={stageViewport}
       className={styles.pdfViewport}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
@@ -385,15 +459,25 @@ function PdfStage({
       tabIndex={0}
     >
       <SelectionClipboard target={viewport} />
-      {props.findOpen && (
-        <PdfFind
-          onClose={() => {
-            props.onFindChange(false);
-            viewport.current
-              ?.querySelector<HTMLElement>(`.${styles.pdfViewport}`)
-              ?.focus();
-          }}
-        />
+      {(props.findOpen || props.historyNotice) && (
+        <div className={styles.pdfTopOverlay}>
+          {props.findOpen && (
+            <PdfFind
+              query={props.findQuery}
+              onQuery={props.onFindQuery}
+              onClose={() => {
+                props.onFindChange(false);
+                stageViewport.current?.focus();
+              }}
+            />
+          )}
+          {props.historyNotice && (
+            <p className={styles.pdfHistoryNotice} role="status">
+              <History aria-hidden="true" />
+              <span>{props.historyNotice}</span>
+            </p>
+          )}
+        </div>
       )}
       <Stage
         className={styles.pdfStage}
@@ -401,18 +485,23 @@ function PdfStage({
           <>
             <Scrollbar axis="y" />
             <Scrollbar axis="x" />
-            <SelectionHandles />
-            <SelectionMenu>
-              <PdfSelectionActions
-                makeReference={props.onSelection}
-                markup={
-                  <PdfMarkupActions
-                    onAdd={markup.start}
-                    disabled={markup.saving}
+            {!translation && (
+              <>
+                <SelectionHandles />
+                <SelectionMenu>
+                  <PdfSelectionActions
+                    makeReference={props.onSelection}
+                    onTranslate={openTranslation}
+                    markup={
+                      <PdfMarkupActions
+                        onAdd={markup.start}
+                        disabled={markup.saving}
+                      />
+                    }
                   />
-                }
-              />
-            </SelectionMenu>
+                </SelectionMenu>
+              </>
+            )}
           </>
         }
       >
@@ -422,19 +511,42 @@ function PdfStage({
             onRetry={onRetry}
             marks={markup.items}
             onEditMark={markup.edit}
+            onRedoPage={props.onRedoPage}
+            redoBusy={props.redoBusy}
           />
         )}
       </Stage>
       {markup.loadError && (
         <p className={styles.pdfMarkupNotice} role="status">
           {markup.loadError}{" "}
-          <button type="button" onClick={() => void markup.reload()}>
+          <button
+            type="button"
+            onClick={() => void markup.reload().catch(() => undefined)}
+          >
             重试标注
           </button>
         </p>
       )}
       {markup.editor}
     </div>
+  );
+
+  return (
+    <>
+      {reader}
+      {translation && (
+        <PdfTranslationPopover
+          bounds={translation.bounds}
+          boundary={translation.boundary}
+          session={translation.session}
+          onClose={closeTranslation}
+          onNote={(content) => {
+            actions.onNote(translation.reference, content);
+            closeTranslation();
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -443,14 +555,18 @@ function PdfPaper({
   onRetry,
   marks,
   onEditMark,
+  onRedoPage,
+  redoBusy,
 }: {
   pageNumber: number;
   onRetry: () => void;
   marks: PdfAnnotation[];
   onEditMark: (mark: PdfAnnotation) => void;
+  onRedoPage?: Props["onRedoPage"];
+  redoBusy?: boolean;
 }) {
   const { status, slow } = usePictureState();
-  return (
+  const paper = (
     <div className={styles.pdfPaper} data-pdf-page={pageNumber}>
       <RenderLayer />
       {marks.length > 0 && <PdfMarkupLayer marks={marks} onEdit={onEditMark} />}
@@ -472,13 +588,36 @@ function PdfPaper({
       )}
     </div>
   );
+  if (!onRedoPage) return paper;
+  return (
+    <ContextMenu.Root modal={false}>
+      <ContextMenu.Trigger asChild>{paper}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content
+          className={menu.menu}
+          // 菜单通过 Portal 渲染，按下时不让 PDF 选段处理器重新聚焦页内。
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <ContextMenu.Item
+            className={menu.menuItem}
+            disabled={redoBusy}
+            onSelect={() => onRedoPage(pageNumber)}
+          >
+            <ScanText aria-hidden="true" /> 识别本页文字
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
 }
 
 function PdfSelectionActions({
   makeReference,
+  onTranslate,
   markup,
 }: {
   makeReference: Props["onSelection"];
+  onTranslate: (reference: ReadingReference) => void;
   markup: React.ReactNode;
 }) {
   const selection = useSelection();
@@ -493,7 +632,7 @@ function PdfSelectionActions({
     () => setError(""),
   );
 
-  async function add(action: SelectionAction) {
+  async function add(action: SelectionAction | "translate") {
     const range = selection.getRange();
     if (!range || request.current) return;
     const selected = selection.listSelectedPages();
@@ -515,8 +654,11 @@ function PdfSelectionActions({
       if (!text.trim() || !pageNumber)
         throw new Error("未读到选中的文字，请重新选择。");
       const reference = makeReference({ text, pageNumber, endPageNumber });
-      (action === "chat" ? actions.onChat : actions.onNote)(reference);
-      selection.clear();
+      if (action === "translate") onTranslate(reference);
+      else {
+        (action === "chat" ? actions.onChat : actions.onNote)(reference);
+        selection.clear();
+      }
     } catch (failure) {
       if (!current.signal.aborted)
         setError(
@@ -529,9 +671,13 @@ function PdfSelectionActions({
   }
 
   return (
-    <div className={`${actionStyles.action} ${actionStyles.anchored}`}>
+    <div
+      className={`${actionStyles.action} ${actionStyles.anchored}`}
+      data-ui-overlay=""
+    >
       <SelectionActionButtons
         onAdd={(action) => void add(action)}
+        onTranslate={() => void add("translate")}
         disabled={pending}
         error={error}
       />

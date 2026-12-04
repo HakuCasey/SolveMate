@@ -18,6 +18,7 @@ interface SettingsSelectProps {
   onValueChange: (value: string) => void;
   disabled?: boolean;
   placeholder?: string;
+  compactValue?: string;
 }
 
 /** 使用页面主题绘制选项列表，避免系统原生菜单与应用外观不一致。 */
@@ -30,6 +31,7 @@ export function SettingsSelect({
   onValueChange,
   disabled = false,
   placeholder = "请选择",
+  compactValue,
 }: SettingsSelectProps) {
   const id = useId();
   // 服务可能用空字符串表示默认选项；Radix 将空值保留给未选择状态。
@@ -60,7 +62,7 @@ export function SettingsSelect({
 
   return (
     <div className={`${styles.field} ${className}`}>
-      <label htmlFor={id}>{label}</label>
+      {compactValue === undefined && <label htmlFor={id}>{label}</label>}
       <Select.Root
         value={selectValue(value)}
         onValueChange={(next) =>
@@ -73,12 +75,13 @@ export function SettingsSelect({
           aria-label={label}
           title={title}
           className={styles.trigger}
+          data-compact={compactValue !== undefined || undefined}
           data-emphasized={
             options.find((option) => option.value === value)?.emphasized ||
             undefined
           }
         >
-          <Select.Value placeholder={placeholder} />
+          <Select.Value placeholder={placeholder}>{compactValue}</Select.Value>
           <Select.Icon className={styles.chevron}>
             <ChevronDown aria-hidden="true" />
           </Select.Icon>

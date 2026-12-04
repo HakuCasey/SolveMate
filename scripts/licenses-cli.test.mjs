@@ -19,6 +19,7 @@ async function fixture(t) {
   for (const path of [
     "scripts",
     "apps/web/public",
+    "apps/web/src/assets/fonts",
     "apps/server",
     "dependency",
   ])
@@ -29,6 +30,10 @@ async function fixture(t) {
   );
   await writeFile(join(directory, "package.json"), '{"name":"solvemate"}');
   await writeFile(join(directory, "LICENSE"), "Project license\n");
+  await writeFile(
+    join(directory, "apps/web/src/assets/fonts/OFL.txt"),
+    "Fixture print font license \t\r\n",
+  );
   await writeFile(
     join(directory, "dependency/package.json"),
     '{"name":"fixture-dependency","version":"1.0.0","license":"MIT"}',
@@ -61,7 +66,10 @@ test("license CLI handles spaces and CRLF paths without a PATH npm command", asy
   const text = await readFile(output, "utf8");
   assert.ok(text.includes("fixture-dependency@1.0.0\nDeclared license: MIT"));
   assert.ok(text.includes("Fixture license"));
+  assert.ok(text.includes("SolveMate Print (derived from Noto Sans SC)"));
+  assert.ok(text.includes("Fixture print font license"));
   assert.equal(text.includes("\r"), false);
+  assert.equal(/[ \t]+$/m.test(text), false);
   assert.equal(run(["--check"]).status, 0);
   await writeFile(output, "Outdated content\n");
   const checked = run(["--check"]);

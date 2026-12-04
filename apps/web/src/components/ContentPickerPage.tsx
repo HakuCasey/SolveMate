@@ -8,16 +8,20 @@ export function ContentPickerPage({
   title,
   icon,
   actions,
+  header,
   children,
 }: {
   title: string;
   icon: LucideIcon;
   actions?: ReactNode;
+  header?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className={styles.page} aria-label={title}>
-      <PaneHeader title={title} icon={icon} actions={actions} sidebarToggle />
+      {header ?? (
+        <PaneHeader title={title} icon={icon} actions={actions} sidebarToggle />
+      )}
       <div className={styles.list}>{children}</div>
     </section>
   );

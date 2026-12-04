@@ -1,0 +1,77 @@
+.editor {
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fields[hidden] {
+  display: none;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: var(--sm-ui-body-font);
+}
+.field > span,
+.hint {
+  color: var(--sm-soft);
+}
+.field input,
+.field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--sm-line);
+  border-radius: 8px;
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+  font: inherit;
+}
+.field textarea {
+  min-height: 80px;
+  max-height: 180px;
+  resize: vertical;
+}
+.hint,
+.error {
+  margin: 0;
+  font: var(--sm-ui-body-font);
+}
+.error {
+  color: var(--sm-danger);
+}
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.footer button,
+.suggestions button {
+  border: 1px solid var(--sm-line);
+  border-radius: 7px;
+  padding: 7px 14px;
+  background: var(--sm-ground);
+  color: var(--sm-ink);
+  font: var(--sm-ui-body-font);
+}
+.footer button:last-child {
+  background: var(--sm-accent);
+  color: var(--sm-on);
+  border-color: var(--sm-accent);
+}
+.footer button:disabled {
+  opacity: 0.5;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

@@ -32,9 +32,6 @@ describe("study whitelist", () => {
       "conversation-reading",
       "question-writing",
     ]);
-    expect(
-      studyActivities({ ...base, view: "reading", readingKind: "questions" }),
-    ).toContain("question-reading");
     expect(studyActivities({ ...base, view: "materials" })).toContain(
       "material-reading",
     );

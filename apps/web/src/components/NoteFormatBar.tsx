@@ -1,6 +1,7 @@
 import {
   Bold,
   CodeXml,
+  ImagePlus,
   Italic,
   List,
   ListOrdered,
@@ -8,7 +9,9 @@ import {
   Table2,
   TextQuote,
 } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import type { NoteFormat } from "./note-format";
+import menuStyles from "./NoteManagement.module.css";
 import styles from "./NoteReader.module.css";
 
 const groups = [
@@ -22,16 +25,17 @@ const groups = [
     { format: "bullet", label: "无序列表", icon: List },
     { format: "ordered", label: "有序列表", icon: ListOrdered },
     { format: "table", label: "表格", icon: Table2 },
-    { format: "formula", label: "公式", icon: Sigma },
   ],
 ] as const;
 
 export function NoteFormatBar({
   apply,
   disabled,
+  insertImage,
 }: {
   apply: (format: NoteFormat) => void;
   disabled: boolean;
+  insertImage: () => void;
 }) {
   return (
     <div className={styles.formatBar} role="group" aria-label="笔记格式">
@@ -67,6 +71,46 @@ export function NoteFormatBar({
           ))}
         </div>
       ))}
+      <div className={styles.formatGroup}>
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild disabled={disabled}>
+            <button type="button" aria-label="公式" title="公式">
+              <Sigma aria-hidden="true" />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              className={menuStyles.menu}
+              align="start"
+              sideOffset={4}
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
+              <DropdownMenu.Item
+                className={menuStyles.menuItem}
+                onSelect={() => apply("inline-formula")}
+              >
+                行内公式
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={menuStyles.menuItem}
+                onSelect={() => apply("formula")}
+              >
+                独立公式
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+        <button
+          type="button"
+          aria-label="插入图片"
+          title="插入图片"
+          disabled={disabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={insertImage}
+        >
+          <ImagePlus aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

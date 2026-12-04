@@ -2,7 +2,7 @@ import type { UploadEvent } from "./upload-progress";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Material } from "@solvemate/contracts";
 import { materialApi } from "./api";
-import type { SubjectDirectory } from "../state/subjects";
+import { requireActiveSubject, type SubjectDirectory } from "../state/subjects";
 import { createMaterialOperations } from "./operations";
 import { createMaterialQuery } from "./query";
 import { useRefreshResource } from "../refresh/useDataRefresh";
@@ -62,7 +62,13 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
       query.invalidate();
     };
   }, [query, refresh]);
-  const processing = items.some((item) => item.version.status === "processing");
+  const processing = items.some(
+    (item) =>
+      item.version.status === "processing" ||
+      ["running", "stopping"].includes(
+        item.availability?.processing?.phase ?? "",
+      ),
+  );
   useEffect(() => {
     if (!processing) return;
     const timer = setInterval(() => {
@@ -74,6 +80,7 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
     files: File[],
     courseId: string | null,
     onProgress?: (event: UploadEvent) => void,
+    signal?: AbortSignal,
   ) {
     if (importing.current) throw new Error("正在上传另一批资料，请稍后重试。");
     importing.current = true;
@@ -89,7 +96,7 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
           setBusy(`正在上传 ${file.name}…`);
           onProgress?.({ file, loaded, total, phase: "uploading" });
         },
-        (record, file) => {
+        (record, file, reused) => {
           applyRecord(record);
           onProgress?.({
             file,
@@ -97,6 +104,7 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
             total: file.size,
             phase: "uploaded",
             record,
+            reused,
           });
         },
         (file, error) =>
@@ -107,6 +115,7 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
             phase: "failed",
             error,
           }),
+        signal,
       );
       await refresh();
       if (result.failed.length)
@@ -126,6 +135,60 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
       setBusy("");
     }
   }
+  async function importImages(
+    files: File[],
+    title: string,
+    courseId: string | null,
+    signal: AbortSignal,
+    onProgress: (count: number) => void,
+    onUploaded?: () => void,
+  ) {
+    if (importing.current) throw new Error("正在上传另一批资料，请稍后重试。");
+    requireActiveSubject(readSubjects(), courseId);
+    importing.current = true;
+    query.invalidate();
+    try {
+      const result = await materialApi.importImages(
+        files,
+        title,
+        courseId,
+        signal,
+        onProgress,
+        onUploaded,
+      );
+      applyRecord(result.record);
+      void materialApi.remember(result.record);
+      return result;
+    } finally {
+      importing.current = false;
+    }
+  }
+  async function controlProcessing(
+    item: Material,
+    action: "stop" | "resume" | "retry" | "redo",
+    page?: number,
+  ) {
+    const status = await materialApi.controlProcessing(
+      `${encodeURIComponent(item.id)}/${encodeURIComponent(item.version.contentVersion)}`,
+      action,
+      page,
+    );
+    const latest = latestItems.current.find((entry) => entry.id === item.id);
+    if (
+      latest?.version.contentVersion === item.version.contentVersion &&
+      latest.availability
+    ) {
+      applyRecord({
+        ...latest,
+        availability: {
+          ...latest.availability,
+          readerAvailable: status.ready,
+          processing: status,
+        },
+      });
+    }
+    await refresh();
+  }
   async function retry(id: string) {
     try {
       query.invalidate();
@@ -136,11 +199,15 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
       setError(failure instanceof Error ? failure.message : "重试处理失败。");
     }
   }
-  async function updateRecord(change: () => Promise<Material>) {
+  async function updateRecord(
+    change: () => Promise<Material>,
+    onSaved?: (record: Material) => void,
+  ) {
     query.invalidate();
     try {
       const record = await change();
       applyRecord(record);
+      onSaved?.(record);
       const warning = await materialApi.remember(record);
       const next = await refresh();
       if (!next) setError(warning || "资料已保存，列表尚未刷新，请重新读取。");
@@ -154,8 +221,11 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
     updateRecord(() => operations.assignCourse(item, courseId, applyRecord));
   const rename = (item: Material, title: string) =>
     updateRecord(() => materialApi.rename(item, title));
-  const remove = (item: Material) =>
-    updateRecord(() => materialApi.remove(item));
+  const remove = (
+    item: Material,
+    deleteCopies: boolean,
+    onRemoved?: (record: Material) => void,
+  ) => updateRecord(() => materialApi.remove(item, deleteCopies), onRemoved);
   return {
     items,
     readItems,
@@ -163,6 +233,8 @@ export function useMaterials(readSubjects: () => SubjectDirectory) {
     busy,
     refresh,
     importFiles,
+    importImages,
+    controlProcessing,
     retry,
     assignCourse,
     rename,

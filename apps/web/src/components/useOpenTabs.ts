@@ -24,20 +24,33 @@ export function useOpenTabs<T>(keyFor: (item: T) => string) {
   );
 
   function close(key: string, activeKey = tabs.activeKey) {
-    const index = tabs.items.findIndex((entry) => keyFor(entry) === key);
-    if (index < 0) return undefined;
-    const remaining = tabs.items.filter((entry) => keyFor(entry) !== key);
-    const replacement = remaining[index] ?? remaining[index - 1] ?? null;
+    return closeWhere((entry) => keyFor(entry) === key, activeKey);
+  }
+
+  function closeWhere(
+    matches: (item: T) => boolean,
+    activeKey = tabs.activeKey,
+  ) {
+    const index = tabs.items.findIndex((entry) => keyFor(entry) === activeKey);
+    const remaining = tabs.items.filter((entry) => !matches(entry));
+    if (remaining.length === tabs.items.length) return undefined;
+    const closingActive = index >= 0 && matches(tabs.items[index]);
+    // 选中项关闭时，优先选右侧尚未关闭的邻居。
+    const replacement = closingActive
+      ? (tabs.items.slice(index + 1).find((item) => !matches(item)) ??
+        remaining.at(-1) ??
+        null)
+      : undefined;
     setTabs({
       items: remaining,
       activeKey:
-        key === activeKey
-          ? replacement === null
+        replacement === undefined
+          ? activeKey
+          : replacement === null
             ? null
-            : keyFor(replacement)
-          : activeKey,
+            : keyFor(replacement),
     });
-    return key === activeKey ? replacement : undefined;
+    return replacement;
   }
 
   return {
@@ -45,5 +58,6 @@ export function useOpenTabs<T>(keyFor: (item: T) => string) {
     active: tabs.items.find((entry) => keyFor(entry) === tabs.activeKey),
     open,
     close,
+    closeWhere,
   };
 }

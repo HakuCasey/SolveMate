@@ -78,7 +78,7 @@
   border-radius: 10px;
   background: var(--sm-paper);
   color: var(--sm-soft);
-  font-size: 13px;
+  font-size: var(--sm-ui-font-size);
   text-align: left;
 }
 .primaryButton:hover {

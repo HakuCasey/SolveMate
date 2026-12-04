@@ -56,6 +56,6 @@ export function scopeForMaterial(
       items.find((item) => item.id === location.materialId),
       directory,
     ),
-    kind: location.questionId ? "questions" : "textbooks",
+    kind: "textbooks",
   };
 }

@@ -18,6 +18,7 @@ function render(
   updates: Record<string, UpdateResponse> = {},
   hasLocalFiles = true,
   remote: RemoteCourse[] = [],
+  transfer: OfficialContent["transfer"] = null,
 ) {
   const content: OfficialContent = {
     snapshot,
@@ -30,7 +31,7 @@ function render(
     checking: false,
     checkedAt: 1,
     connectionError: "",
-    transfer: null,
+    transfer,
     refresh: async () => undefined,
     install: async () => null,
     cancel: () => undefined,
@@ -39,22 +40,35 @@ function render(
     createElement(SidebarLayout, {
       className: "workspace",
       children: createElement(ContentManager, {
+        favorites: {
+          has: () => false,
+          control: () => ({ selected: false, busy: false, onToggle: () => {} }),
+          error: "",
+          refresh: async () => {},
+        },
+        query: "",
+        onQuery: () => {},
+        onSaveContentService: async () => {},
         content,
-        tools: {
+        skills: {
           items: [],
           remote: [],
           checking: false,
           error: "",
           busy: null,
+          copy: async () => crypto.randomUUID(),
           refresh: async () => {},
           reorder: async () => createInitialData(),
           save: async () => createInitialData(),
+          saveDraft: async () => createInitialData(),
+          saveDraftAsNew: async () => crypto.randomUUID(),
+          discardDraft: async () => createInitialData(),
           select: async () => createInitialData(),
           rename: async () => createInitialData(),
           remove: async () => createInitialData(),
           download: async () => createInitialData(),
         },
-        onUseTool: async () => {},
+        onUseSkill: async () => {},
         library: new OfficialLibrary(
           snapshot,
           {
@@ -115,32 +129,60 @@ describe("official material cards", () => {
     });
     expect(html).not.toContain("项内容可更新");
     expect(html).toContain("检查更新");
-    expect(html).toContain("有新版可更新");
-    expect(html).toContain(">阅读</button>");
-    expect(html).toContain(">更新</button>");
+    expect(html).toContain('aria-label="更新资料"');
+    expect(html).toContain('aria-label="打开资料"');
     expect(
       snapshot.activeCourses.find((item) => item.id === course.id)?.version,
     ).toBe(before.manifest.version);
+  });
+
+  it("keeps transfer progress, cancellation and errors on the matching card", () => {
+    const snapshot = makeSnapshot();
+    const material = materialFixtures(snapshot.activeCourses)[0];
+    const transfer = {
+      courseId: snapshot.activeCourses[0].id,
+      materialId: material.id,
+      phase: "downloading" as const,
+      received: 25,
+      total: 100,
+      message: "",
+    };
+    const downloading = render(snapshot, {}, false, [], transfer);
+    expect(downloading).toContain("正在下载 25%");
+    expect(downloading.match(/aria-label="取消下载"/g)).toHaveLength(1);
+    const saving = render(snapshot, {}, false, [], {
+      ...transfer,
+      phase: "saving",
+    });
+    expect(saving).toContain("正在保存…");
+    expect(saving).not.toContain('aria-label="取消下载"');
+    const failed = render(snapshot, {}, false, [], {
+      ...transfer,
+      phase: "error",
+      message: "网络连接已断开，请重试。",
+    });
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain("网络连接已断开，请重试。");
+    expect(failed).not.toContain('aria-label="取消下载"');
+    expect(failed.match(/aria-label="下载资料"/g)).toHaveLength(2);
   });
 
   it("shows material names and subject tags, with download actions before saving", () => {
     const html = render(makeSnapshot(), {}, false);
     expect(html).toContain('aria-label="高等数学示例教材"');
     expect(html).toContain('aria-label="C 语言示例教材"');
-    expect(html).toContain('aria-label="高等数学题目"');
-    expect(html).toContain('aria-label="C 语言题目"');
-    expect(html).toContain("24 道题目，包含答案和讲解。");
-    expect(html).toContain("12 道题目，包含答案和讲解。");
-    expect(html).toContain("每节包含概念、使用条件、例题推导和易错点");
-    expect(html).toContain(
-      'aria-label="资料分类"><span>高等数学</span><span>学习资料</span>',
+    expect(html).not.toContain("24 道题目，包含答案和讲解。");
+    expect(html).not.toContain("12 道题目，包含答案和讲解。");
+    expect(html).not.toContain("每节包含概念、使用条件、例题推导和易错点");
+    expect(html).toMatch(
+      /aria-label="标签"[^>]*><span[^>]*>资料<\/span><span[^>]*>高等数学<\/span>/,
     );
-    expect(html.match(/尚未下载/g)).toHaveLength(4);
-    expect(html.match(/>下载<\/button>/g)).toHaveLength(4);
-    expect(html).not.toContain(">阅读</button>");
+    expect(html).not.toContain("尚未下载");
+    expect(html.match(/aria-label="下载资料"/g)).toHaveLength(2);
+    expect(html).not.toContain('aria-label="打开资料"');
     expect(html).not.toContain("example-1");
   });
-  it("shows publication dates for the installed version rather than the local save date", async () => {
+  it("keeps saved reading actions without showing publication or local save dates", async () => {
     const { archive, manifest } = await packageFixture();
     const course = await readPackage(manifest, archive);
     const html = render(
@@ -167,25 +209,23 @@ describe("official material cards", () => {
           publication_dates: {
             [manifest.version]: {
               textbooks: "2026-11-05",
-              questions: "2026-11-06",
             },
             ["f".repeat(64)]: {
               textbooks: "2026-11-28",
-              questions: "2026-11-27",
             },
           },
         },
       ],
     );
-    expect(html).toContain("社区更新");
-    expect(html).toContain('dateTime="2026-11-05"');
-    expect(html).toContain('dateTime="2026-11-06"');
+    expect(html).not.toContain("社区更新");
+    expect(html).not.toContain('dateTime="2026-11-05"');
+    expect(html).not.toContain('dateTime="2026-11-06"');
     expect(html).not.toContain("2026-11-28");
     expect(html).not.toContain("2026-11-27");
     expect(html).not.toContain("2026-11-12");
     expect(html).not.toContain("日期未知");
-    expect(html).toContain(">阅读</button>");
-    expect(html.match(/>阅读<\/button>/g)).toHaveLength(4);
+    expect(html).toContain('aria-label="打开资料"');
+    expect(html.match(/aria-label="打开资料"/g)).toHaveLength(2);
     expect(html).not.toContain(manifest.version.slice(0, 8));
     expect(html).not.toContain(manifest.course.release);
   });

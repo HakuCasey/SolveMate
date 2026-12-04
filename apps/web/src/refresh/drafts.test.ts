@@ -14,12 +14,27 @@ describe("unsaved form tracking", () => {
     store.set("ai-settings:one", true);
     store.set("ai-settings:one", true);
     store.set("note-editor:two", true);
-    expect(store.snapshot().activeCount).toBe(2);
+    expect(store.snapshot()).toBe(2);
     store.clear("ai-settings:one");
-    expect(store.snapshot().activeCount).toBe(1);
+    expect(store.snapshot()).toBe(1);
     store.set("note-editor:two", false);
-    expect(store.snapshot().activeCount).toBe(0);
+    expect(store.snapshot()).toBe(0);
     expect(await userCache.records.count()).toBe(0);
+  });
+
+  it("notifies only when the current blockers change", () => {
+    const store = new UnsavedFormStore();
+    const counts: number[] = [];
+    const unsubscribe = store.subscribe(() => counts.push(store.snapshot()));
+    store.set("note", true);
+    store.set("note", true);
+    store.set("profile", true);
+    store.set("note", false);
+    store.clear("note");
+    store.clear("profile");
+    unsubscribe();
+    store.set("note", true);
+    expect(counts).toEqual([1, 2, 1, 0]);
   });
 
   it("removes only obsolete form copies and can run repeatedly", async () => {

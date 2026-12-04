@@ -2,6 +2,13 @@
   color-scheme: light dark;
   /* 原始图片及 PDF 的白底不随界面主题重着色。 */
   --sm-original-paper: #ffffff;
+  /* 翻译的原文和译文使用成对颜色，在日间和夜间保持区分。 */
+  --sm-translation-source-background: light-dark(#f0f5fa, #252f3b);
+  --sm-translation-source-border: light-dark(#dce6f0, #3a4a5c);
+  --sm-translation-source-accent: light-dark(#36516a, #c2d6ea);
+  --sm-translation-target-background: light-dark(#f5f0fa, #322a3e);
+  --sm-translation-target-border: light-dark(#e8dff1, #483c58);
+  --sm-translation-target-accent: light-dark(#5e4775, #d9c8eb);
   --sm-reading-font-size: 12px;
   --sm-chat-font-size: 12px;
   --sm-shadow-popover:

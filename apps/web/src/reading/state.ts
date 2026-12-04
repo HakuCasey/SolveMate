@@ -11,7 +11,6 @@ export interface ReadingScroll {
 }
 export interface ReadingPositionState {
   scroll: ReadingScroll;
-  answerVisible: boolean;
 }
 export interface ReadingDocumentState {
   zoom: number;
@@ -38,7 +37,7 @@ export function updateReadingContextPages(
 }
 export type ReadingChange<T> = T | ((previous: T) => T);
 
-/** 资料版本决定缩放范围，章节、题目或页码继续使用已有的位置编号。 */
+/** 资料版本决定缩放范围，章节或页码继续使用已有的位置编号。 */
 export function readingDocumentKey(
   location: ReadingSelection | MaterialLocation,
 ) {
@@ -49,7 +48,6 @@ export function readingDocumentKey(
 export function emptyReadingPosition(): ReadingPositionState {
   return {
     scroll: { top: 0, left: 0 },
-    answerVisible: false,
   };
 }
 export function updateReadingPosition(
@@ -113,9 +111,7 @@ export function rememberReadingLocation(
   if (
     last &&
     ("materialId" in last
-      ? "materialId" in location &&
-        last.pageNumber === location.pageNumber &&
-        last.questionId === location.questionId
+      ? "materialId" in location && last.pageNumber === location.pageNumber
       : !("materialId" in location) && last.pageNumber === location.pageNumber)
   )
     return state;
@@ -125,7 +121,7 @@ export function rememberReadingLocation(
   });
 }
 
-/** 用户资料翻页仍属同一会话；内置题目和章节分别关联会话，不能被同书其他章节替换。 */
+/** 用户资料翻页仍属同一会话；章节分别关联会话，不能被同书其他章节替换。 */
 export function readingLocationForConversation(
   state: ReadingState,
   conversation: Pick<Conversation, "selection" | "material">,

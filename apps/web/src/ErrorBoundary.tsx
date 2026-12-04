@@ -23,9 +23,7 @@ export class ErrorBoundary extends Component<
     return (
       <main className={styles.loading}>
         <h1>SolveMate</h1>
-        <p role="alert">
-          页面无法显示当前记录，原有本地数据未被清除。请重新打开应用后重试。
-        </p>
+        <p role="alert">暂时无法显示用户数据，请重新打开应用后重试。</p>
         <button onClick={() => window.location.reload()}>重新打开</button>
         <StartupUpdate />
       </main>

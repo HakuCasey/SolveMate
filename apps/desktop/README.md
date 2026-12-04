@@ -48,7 +48,7 @@ Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后�
 
 - Mac 安装包适用于搭载 Apple 芯片的 Mac。
 - macOS 和 Windows 的 CI 执行 `desktop:package`，检查未压缩应用的构建。Windows 安装程序须另用 `desktop:make` 生成，并在 Windows 上验收。
-- 社区内容服务不装入客户端。可在“系统设置 → 社区内容”保存服务地址；未连接服务时仍可使用已保存的资料和工具。
+- 社区内容服务不装入客户端。可在“发现 → 社区内容 → 社区设置”保存服务地址；未连接服务时仍可使用已保存的资料和技能。
 - PPTX 转换仍需另装 LibreOffice；PDF 不需要。
 
 具体范围和验证见 [020 特性规格](../../docs/features/020-desktop-application/spec.md)与[设计说明](../../docs/features/020-desktop-application/design.md)。

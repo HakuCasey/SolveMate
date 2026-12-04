@@ -8,7 +8,6 @@ import { ContentConflictError, storedVersion } from "./storage";
 const cache = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("../storage/local-service", async (original) => ({
   ...(await original<typeof import("../storage/local-service")>()),
-  ensureUserStorage: vi.fn(async () => undefined),
   localRequest: vi.fn(),
   userCache: { get: async (key: string) => cache.get(key) },
   remember: async (key: string, value: unknown) => {
@@ -46,8 +45,8 @@ describe("local course storage", () => {
     const result = await new LocalContentStorage().load();
     expect(result.installed[0].archive).toEqual(fixture.archive);
     expect(
-      result.activeCourses.find((course) => course.id === "calculus")
-        ?.questions[0].question,
+      result.activeCourses.find((course) => course.id === "calculus")?.memory
+        .learningPoints[0].title,
     ).toContain("本机正式副本");
     expect(localRequest).toHaveBeenCalledWith(
       `/content/calculus/${record.version}`,

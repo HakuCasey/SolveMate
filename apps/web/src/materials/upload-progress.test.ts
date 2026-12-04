@@ -52,6 +52,7 @@ it("distinguishes sent bytes, acknowledged upload, conversion and completed read
     loaded: file.size,
     total: file.size,
     phase: "uploaded",
+    reused: false,
     record,
   });
   expect(uploadEntryState(entries[0], []).phase).toBe("processing");
@@ -105,7 +106,7 @@ it("leaves successful files unchanged when a different file fails", () => {
   const other = new File(["x"], "other.pdf");
   const entries = updateUpload(
     [
-      { ...entry, phase: "uploaded", record },
+      { ...entry, phase: "uploaded", reused: false, record },
       { ...entry, file: other },
     ],
     { file: other, loaded: 0, total: 1, phase: "failed", error: "上传中断" },

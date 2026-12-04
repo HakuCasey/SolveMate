@@ -391,7 +391,7 @@ export function AiSettings({
             <div className={dialogStyles.actions}>
               <AlertDialog.Cancel disabled={busy}>取消</AlertDialog.Cancel>
               <AlertDialog.Action
-                className={styles.deleteConfirm}
+                className={dialogStyles.dangerAction}
                 disabled={busy}
                 onClick={(event) => {
                   event.preventDefault();

@@ -97,7 +97,9 @@ export function recordOperation(
     return { key: "records:settings", label: "修改显示设置" };
   if (before.defaultRobotId !== after.defaultRobotId)
     return { key: "records:default-robot", label: "设置默认机器人" };
-  if (!dataEqual(before.questionResearch?.tools, after.questionResearch?.tools))
-    return { key: "records:tools", label: "保存教研工具" };
+  if (
+    !dataEqual(before.questionResearch?.skills, after.questionResearch?.skills)
+  )
+    return { key: "records:skills", label: "保存教研技能" };
   return null;
 }

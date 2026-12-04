@@ -1,14 +1,12 @@
-import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContentApi } from "./api";
 import { packageFixture } from "./fixtures.test-support";
-import { CourseDatabase, ContentStorage } from "./storage";
-import { toolFixture } from "../research/tools.test-support";
-import Dexie from "dexie";
+import { readPackage } from "./package";
+import { skillFixture } from "../research/skills.test-support";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("content requests", () => {
-  it("checks updates from the published catalog and installs the fixed version without credentials", async () => {
+  it("checks updates from the published catalog and downloads the verified fixed version without credentials", async () => {
     const previous = await packageFixture("旧题目");
     const { manifest, archive } = await packageFixture("新题目");
     const base = "https://content.example/SolveMate/community";
@@ -40,31 +38,15 @@ describe("content requests", () => {
     const [course] = await api.catalog();
     const update = await api.update(course, previous.manifest.version);
     expect(update.status).toBe("update_available");
-    const database = new CourseDatabase(
-      `content-pages-test-${crypto.randomUUID()}`,
+    const bytes = await api.download(update.latest);
+    const damaged = bytes.slice();
+    damaged[0] ^= 1;
+    await expect(readPackage(update.latest, damaged)).rejects.toThrow(
+      "校验失败",
     );
-    const storage = new ContentStorage(database);
-    try {
-      await storage.install(previous.manifest, previous.archive, null);
-      const bytes = await api.download(update.latest);
-      const damaged = bytes.slice();
-      damaged[0] ^= 1;
-      await expect(
-        storage.install(update.latest, damaged, previous.manifest.version),
-      ).rejects.toThrow("校验失败");
-      expect((await storage.load()).heads[0].version).toBe(
-        previous.manifest.version,
-      );
-      await storage.install(update.latest, bytes, previous.manifest.version);
-      const saved = await storage.load();
-      expect(saved.heads[0].version).toBe(manifest.version);
-      expect(saved.installed.map((item) => item.version)).toContain(
-        previous.manifest.version,
-      );
-    } finally {
-      database.close();
-      await Dexie.delete(database.name);
-    }
+    const downloaded = await readPackage(update.latest, bytes);
+    expect(downloaded.version).toBe(manifest.version);
+    expect(downloaded.memory.learningPoints[0].title).toContain("新题目");
     expect(requests.map(({ url }) => url)).toEqual([
       `${base}/catalog.json`,
       `${release}/manifest.json`,
@@ -74,8 +56,9 @@ describe("content requests", () => {
       requests.every(({ options }) => options?.credentials === "omit"),
     ).toBe(true);
   });
-  it("loads tools from the published catalog and verifies the downloaded hash", async () => {
-    const tool = { ...toolFixture(), source: "official" };
+  it("loads skills from the published catalog and verifies the downloaded hash", async () => {
+    const { instructions, ...fields } = skillFixture();
+    const tool = { ...fields, skill: instructions, source: "official" };
     const payload = JSON.stringify(tool);
     const hash = Array.from(
       new Uint8Array(
@@ -95,13 +78,13 @@ describe("content requests", () => {
     });
     vi.stubGlobal("fetch", fetchTool);
     const api = new ContentApi("/community");
-    const [entry] = await api.tools();
-    expect(await api.downloadTool(entry)).toMatchObject({
+    const [entry] = await api.skills();
+    expect(await api.downloadSkill(entry)).toMatchObject({
       id: tool.id,
       version: hash,
     });
     fetchTool.mockResolvedValueOnce(new Response("{}"));
-    await expect(api.downloadTool(entry)).rejects.toThrow("工具校验失败");
+    await expect(api.downloadSkill(entry)).rejects.toThrow("技能校验失败");
   });
   it("rejects interrupted and oversized downloads rather than accepting partial bytes", async () => {
     const fixture = await packageFixture();
@@ -133,32 +116,57 @@ describe("content requests", () => {
       ),
     );
     await expect(api.download(fixture.manifest)).rejects.toThrow(
-      "Network interrupted",
+      "无法连接社区内容服务",
     );
   });
-  it("keeps the installed version usable after a network failure", async () => {
-    const fixture = await packageFixture("可离线阅读");
-    const database = new CourseDatabase(
-      `content-network-test-${crypto.randomUUID()}`,
-    );
-    const storage = new ContentStorage(database);
-    try {
-      await storage.install(fixture.manifest, fixture.archive, null);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => {
-          throw new TypeError("Offline.");
+});
+
+it("explains network failure without masking cancellation or HTTP errors", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+  );
+  await expect(new ContentApi("/community").catalog()).rejects.toThrow(
+    "无法连接社区内容服务",
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(new Response(null, { status: 404 })),
+  );
+  await expect(new ContentApi("/community").catalog()).rejects.not.toThrow(
+    "无法连接社区内容服务",
+  );
+});
+
+it("distinguishes timeout from user cancellation", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_url, options: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          options.signal!.addEventListener(
+            "abort",
+            () => reject(options.signal!.reason),
+            { once: true },
+          );
         }),
-      );
-      await expect(new ContentApi("/api/v1").catalog()).rejects.toThrow(
-        "Offline",
-      );
-      expect(
-        (await storage.load()).activeCourses[0].questions[0].question,
-      ).toContain("可离线阅读");
-    } finally {
-      database.close();
-      await Dexie.delete(database.name);
-    }
-  });
+    ),
+  );
+  try {
+    const api = new ContentApi("/community");
+    const controller = new AbortController();
+    const cancelled = expect(
+      api.catalog(controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    await cancelled;
+    const timedOut = expect(api.catalog()).rejects.toThrow(
+      "连接社区内容服务超时",
+    );
+    await vi.advanceTimersByTimeAsync(30000);
+    await timedOut;
+  } finally {
+    vi.useRealTimers();
+  }
 });

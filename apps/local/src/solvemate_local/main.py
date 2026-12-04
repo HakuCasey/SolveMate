@@ -16,14 +16,22 @@ from .backups import (
     Backups,
     Maintenance,
     MaintenanceMiddleware,
+    file_io,
 )
 from .backups import (
     router as backup_router,
 )
+from .chat_files import ChatFiles
+from .chat_files import router as chat_files_router
+from .conversation_queue import ConversationQueue
+from .data_cleanup import DataLease, inspect_cleanup, remove_user_data
 from .data_location import DataLocation
+from .data_upgrade import DataUpgrade
 from .diagnostics import DiagnosticLog
 from .diagnostics import router as diagnostics_router
+from .file_exports import EXPORT_TYPES
 from .file_exports import router as file_exports_router
+from .initial_assets import install_initial_note_images
 from .material_converter import MaterialError
 from .material_routes import router as material_router
 from .materials import Materials
@@ -39,10 +47,17 @@ from .models import (
     SessionRename,
     TurnRequest,
 )
+from .note_images import chat_images_router
+from .note_images import router as note_images_router
+from .output_paths import OutputPaths
+from .path_routes import router as path_router
 from .pdf_export import router as pdf_export_router
+from .record_migration import AI_DATABASE_VERSION
 from .service import AiService
 from .store import Store
 from .study_time import router as study_router
+from .translation import Translations
+from .translation import router as translation_router
 from .user_data import UserData, UserDataError, migrate_uploads
 from .user_routes import router as user_router
 
@@ -103,8 +118,13 @@ def create_app(
         app.state.maintenance = maintenance
         app.state.ai = app.state.materials = app.state.user = None
         app.state.backups = None
+        app.state.data_lease = None
+        app.state.upgrade = DataUpgrade(location.current)
 
         async def close_resources():
+            upgrade = app.state.upgrade
+            if upgrade.task and not upgrade.task.done():
+                await asyncio.gather(upgrade.task, return_exceptions=True)
             if app.state.materials is not None:
                 await app.state.materials.close()
                 app.state.materials = None
@@ -119,6 +139,9 @@ def create_app(
         def open_directory(root):
             nonlocal user_root, ai_directory, uploads
             app.state.diagnostics = DiagnosticLog(root)
+            root.mkdir(parents=True, exist_ok=True)
+            app.state.data_lease = DataLease(root)
+            app.state.upgrade = DataUpgrade(root)
             user_root = root
             ai_directory = root / "ai" if configurable else directory
             uploads = root / "uploads" if configurable else default_uploads
@@ -140,26 +163,106 @@ def create_app(
         def open_resources():
             # 恢复与正常启动共用资源创建，路由始终读取当前服务对象。
             app.state.user = UserData(user_root)
+            app.state.note_images_directory = uploads / "note-images"
+            if not app.state.user.is_initialized():
+                install_initial_note_images(app.state.note_images_directory)
+            app.state.chat_images_directory = uploads / "chat-images"
+            app.state.chat_files = ChatFiles(uploads / "chat-files")
             app.state.materials = Materials(
                 uploads,
                 subject_check=app.state.user.require_subject,
                 user=app.state.user,
+                diagnostics=app.state.diagnostics,
             )
             app.state.ai = AiService(
-                Store(ai_directory),
+                Store(ai_directory, defer_recovery=True),
                 registry=registry,
                 diagnostics=app.state.diagnostics,
                 prepare_reference=app.state.materials.prepare_reference,
+                chat_images_directory=app.state.chat_images_directory,
+                chat_files=app.state.chat_files,
+                user_records=app.state.user.records,
             )
+            app.state.output_paths = OutputPaths(app.state.user, app.state.ai.workspace)
+            app.state.ai.output_paths = app.state.output_paths
+            app.state.conversation_queue = ConversationQueue(
+                app.state.user, app.state.ai
+            )
+            app.state.ai.on_turn_finished = app.state.conversation_queue.completed
+            app.state.ai.on_turn_checkpoint = app.state.conversation_queue.checkpoint
+            app.state.upgrade.required = (
+                app.state.user.needs_upgrade()
+                or app.state.ai.store.db.execute("PRAGMA user_version").fetchone()[0]
+                < AI_DATABASE_VERSION
+            )
+            if not app.state.upgrade.required:
+                activate_resources()
+
+        def activate_resources():
+            app.state.ai.store.recover_interrupted()
+            app.state.conversation_queue.recover()
 
         app.state.open_resources = open_resources
         app.state.close_resources = close_resources
+        app.state.activate_resources = activate_resources
 
         async def close_directory():
             await close_resources()
             if app.state.backups is not None:
                 app.state.backups.close()
                 app.state.backups = None
+            if app.state.data_lease is not None:
+                app.state.data_lease.close()
+                app.state.data_lease = None
+
+        def cleanup_plan():
+            plan = inspect_cleanup(location.default)
+            if (
+                not configurable
+                or plan["directory"] != str(location.current)
+                or plan["storeId"] != app.state.user.store_id
+            ):
+                return {**plan, "storeId": None}
+            return plan
+
+        async def clean_directory(directory, store_id):
+            async with maintenance.exclusive():
+                if cleanup_plan() != {"directory": directory, "storeId": store_id}:
+                    raise UserDataError("用户数据目录已变化或不可用，请重新确认。")
+                app.state.backups.assert_idle(app, "删除用户数据")
+                if app.state.backups.working:
+                    raise UserDataError(
+                        "正在备份用户数据，请完成后重试。", "data_busy", 409
+                    )
+                root = location.current
+                try:
+                    await close_directory()
+                except (OSError, sqlite3.Error) as error:
+                    maintenance.unavailable = (
+                        "无法关闭用户数据目录，请重启本机服务后再试。"
+                    )
+                    raise UserDataError(
+                        maintenance.unavailable, "data_directory_unavailable", 503
+                    ) from error
+                try:
+                    await file_io(
+                        remove_user_data, location.default, directory, store_id
+                    )
+                    location.pending = None
+                    location.error = ""
+                finally:
+                    try:
+                        open_directory(root)
+                    except (OSError, ValueError, sqlite3.Error, UserDataError) as error:
+                        maintenance.unavailable = (
+                            "无法重新打开用户数据目录，请检查目录后重启本机服务。"
+                        )
+                        raise UserDataError(
+                            maintenance.unavailable, "data_directory_unavailable", 503
+                        ) from error
+
+        app.state.cleanup_plan = cleanup_plan
+        app.state.clean_directory = clean_directory
 
         try:
             if location.pending:
@@ -182,10 +285,16 @@ def create_app(
 
     app.include_router(material_router)
     app.include_router(user_router)
+    app.include_router(path_router)
+    app.include_router(note_images_router)
+    app.include_router(chat_images_router)
+    app.include_router(chat_files_router)
     app.include_router(study_router)
     app.include_router(diagnostics_router)
     app.include_router(pdf_export_router)
     app.include_router(file_exports_router)
+    app.state.translations = Translations()
+    app.include_router(translation_router)
 
     def record_failure(request, code, error):
         route = request.scope.get("route")
@@ -207,7 +316,14 @@ def create_app(
     @app.exception_handler(UserDataError)
     async def user_error(request, error):
         if (
-            error.status >= 500
+            request.url.path.startswith(
+                (
+                    "/local-api/v1/user/paths",
+                    "/local-api/v1/user/open",
+                    "/local-api/v1/user/chat-files",
+                )
+            )
+            or error.status >= 500
             or error.code in {"study_duration_exceeded", "record_upgrade_failed"}
             or (request.method == "GET" and error.code == "invalid_user_data")
         ):
@@ -278,13 +394,17 @@ def create_app(
                 )
             upload = request.method == "POST" and request.url.path in {
                 "/local-api/v1/materials",
+                "/local-api/v1/materials/images",
+                "/local-api/v1/user/note-images",
+                "/local-api/v1/user/chat-images",
+                "/local-api/v1/user/chat-files",
                 "/local-api/v1/user/backups/inspect",
             }
             if (
                 request.method == "POST"
                 and request.url.path == "/local-api/v1/user/exports/save"
             ):
-                expected_types = {"application/json", "application/pdf"}
+                expected_types = EXPORT_TYPES.values()
             else:
                 expected_types = {
                     "application/octet-stream" if upload else "application/json"
@@ -305,6 +425,31 @@ def create_app(
                 status_code=403,
             )
         try:
+            if (
+                request.app.state.upgrade.required
+                and request.url.path.startswith("/local-api/")
+                and (
+                    request.method not in {"GET", "HEAD"}
+                    or request.url.path.startswith(
+                        (
+                            "/local-api/v1/turns/",
+                            "/local-api/v1/conversations/",
+                            "/local-api/v1/user/send-queue/",
+                        )
+                    )
+                    or request.url.path.endswith("/records")
+                )
+                and request.url.path
+                not in {
+                    "/local-api/v1/user/state/upgrade",
+                    "/local-api/v1/user/diagnostics",
+                }
+                and not request.url.path.startswith("/local-api/v1/user/backups")
+            ):
+                return JSONResponse(
+                    {"detail": "请先更新用户数据。", "code": "record_upgrade_required"},
+                    status_code=409,
+                )
             return await call_next(request)
         except Exception as error:
             record_failure(request, "unexpected_error", error)
@@ -406,6 +551,9 @@ def create_app(
 
     @app.post("/local-api/v1/turns/{ident}/cancel")
     async def cancel(ident: str, request: Request):
+        turn = request.app.state.ai.store.turn(ident)
+        if turn and turn["status"] == "running":
+            request.app.state.conversation_queue.pause(turn["conversationId"])
         return await request.app.state.ai.cancel(ident)
 
     @app.post("/local-api/v1/turns/{ident}/permission")

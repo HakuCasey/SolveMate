@@ -341,7 +341,9 @@ def test_maintenance_excludes_new_requests_without_serializing_reads():
 
         active = asyncio.create_task(
             middleware(
-                {"type": "http", "path": "/local-api/v1/user/state"}, ignore, ignore
+                {"type": "http", "method": "GET", "path": "/local-api/v1/user/state"},
+                ignore,
+                ignore,
             )
         )
         await started.wait()
@@ -360,7 +362,9 @@ def test_maintenance_excludes_new_requests_without_serializing_reads():
             responses.append(message)
 
         await middleware(
-            {"type": "http", "path": "/local-api/v1/settings"}, ignore, capture
+            {"type": "http", "method": "GET", "path": "/local-api/v1/settings"},
+            ignore,
+            capture,
         )
         assert responses[0]["status"] == 503
         release.set()
@@ -369,6 +373,42 @@ def test_maintenance_excludes_new_requests_without_serializing_reads():
         assert entered.is_set() and not gate.busy
 
     asyncio.run(scenario())
+
+
+def test_backup_compression_does_not_hold_service_maintenance(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    archive_started, release = Event(), Event()
+    archive = Backups.archive
+
+    def slow_archive(self, folder, target):
+        archive_started.set()
+        assert release.wait(5)
+        return archive(self, folder, target)
+
+    monkeypatch.setattr(Backups, "archive", slow_archive)
+    with (
+        TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as client,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        exported = pool.submit(
+            client.post,
+            BASE + "/export",
+            json={"filename": "学习.zip", "saveToDownloads": False},
+        )
+        try:
+            assert archive_started.wait(5)
+            assert (
+                client.put(
+                    STATE, json={"value": data(), "expectedRevision": 0}
+                ).status_code
+                == 200
+            )
+            assert not exported.done()
+        finally:
+            release.set()
+        assert exported.result(timeout=5).status_code == 200
 
 
 def test_restore_keeps_unsent_drafts_and_study_history(tmp_path):

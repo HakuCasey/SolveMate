@@ -1,8 +1,10 @@
 import { DataRequestError } from "../refresh/errors";
 import type { AppData, Subject } from "@solvemate/contracts";
-import { moveEntries, type EntryMove } from "./entry-order";
+import { orderEntries } from "./entry-order";
 
 type OfficialSubject = { id: string; title: string };
+export const subjectOrderScope = "subjects";
+export const unclassifiedSubjectOrderId = "subject:unclassified";
 
 /** 目录由同一份元数据生成；完整记录用于删除判断，可用项用于所有选择入口。 */
 export interface SubjectDirectory {
@@ -14,8 +16,10 @@ export interface SubjectDirectory {
 export function createSubjectDirectory(
   official: OfficialSubject[],
   saved: Subject[] = [],
+  order?: readonly string[],
 ): SubjectDirectory {
-  const records = subjectCatalog(official, saved);
+  const catalog = subjectCatalog(official, saved);
+  const records = order ? orderEntries(catalog, order) : catalog;
   return {
     records,
     active: records.filter((item) => !item.deleted),
@@ -51,16 +55,6 @@ export function subjectCatalog(
   );
   for (const item of saved) catalog.delete(item.id);
   return [...saved, ...catalog.values()];
-}
-
-export function reorderSubjects(
-  data: AppData,
-  official: OfficialSubject[],
-  move: EntryMove,
-): AppData {
-  const { records, active } = createSubjectDirectory(official, data.subjects);
-  const subjects = moveEntries(records, move, active);
-  return subjects === records ? data : { ...data, subjects };
 }
 
 function subjectTitle(value: string, catalog: Subject[], ownId?: string) {
