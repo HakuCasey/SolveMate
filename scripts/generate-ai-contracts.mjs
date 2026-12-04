@@ -28,6 +28,15 @@ const output = await format(generated, {
 });
 const files = [
   [
+    "apps/local/src/solvemate_local/schemas/study-policy.json",
+    normalizeLineEndings(
+      await readFile(
+        new URL("packages/contracts/study-policy.json", root),
+        "utf8",
+      ),
+    ),
+  ],
+  [
     "apps/local/src/solvemate_local/schemas/ppt-generation.json",
     normalizeLineEndings(
       await readFile(

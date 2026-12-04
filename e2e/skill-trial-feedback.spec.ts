@@ -1,7 +1,7 @@
 import { skillFixture } from "../apps/web/src/research/skills.test-support";
 import { mockAiSettings } from "./helpers/conversation";
 import { applyRecords } from "../apps/web/src/storage/application-records";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("点测试后立即显示技能，不依赖输入；按钮常驻且标签可退出", async ({
   page,

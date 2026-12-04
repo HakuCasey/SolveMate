@@ -1,3 +1,4 @@
+import { studyPolicy } from "@solvemate/contracts";
 export type StudyBadgeSymbol =
   | "qi"
   | "foundation"
@@ -19,20 +20,20 @@ export interface StudyAchievement {
 export const studyAchievements: readonly StudyAchievement[] = [
   ...(
     [
-      ["qi", "炼气", 1],
-      ["foundation", "筑基", 8],
-      ["elixir", "结丹", 16],
-      ["spirit", "元婴", 32],
-      ["divine", "化神", 64],
-      ["void", "炼虚", 128],
-      ["lotus", "大乘", 256],
+      ["qi", "炼气"],
+      ["foundation", "筑基"],
+      ["elixir", "结丹"],
+      ["spirit", "元婴"],
+      ["divine", "化神"],
+      ["void", "炼虚"],
+      ["lotus", "大乘"],
     ] as const
-  ).map(([symbol, name, threshold]) => ({
+  ).map(([symbol, name], index) => ({
     id: `total-${symbol}`,
     name,
     kind: "total" as const,
     symbol,
-    threshold,
+    threshold: studyPolicy.rankHours[index],
   })),
   ...([1, 3, 7, 14, 30, 60, 100] as const).map((threshold) => ({
     id: `streak-${threshold}`,
@@ -48,13 +49,13 @@ export function achievementCondition(achievement: StudyAchievement) {
     : `连续学习满 ${achievement.threshold} 天`;
 }
 export function achievementStates(
-  stats: { totalMs: number; longestStreak: number } | null,
+  stats: { totalMs: number; rankMs?: number; longestStreak: number } | null,
 ) {
   return studyAchievements.map((achievement) => ({
     ...achievement,
     earned: stats
       ? achievement.kind === "total"
-        ? stats.totalMs >= achievement.threshold * 3_600_000
+        ? (stats.rankMs ?? stats.totalMs) >= achievement.threshold * 3_600_000
         : stats.longestStreak >= achievement.threshold
       : false,
   }));

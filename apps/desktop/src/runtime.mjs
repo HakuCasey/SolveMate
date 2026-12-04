@@ -111,9 +111,15 @@ export function desktopEnvironment({
 export async function waitForService(
   baseUrl,
   exited,
-  { timeout = 90000, request = fetch, lastProgress = () => 0 } = {},
+  {
+    timeout = 90000,
+    request = fetch,
+    lastProgress = () => 0,
+    startupFailure = () => null,
+  } = {},
 ) {
   const deadline = Date.now() + timeout;
+  let lastFailure;
   while (Date.now() < Math.max(deadline, lastProgress() + timeout)) {
     const outcome = await Promise.race([
       exited.then((result) => ({ type: "exit", result })),
@@ -126,11 +132,24 @@ export async function waitForService(
           ok: response.ok,
           body: response.ok ? await response.json() : null,
         }))
-        .catch(() => ({ type: "pending" })),
+        .catch((error) => ({ type: "pending", error })),
     ]);
+    if (outcome.type === "pending") lastFailure = outcome.error;
+    if (
+      outcome.type === "response" &&
+      (!outcome.ok || outcome.body?.service !== "solvemate-local")
+    )
+      lastFailure = new Error(
+        "Local health response did not identify the expected service.",
+      );
     if (outcome.type === "exit") {
       const detail = outcome.result.signal ?? `code ${outcome.result.code}`;
-      throw new Error(`本机服务在启动完成前退出（${detail}）。`);
+      const failure = startupFailure();
+      const error = new Error(
+        failure?.message ?? `本机服务在启动完成前退出（${detail}）。`,
+      );
+      if (failure?.directory) error.dataDirectory = failure.directory;
+      throw error;
     }
     if (
       outcome.type === "response" &&
@@ -140,5 +159,5 @@ export async function waitForService(
       return;
     await new Promise((accept) => setTimeout(accept, 100));
   }
-  throw new Error("本机服务在 90 秒内未能启动。");
+  throw new Error("本机服务在 90 秒内未能启动。", { cause: lastFailure });
 }

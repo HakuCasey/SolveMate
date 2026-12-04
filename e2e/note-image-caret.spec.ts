@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./desktop-fixture";
 
 const imagePath = fileURLToPath(
   new URL("../apps/web/public/icon-192.png", import.meta.url),

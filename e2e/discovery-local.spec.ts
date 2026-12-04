@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 
 async function enter(page: Page, category = "课程") {
   await page.goto("/");

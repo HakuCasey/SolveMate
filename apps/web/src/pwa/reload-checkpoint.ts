@@ -9,6 +9,7 @@ import { logError } from "../logger";
 
 export interface ReloadCheckpoint {
   schemaVersion: 1;
+  storeId?: string;
   conversationId: string | null;
   drafts: NonNullable<AppData["drafts"]>;
   reading: ReadingState;
@@ -28,6 +29,7 @@ function validCheckpoint(value: unknown): value is StoredCheckpoint {
   if (
     !record(value) ||
     value.schemaVersion !== 1 ||
+    (value.storeId !== undefined && typeof value.storeId !== "string") ||
     !(
       value.conversationId === null || typeof value.conversationId === "string"
     ) ||

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 
 async function protectData(page: Page) {
   // 本用例只读取正式数据，配置写入由各测试的内存接口接管。

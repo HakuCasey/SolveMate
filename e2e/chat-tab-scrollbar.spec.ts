@@ -1,5 +1,5 @@
 import { conversationFixture, mockAiSettings } from "./helpers/conversation";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./desktop-fixture";
 import type { AppData } from "@solvemate/contracts";
 import { applyRecords } from "../apps/web/src/storage/application-records";
 

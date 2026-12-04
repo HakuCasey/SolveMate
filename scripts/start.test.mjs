@@ -13,6 +13,7 @@ import {
   ProcessManager,
   localContentServiceUrl,
   localWebOrigins,
+  contentServiceOrigins,
   sourceUserDirectory,
 } from "./start.mjs";
 
@@ -221,4 +222,15 @@ test("direct startup without npm explains the required command before preparatio
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Run the startup script with npm start/);
   assert.equal(result.stdout, "");
+});
+
+test("community CORS includes desktop alongside default and isolated web origins", () => {
+  for (const port of [4173, 4174, 51997, 43127]) {
+    const origins = contentServiceOrigins(port).split(",");
+    assert.ok(origins.includes(`http://127.0.0.1:${port}`));
+    assert.ok(origins.includes(`http://localhost:${port}`));
+    assert.ok(origins.includes("http://127.0.0.1:43127"));
+    assert.equal(origins.length, new Set(origins).size);
+    assert.ok(!origins.includes("*"));
+  }
 });

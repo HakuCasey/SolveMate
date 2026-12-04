@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import { expectCompletedReply } from "./helpers/reply";
 
 // 真实模型验收单独启用，避免普通回归隐式调用账号服务。

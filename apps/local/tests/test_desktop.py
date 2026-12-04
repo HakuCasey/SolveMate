@@ -66,3 +66,35 @@ def test_desktop_waits_for_server_start_before_stopping_after_parent_exit():
     watcher.join(timeout=2)
     assert watcher.is_alive() is False
     assert server.should_exit is True
+
+
+def test_startup_failure_reports_cause_and_preserves_corrupt_database(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    from solvemate_local.desktop import startup_failure
+
+    root = tmp_path / "data"
+    root.mkdir()
+    database = root / "app.sqlite3"
+    original = b"invalid database for desktop startup test"
+    database.write_bytes(original)
+    failures = []
+    with (
+        pytest.raises(sqlite3.DatabaseError),
+        TestClient(
+            create_app(
+                root / "ai",
+                startup_failure=lambda error, directory: failures.append(
+                    startup_failure(error, directory)
+                ),
+            )
+        ),
+    ):
+        pass
+    assert len(failures) == 1
+    assert failures[0]["type"] == "startup-error"
+    assert "数据库" in failures[0]["message"]
+    assert failures[0]["directory"] == str(root)
+    assert database.read_bytes() == original

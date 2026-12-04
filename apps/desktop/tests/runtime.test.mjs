@@ -152,3 +152,18 @@ test("accepts only the expected local service health response", async () => {
     }),
   });
 });
+
+test("startup reports the service error and data directory instead of an exit code", async () => {
+  await assert.rejects(
+    waitForService("http://127.0.0.1:43127", Promise.resolve({ code: 3 }), {
+      request: () => new Promise(() => {}),
+      startupFailure: () => ({
+        message: "用户数据库无法读取。",
+        directory: "/test/用户数据",
+      }),
+    }),
+    (error) =>
+      error.message === "用户数据库无法读取。" &&
+      error.dataDirectory === "/test/用户数据",
+  );
+});

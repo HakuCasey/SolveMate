@@ -291,6 +291,19 @@ function Workspace({ content }: { content: OfficialContent }) {
     conflicts,
     resolveConflict,
   } = useLocalData(sourceAvailableCourses);
+  const checkpointChecked = useRef(false);
+  useLayoutEffect(() => {
+    if (checkpointChecked.current || loadState !== "ready") return;
+    checkpointChecked.current = true;
+    if (
+      reloadCheckpoint.value?.storeId &&
+      reloadCheckpoint.value.storeId !== appStorage.currentStoreId()
+    ) {
+      // 恢复备份或更换目录后，旧窗口输入不能进入新的用户数据。
+      setChatDraftEdits({});
+      clearReloadCheckpoint();
+    }
+  }, [loadState, reloadCheckpoint.value, data]);
   const savedChatDrafts = data?.drafts;
   const chatDrafts = useMemo(
     () => ({ ...savedChatDrafts, ...chatDraftEdits }),
@@ -981,6 +994,33 @@ function Workspace({ content }: { content: OfficialContent }) {
     setData((previous) => (previous ? change(previous) : previous));
   }
 
+  const unloadSnapshot = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    unloadSnapshot.current = () => {
+      if (loadState !== "ready") return;
+      try {
+        saveReloadCheckpoint({
+          schemaVersion: 1,
+          storeId: appStorage.currentStoreId(),
+          conversationId: currentConversation?.id ?? null,
+          drafts: chatDraftEdits,
+          reading: { ...readingState, references: {} },
+        });
+      } catch (error) {
+        logError(
+          "Failed to retain unsaved inputs before leaving the page.",
+          error,
+        );
+      }
+      draftWrites.flushAll();
+    };
+  });
+  useEffect(() => {
+    const retain = () => unloadSnapshot.current?.();
+    window.addEventListener("pagehide", retain);
+    return () => window.removeEventListener("pagehide", retain);
+  }, []);
+
   if (!data) return null;
 
   const selection = resolvedSelection!;
@@ -1320,6 +1360,7 @@ function Workspace({ content }: { content: OfficialContent }) {
       return false;
     saveReloadCheckpoint({
       schemaVersion: 1,
+      storeId: appStorage.currentStoreId(),
       conversationId: currentConversation?.id ?? null,
       drafts: chatDrafts,
       reading: { ...readingState, references: {} },
@@ -1968,6 +2009,7 @@ function Workspace({ content }: { content: OfficialContent }) {
     if (checkingService.current)
       throw new Error("正在检查发送服务，请稍后重试。");
     let dispatchPlan: ServicePlan | undefined;
+    let sendingSettings = ai.settings;
     checkingService.current = true;
     try {
       if (sendingConversation) {
@@ -1988,12 +2030,16 @@ function Workspace({ content }: { content: OfficialContent }) {
           if (!accepted) return;
         }
       }
+      // 发送检查来自本机最新配置，确认弹窗之前的 React 闭包可能已过期。
+      // 本轮选择、记录校验和请求构造必须使用同一份最新快照。
+      sendingSettings = await ai.refreshOrThrow();
+      if (!sendingSettings) throw new Error("读取连接设置失败，请重试。");
     } finally {
       checkingService.current = false;
     }
     const aiSelection =
       dispatchPlan?.selection ??
-      initialConversationAi(currentRobot, ai.settings);
+      initialConversationAi(currentRobot, sendingSettings);
     // 服务变化时使用服务重建流程；原服务丢失会话的重试只适用于同一服务。
     const expectedBinding =
       restartBinding?.connectionId === aiSelection.connectionId
@@ -2049,7 +2095,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         sendingConversation ??
         currentComposerContext(
           currentPending?.conversation ??
-            createConversation(data!, null, currentRobot.id, ai.settings),
+            createConversation(data!, null, currentRobot.id, sendingSettings),
         );
       const selected = { ...selectedBase, aiConfig: aiSelection };
       const messageId = retryMessageId ?? crypto.randomUUID(),
@@ -2132,7 +2178,7 @@ function Workspace({ content }: { content: OfficialContent }) {
           questionRequest(
             selected,
             currentRobot,
-            ai.settings,
+            sendingSettings,
             question,
             turnId,
             { queued: true },
@@ -2176,7 +2222,7 @@ function Workspace({ content }: { content: OfficialContent }) {
               expectedBinding,
               aiSelection,
             },
-            ai.settings,
+            sendingSettings,
           ),
         { consumeDraft },
         (next) => {
@@ -2197,7 +2243,7 @@ function Workspace({ content }: { content: OfficialContent }) {
           return questionRequest(
             conversation,
             teacher,
-            ai.settings,
+            sendingSettings,
             question,
             turnId,
             { restart: !!expectedBinding },

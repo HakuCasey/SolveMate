@@ -1,10 +1,10 @@
 import { conversationFixture, mockAiSettings } from "./helpers/conversation";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 import { applyRecords } from "../apps/web/src/storage/application-records";
 import type { AppData } from "@solvemate/contracts";
 import pptSkill from "../packages/contracts/ppt-generation.json" with { type: "json" };
 
-// 使用 4173 的应用与本机快照，写入和模型请求在本用例内拦截，不调用真实模型。
+// 使用当前应用与本机快照，写入和模型请求在本用例内拦截，不调用真实模型。
 async function setup(page: Page) {
   const response = await page.request.get("/local-api/v1/user/state", {
     headers: { "X-SolveMate-Client": "web" },

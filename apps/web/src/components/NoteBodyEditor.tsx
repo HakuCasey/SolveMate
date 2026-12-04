@@ -84,7 +84,11 @@ import {
   type NoteFormat,
   type NoteMode,
 } from "./note-format";
-import { noteMarkdownPlugin, sameMarkdownContent } from "./note-markdown";
+import {
+  noteMarkdownPlugin,
+  sameMarkdownContent,
+  serializeVisualNote,
+} from "./note-markdown";
 import { noteImageParagraph } from "./note-editor-images";
 import { NoteEditorImage } from "./NoteEditorImage";
 import { noteContinuationPlugin } from "./note-editor-continuation";
@@ -150,11 +154,10 @@ function pointBesideInlineObject(
     return { path: sibling, offset: before ? text.text.length : 0 };
 }
 
-function syncClipboardSelection(element: HTMLElement, editor: SlateEditor) {
+function syncDomSelection(element: HTMLElement, editor: SlateEditor) {
   const selection = element.ownerDocument.getSelection();
   if (
     !selection ||
-    selection.isCollapsed ||
     !element.contains(selection.anchorNode) ||
     !element.contains(selection.focusNode)
   )
@@ -163,7 +166,7 @@ function syncClipboardSelection(element: HTMLElement, editor: SlateEditor) {
     exactMatch: false,
     suppressThrow: true,
   });
-  // 浏览器已选中文字时，复制和剪切要使用这次选区。
+  // 原生方向键先改变 DOM 光标；编辑命令不能等待异步 selectionchange。
   if (range) editor.tf.select(range);
 }
 
@@ -240,22 +243,6 @@ function placeCaretNearInlineNode(
   if (!point) return;
   event.preventDefault();
   editor.tf.focus({ at: point });
-}
-
-function serializeVisualNote(editor: SlateEditor) {
-  return editor.getApi(MarkdownPlugin).markdown.serialize({
-    // 非文本块后的空段落供编辑时落光标，写入内容后才进入正文。
-    value: editor.children.filter((node) => {
-      const child = node.children[0];
-      return !(
-        node.type === KEYS.p &&
-        node.noteContinuation === true &&
-        node.children.length === 1 &&
-        TextApi.isText(child) &&
-        child.text === ""
-      );
-    }),
-  });
 }
 
 function Equation(props: PlateElementProps) {
@@ -718,8 +705,8 @@ function VisualNoteEditor({
         className={`${bodyStyles.content} ${styles.visualEditor}`}
         aria-label="笔记正文"
         placeholder="写下笔记…"
-        onCopy={(event) => syncClipboardSelection(event.currentTarget, editor)}
-        onCut={(event) => syncClipboardSelection(event.currentTarget, editor)}
+        onCopy={(event) => syncDomSelection(event.currentTarget, editor)}
+        onCut={(event) => syncDomSelection(event.currentTarget, editor)}
         onKeyDown={(event) => {
           if (
             disabled ||
@@ -728,6 +715,8 @@ function VisualNoteEditor({
             event.target !== event.currentTarget
           )
             return;
+          if (["Enter", "Backspace", "Delete"].includes(event.key))
+            syncDomSelection(event.currentTarget, editor);
           if (event.shiftKey && event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();

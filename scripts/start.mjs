@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   applicationDataDirectory,
+  DESKTOP_PORT,
   systemApplicationDirectory,
 } from "../apps/desktop/src/runtime.mjs";
 
@@ -29,6 +30,15 @@ export function localContentServiceUrl(port) {
 
 export function localWebOrigins(port) {
   return `http://127.0.0.1:${port},http://localhost:${port}`;
+}
+
+export function contentServiceOrigins(port) {
+  return [
+    ...new Set([
+      ...localWebOrigins(port).split(","),
+      `http://127.0.0.1:${DESKTOP_PORT}`,
+    ]),
+  ].join(",");
 }
 
 export function requestedPorts(values) {
@@ -254,7 +264,7 @@ async function main() {
     ...process.env,
     SOLVEMATE_CONTENT_PORT: String(ports.content),
     SOLVEMATE_LOCAL_PORT: String(ports.local),
-    SOLVEMATE_CORS_ORIGINS: localWebOrigins(port),
+    SOLVEMATE_CORS_ORIGINS: contentServiceOrigins(port),
     SOLVEMATE_LOCAL_ORIGINS: localWebOrigins(port),
     VITE_CONTENT_API_URL: localContentServiceUrl(ports.content),
   };

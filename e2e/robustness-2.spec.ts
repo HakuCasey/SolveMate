@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 
 // 对应 docs/testing/test-cases.md 中标记为 robustness-2.spec.ts 的用例。
 // 样本位于 e2e/fixtures，由 e2e/fixtures/generate.py 生成。

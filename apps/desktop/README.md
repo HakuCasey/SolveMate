@@ -52,3 +52,17 @@ Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后�
 - PPTX 转换仍需另装 LibreOffice；PDF 不需要。
 
 具体范围和验证见 [020 特性规格](../../docs/features/020-desktop-application/spec.md)与[设计说明](../../docs/features/020-desktop-application/design.md)。
+
+## 桌面回归
+
+仓库根目录的 `playwright.desktop.config.ts` 启动实际打包的应用，并检查 `app.isPackaged`、独立用户目录与冻结服务。默认可执行文件为 macOS ARM64 的构建产物；其他平台通过 `SOLVEMATE_DESKTOP_EXECUTABLE` 指定；涉及 Finder、进程查找和 macOS 关闭窗口行为的用例仍需按目标系统适配，不能据此宣称 Windows 验收通过。不要用 `npm run dev` 或浏览器访问代替桌面执行。
+
+```bash
+SOLVEMATE_DESKTOP_TEST_DIR=.debug-instances/desktop-audit \
+SOLVEMATE_DESKTOP_TEST_CONTENT_URL=http://127.0.0.1:8000/api/v1 \
+npm run test:desktop -- --output=test-results/desktop-audit
+```
+
+社区源须先启动并允许桌面来源 `http://127.0.0.1:43127`。每轮使用新的目录；真实 AI 用例默认跳过，需按[桌面测试计划](../../docs/testing/desktop-test-plan.md)显式启用专用账号配置。测试不会使用日常用户目录；原生会话和测试数据保留供核查。
+
+启动错误通过本机服务的结构化结果显示具体原因及目录。健康检查与版本查询共用 Electron ClientRequest；Hermes 交给外部 Python 执行的三个适配脚本必须作为独立资源打包。相关回归包含启动失败恢复、服务重启、30 次冷启动及真实 Harness 续聊，详见[桌面缺陷记录](../../docs/testing/desktop-failures.md)。

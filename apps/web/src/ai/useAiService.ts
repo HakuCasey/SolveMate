@@ -278,6 +278,7 @@ export function useAiService(
     turns,
     connectionErrors,
     refresh,
+    refreshOrThrow,
     restore,
     cancel,
     decide,

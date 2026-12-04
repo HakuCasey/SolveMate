@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import type { Material } from "@solvemate/contracts";
 
 function mixedSizePdf() {
@@ -94,8 +94,9 @@ test("连续阅读滚到底时，最后一页较短也会更新页码", async ({
   await page
     .getByRole("button", { name: `关闭资料：${material.title}` })
     .click();
-  await page.evaluate(
+  await page.addInitScript(
     ({ materialId, contentVersion, top }) => {
+      // 在新页面读取前放入旧检查点；页面卸载时会主动保存当前状态。
       // 原逻辑把到达文档底部的位置保存为第 2 页加页内偏移。
       const location = { materialId, contentVersion, pageNumber: 2 };
       sessionStorage.setItem(

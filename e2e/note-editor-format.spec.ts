@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./desktop-fixture";
 
 async function openNoteEditor(page: Page) {
   await page.goto("/");
@@ -22,8 +22,28 @@ async function openNoteEditor(page: Page) {
   return { reader, body };
 }
 
-test("用方向键跨过公式后可以输入，工具栏引用保留正文光标", async ({ page }) => {
+test("用方向键跨过公式后可以输入，工具栏引用保留正文光标", async ({
+  page,
+}, info) => {
   const { reader, body } = await openNoteEditor(page);
+  await body.evaluate((el) => {
+    const checkpoints: unknown[] = [];
+    (el as HTMLElement & { checkpoints: unknown[] }).checkpoints = checkpoints;
+    el.addEventListener(
+      "keydown",
+      (event) => {
+        const key = (event as KeyboardEvent).key;
+        const selection = document.getSelection();
+        checkpoints.push({
+          key,
+          html: el.innerHTML,
+          focus: selection?.focusNode?.textContent,
+          offset: selection?.focusOffset,
+        });
+      },
+      true,
+    );
+  });
   await body.fill("计算");
   await body.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
   await page.keyboard.type(" $x=2$");
@@ -43,6 +63,16 @@ test("用方向键跨过公式后可以输入，工具栏引用保留正文光�
   await page.keyboard.press("Enter");
   await reader.getByRole("button", { name: "引用", exact: true }).click();
   await page.keyboard.insertText("引用正文");
+  await info.attach("caret-checkpoints", {
+    body: JSON.stringify(
+      await body.evaluate(
+        (el) => (el as HTMLElement & { checkpoints: unknown[] }).checkpoints,
+      ),
+      null,
+      2,
+    ),
+    contentType: "application/json",
+  });
   await expect(body.locator("blockquote")).toContainText("引用正文");
 
   await reader.getByRole("button", { name: "笔记显示选项" }).click();

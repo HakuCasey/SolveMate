@@ -92,6 +92,14 @@ def test_waiting_questions_can_be_edited_reordered_and_resumed(
             == 200
         )
         connect(client)
+        checkpoints = []
+        checkpoint = client.app.state.ai.on_turn_checkpoint
+
+        def capture(turn):
+            checkpoints.append(turn)
+            checkpoint(turn)
+
+        client.app.state.ai.on_turn_checkpoint = capture
         attachment = client.post(
             "/local-api/v1/user/chat-files",
             params={"name": "queue.txt"},
@@ -170,7 +178,10 @@ def test_waiting_questions_can_be_edited_reordered_and_resumed(
         ).json()
         assert [item["id"] for item in reordered["items"]] == ids
         assert client.post(f"{turns}/{first['id']}/cancel", json={}).status_code == 200
-        settled(client, first["id"])
+        final = settled(client, first["id"])
+        recorded = [turn for turn in checkpoints if turn["id"] == first["id"]][-1]
+        assert recorded["revision"] == final["revision"]
+        assert recorded["status"] == "cancelled"
         assert client.get(queue).json()["paused"]
         if send_one:
             chosen = reordered["items"][1]

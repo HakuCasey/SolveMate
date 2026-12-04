@@ -40,6 +40,7 @@ export class LocalAppStorage implements AppStorage {
   private revision = 0;
   private snapshotRevision = 0;
   private storeId = "";
+  currentStoreId = () => this.storeId;
   private cached: AppData | null = null;
   private readonly savedRevisions = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -206,10 +207,15 @@ export class LocalAppStorage implements AppStorage {
     if (!changes.length && !options?.consumeDraft) return [];
     const storeId = this.storeId;
     try {
+      const body = JSON.stringify({ storeId, changes, ...options });
       const saved = await (
         await localRequest("/records", {
           method: "PUT",
-          body: JSON.stringify({ storeId, changes, ...options }),
+          // 小草稿允许刷新后完成请求；大引用仍由窗口快照保留，避免超过 keepalive 上限。
+          keepalive:
+            !!options?.draftWriteId &&
+            new TextEncoder().encode(body).length <= 60_000,
+          body,
         })
       ).json();
       return this.acceptRecords(saved, storeId);

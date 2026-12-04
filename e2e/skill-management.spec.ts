@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import { applyRecords } from "../apps/web/src/storage/application-records";
 import { skillFixture } from "../apps/web/src/research/skills.test-support";
 import { mockAiSettings } from "./helpers/conversation";

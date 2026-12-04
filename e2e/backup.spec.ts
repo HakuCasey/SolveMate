@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("备份与恢复使用顶部导航和统一的操作行", async ({ page }) => {
   test.setTimeout(60_000);

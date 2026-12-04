@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 
 // 对应 docs/testing/test-cases.md 中标记为 robustness.spec.ts 的用例。
 // 隔离实例的数据跨次保留，测试数据统一使用带时间戳的唯一名称并在结束时清理。

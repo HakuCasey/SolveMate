@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./desktop-fixture";
 
 const imagePath = fileURLToPath(
   new URL("../apps/web/public/icon-192.png", import.meta.url),

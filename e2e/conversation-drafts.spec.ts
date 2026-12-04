@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 import type { RecordChange } from "../apps/web/src/storage/application-records";
 import { mockAiSettings, mockSameServicePlan } from "./helpers/conversation";
 

@@ -23,9 +23,11 @@ const outputs = [
   "apps/local/src/solvemate_local/schemas/robot-limits.json",
   "apps/local/src/solvemate_local/schemas/conversation-limits.json",
   "apps/local/src/solvemate_local/schemas/ppt-generation.json",
+  "apps/local/src/solvemate_local/schemas/study-policy.json",
 ];
 const sources = [
   "packages/contracts/ppt-generation.json",
+  "packages/contracts/study-policy.json",
   "packages/contracts/conversation-limits.json",
   "packages/contracts/robot-limits.json",
   "packages/contracts/ai-metadata.schema.json",

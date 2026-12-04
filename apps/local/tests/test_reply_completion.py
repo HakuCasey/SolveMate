@@ -66,6 +66,8 @@ def test_completion_is_saved_without_events_and_stale_state_recovers_on_restart(
         # 模拟旧版保存过的残留 running，原生执行结果仍完整保留。
         stale = deepcopy(state["value"])
         stale["conversations"][0]["turns"][-1]["status"] = "running"
+        # 旧缺陷保留的是更早的执行版本，不伪造同一版本的不同状态。
+        stale["conversations"][0]["turns"][-1]["revision"] -= 1
         stale["conversations"][0]["messages"][-1]["content"] = "partial"
         client.app.state.user.save(stale, state["revision"])
     with TestClient(

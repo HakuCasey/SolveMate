@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("文件拖入范围只覆盖右侧资料正文", async ({ page }) => {
   await page.goto("/");

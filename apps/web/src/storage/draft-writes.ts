@@ -28,7 +28,17 @@ export class DraftWrites {
   }
 
   close() {
-    for (const key of this.pending.keys()) this.cancel(key);
+    this.flushAll();
+  }
+
+  /** 页面离开前立即提交延迟输入；窗口快照负责保留尚未确认的内容。 */
+  flushAll() {
+    for (const key of this.pending.keys()) {
+      const entry = this.pending.get(key)!;
+      clearTimeout(entry.timer);
+      this.pending.set(key, { write: entry.write });
+      this.flush(key);
+    }
   }
 
   /** 取回队列项前等待旧草稿落盘，防止晚到的写入覆盖取回内容。 */

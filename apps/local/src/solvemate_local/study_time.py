@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 from .models import RequestModel
+from .study_rank import study_rank
 from .user_data import UserDataError
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,11 @@ router = APIRouter(prefix="/local-api/v1/user/study")
 class StudyInterval(RequestModel):
     startMs: int = Field(strict=True, ge=946684800000)
     endMs: int = Field(strict=True, ge=946684800000)
+
+
+class RankAcknowledgement(RequestModel):
+    expectedStoreId: str
+    eventId: str = Field(min_length=1, max_length=100)
 
 
 class StudyWrite(RequestModel):
@@ -71,11 +77,34 @@ class StudyTime:
             ):
                 validate_daily_duration(row["day"], row["milliseconds"])
                 days.append({"date": row["day"], "milliseconds": row["milliseconds"]})
+            today = datetime.now().date().isoformat()
+            acknowledged = self.user.db.execute(
+                "SELECT value FROM metadata WHERE id='study-rank-acknowledged'"
+            ).fetchone()
             return {
                 "storeId": self.user.store_id,
-                "today": datetime.now().date().isoformat(),
+                "today": today,
                 "days": days,
+                "rank": {
+                    **study_rank(days, today),
+                    "acknowledged": acknowledged[0] if acknowledged else None,
+                },
             }
+
+    def acknowledge(self, event_id, expected_store_id):
+        with self.user.lock, self.user.db:
+            snapshot = self.summary()
+            if expected_store_id != self.user.store_id:
+                raise UserDataError(
+                    "用户数据目录已变化，请重新打开应用。", "store_changed", 409
+                )
+            event = snapshot["rank"]["decline"]
+            if event and event["id"] == event_id:
+                self.user.db.execute(
+                    "INSERT INTO metadata VALUES ('study-rank-acknowledged',?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+                    (event_id,),
+                )
+        return self.summary()
 
     def save(self, intervals, expected_store_id):
         if expected_store_id != self.user.store_id:
@@ -125,3 +154,10 @@ def read_study(request: Request):
 @router.post("")
 def save_study(body: StudyWrite, request: Request):
     return StudyTime(request.app.state.user).save(body.intervals, body.expectedStoreId)
+
+
+@router.post("/rank-acknowledgement")
+def acknowledge_rank(body: RankAcknowledgement, request: Request):
+    return StudyTime(request.app.state.user).acknowledge(
+        body.eventId, body.expectedStoreId
+    )

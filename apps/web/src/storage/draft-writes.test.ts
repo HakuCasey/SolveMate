@@ -23,3 +23,25 @@ it("取回前等待在途写入并提交最后输入，不留晚到的旧草稿"
   expect(saved).toEqual(["first", "last"]);
   writes.close();
 });
+
+it("离开页面立即提交延迟输入，并在在途写入完成后保存最后输入", async () => {
+  const writes = new DraftWrites();
+  const gate = Promise.withResolvers<void>();
+  const saved: string[] = [];
+  writes.schedule("a", async () => {
+    await gate.promise;
+    saved.push("first");
+  });
+  writes.flushAll();
+  writes.schedule("a", async () => {
+    saved.push("last");
+  });
+  writes.schedule("b", async () => {
+    saved.push("other");
+  });
+  writes.close();
+  expect(saved).toEqual(["other"]);
+  gate.resolve();
+  await writes.settle("a");
+  expect(saved).toEqual(["other", "first", "last"]);
+});

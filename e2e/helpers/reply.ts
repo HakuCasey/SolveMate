@@ -8,6 +8,8 @@ export async function expectCompletedReply(page: Page, question: string) {
     .getByRole("tab", { selected: true });
   const id = (await tab.getAttribute("id"))?.replace(/^chat-tab-/, "");
   expect(id).toBeTruthy();
+  let completed:
+    { status?: string; hasReply: boolean; error?: string } | undefined;
   await expect
     .poll(
       async () => {
@@ -27,10 +29,12 @@ export async function expectCompletedReply(page: Page, question: string) {
           (message) =>
             message.role === "assistant" && message.turnId === turn?.id,
         );
-        return {
+        completed = {
           status: turn?.status,
           hasReply: Boolean(reply?.content.trim()),
+          error: turn?.error,
         };
+        return !!turn && turn.status !== "running";
       },
       {
         timeout: 240_000,
@@ -38,7 +42,14 @@ export async function expectCompletedReply(page: Page, question: string) {
         message: "本机应保存本轮完整回复及 completed 状态",
       },
     )
-    .toEqual({ status: "completed", hasReply: true });
+    .toBe(true);
+  expect(
+    completed,
+    completed?.error || "本轮应成功结束并保存正文",
+  ).toMatchObject({
+    status: "completed",
+    hasReply: true,
+  });
   await expect(
     page.getByRole("button", { name: "停止生成", exact: true }),
   ).toBeHidden();

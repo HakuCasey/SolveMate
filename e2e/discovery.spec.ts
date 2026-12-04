@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import catalogSource from "../data/discovery.json" with { type: "json" };
 
 const competitions = catalogSource.entries.filter((entry) =>

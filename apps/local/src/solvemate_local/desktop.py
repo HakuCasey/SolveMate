@@ -1,8 +1,10 @@
 """桌面安装版的本机服务入口。"""
 
 import argparse
+import json
 import logging
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -11,6 +13,22 @@ import uvicorn
 
 from .main import create_app
 from .processes import parent_is_running
+from .user_data import UserDataError
+
+
+def startup_failure(error, directory):
+    # 明确传递可操作的错误，不要求桌面端解析 Python 堆栈。
+    if isinstance(error, UserDataError):
+        message = str(error)
+    elif isinstance(error, sqlite3.DatabaseError):
+        message = "用户数据库无法读取，请从备份恢复后重试。原有文件已保留。"
+    elif isinstance(error, PermissionError):
+        message = "无法访问用户数据目录，请检查目录权限后重试。"
+    elif isinstance(error, OSError):
+        message = f"无法打开用户数据目录：{error.strerror or str(error)}。"
+    else:
+        message = "用户数据格式不正确，请从备份恢复或使用对应版本打开。"
+    return {"type": "startup-error", "message": message, "directory": str(directory)}
 
 
 def arguments():
@@ -54,6 +72,10 @@ def main():
         uvicorn.Config(
             create_app(
                 startup_progress=lambda: print("data-copy-progress", flush=True),
+                startup_failure=lambda error, directory: print(
+                    json.dumps(startup_failure(error, directory), ensure_ascii=False),
+                    flush=True,
+                ),
             ),
             host=values.host,
             port=values.port,

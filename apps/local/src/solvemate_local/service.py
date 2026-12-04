@@ -740,9 +740,10 @@ class AiService:
         return result
 
     def persist(self, turn):
-        self.store.save_turn(
-            {key: value for key, value in turn.items() if key != "task"}
-        )
+        saved = {key: value for key, value in turn.items() if key != "task"}
+        self.store.save_turn(saved)
+        # 存储会分配新版本；后续回调必须使用已落盘的版本，不能发送旧快照。
+        turn.update(saved)
         if turn["status"] != "running" and self.on_turn_checkpoint:
             self.on_turn_checkpoint(self.public_turn(turn))
         for listener in self.listeners.get(turn["id"], ()):

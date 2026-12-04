@@ -103,9 +103,9 @@ export function StudyAchievements() {
               </span>
             </div>
             <div className={styles.stat}>
-              <span className={styles.label}>连续学习</span>
+              <span className={styles.label}>连续学习/休息</span>
               <span className={styles.value}>
-                {stats?.consecutiveDays ?? "—"}
+                {stats ? `${stats.consecutiveDays}/${stats.restDays}` : "—"}
                 <small>天</small>
               </span>
             </div>

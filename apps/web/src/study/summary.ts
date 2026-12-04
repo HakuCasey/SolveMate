@@ -56,6 +56,10 @@ export function studyOverview(summary: StudySummary) {
   return {
     days,
     consecutiveDays,
+    restDays: summary.rank?.restDays ?? 0,
+    rankMs:
+      summary.rank?.milliseconds ??
+      summary.days.reduce((sum, day) => sum + day.milliseconds, 0),
     longestStreak,
     todayMs: minutes.get(summary.today) ?? 0,
     weekMs: summary.days

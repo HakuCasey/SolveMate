@@ -273,4 +273,12 @@ export interface StudySummary {
   storeId: string;
   today: string;
   days: { date: string; milliseconds: number }[];
+  rank?: {
+    milliseconds: number;
+    restDays: number;
+    decline: { id: string; graceDays: number } | null;
+    acknowledged: string | null;
+  };
 }
+
+export { default as studyPolicy } from "../study-policy.json";

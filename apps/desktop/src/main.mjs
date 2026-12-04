@@ -10,10 +10,12 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  net,
   screen,
   session,
   shell,
 } from "electron";
+import { desktopHttpResponse } from "./http-response.mjs";
 import { desktopAppUpdate } from "./app-update.mjs";
 import { installerTarget } from "./installers.mjs";
 import {
@@ -157,6 +159,8 @@ function installerDownloader(downloadSession) {
 function registerDesktopUpdate(target) {
   const downloadInstaller = installerDownloader(session.defaultSession);
   const update = desktopAppUpdate({
+    request: (url, options) =>
+      desktopHttpResponse((input) => net.request(input), url, options),
     version: app.getVersion(),
     target,
     downloadInstaller: (url, onProgress, signal) =>
@@ -244,14 +248,32 @@ async function startLocalService() {
     await output.close();
   }
   let progressAt = 0;
+  let startupFailure = null;
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (line === "data-copy-progress") progressAt = Date.now();
-    else console.info(line);
+    else {
+      try {
+        const event = JSON.parse(line);
+        if (
+          event.type === "startup-error" &&
+          typeof event.message === "string" &&
+          typeof event.directory === "string"
+        )
+          startupFailure = event;
+      } catch {
+        /* 非结构化服务输出仍写入日志。 */
+      }
+      console.info(line);
+    }
   });
   const exited = processResult(child);
   try {
     await waitForService(serviceUrl(), exited, {
+      // 直接使用 ClientRequest；net.fetch 仍会加载 Node 的 Request/Response。
+      request: (url, options) =>
+        desktopHttpResponse((input) => net.request(input), url, options),
       lastProgress: () => progressAt,
+      startupFailure: () => startupFailure,
     });
   } catch (error) {
     child.kill();
@@ -274,17 +296,35 @@ async function startWithPrompt() {
       return true;
     } catch (error) {
       console.error("Desktop local service failed to start.", error);
-      const result = await dialog.showMessageBox({
-        type: "error",
-        title: "SolveMate 启动失败",
-        message: "本机服务未能启动",
-        detail:
-          error instanceof Error ? error.message : "请重新启动应用后再试。",
-        buttons: ["重试", "退出"],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (result.response === 1) return false;
+      let retry = false;
+      while (!retry) {
+        const result = await dialog.showMessageBox({
+          type: "error",
+          title: "SolveMate 启动失败",
+          message: "本机服务未能启动",
+          detail:
+            error instanceof Error
+              ? `${error.message}${
+                  error.dataDirectory
+                    ? `
+用户数据目录：${error.dataDirectory}`
+                    : ""
+                }`
+              : "请重新启动应用后再试。",
+          buttons: error.dataDirectory
+            ? ["重试", "退出", "打开数据目录"]
+            : ["重试", "退出"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (result.response === 1) return false;
+        retry = result.response === 0;
+        if (result.response === 2 && error.dataDirectory) {
+          const failure = await shell.openPath(error.dataDirectory);
+          if (failure)
+            console.error("Failed to open the user data directory.", failure);
+        }
+      }
     }
   }
   return true;

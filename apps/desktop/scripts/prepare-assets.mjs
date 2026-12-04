@@ -74,6 +74,13 @@ await run(
     join(root, "apps/local/src"),
     "--collect-data",
     "solvemate_local",
+    // 这些脚本由 Hermes 的 Python 单独运行，不能只打入 PyInstaller 模块包。
+    ...["hermes_acp.py", "hermes_gateway.py", "hermes_reasoning.py"].flatMap(
+      (name) => [
+        "--add-data",
+        `${join(root, "apps/local/src/solvemate_local/adapters", name)}:solvemate_local/adapters`,
+      ],
+    ),
     "--collect-data",
     "rapidocr",
     "--collect-data",

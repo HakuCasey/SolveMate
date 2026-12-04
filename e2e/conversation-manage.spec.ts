@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("左键选择页签，右键管理指定对话，归档后可直接恢复", async ({ page }) => {
   await page.goto("/");

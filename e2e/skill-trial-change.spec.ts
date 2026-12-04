@@ -1,6 +1,6 @@
 import { skillFixture } from "../apps/web/src/research/skills.test-support";
 import { conversationFixture, mockAiSettings } from "./helpers/conversation";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./desktop-fixture";
 import { randomUUID } from "node:crypto";
 import type { AppData, TurnInput } from "@solvemate/contracts";
 import { applyRecords } from "../apps/web/src/storage/application-records";

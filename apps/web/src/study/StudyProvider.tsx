@@ -10,6 +10,7 @@ import { useRefreshResource } from "../refresh/useDataRefresh";
 import { checkpointMs, clockSample, StudyClock } from "./clock";
 import { StudyStore, type StudySnapshot } from "./storage";
 import { studyEventWhitelist } from "./policy";
+import { StudyRankNotice } from "./StudyRankNotice";
 
 const Context = createContext<StudyStore | null>(null);
 const empty: StudySnapshot = { summary: null, error: "" };
@@ -22,7 +23,11 @@ export function useStudyTime() {
     store?.snapshot ?? emptySnapshot,
     emptySnapshot,
   );
-  return { ...state, retry: store?.retry };
+  return {
+    ...state,
+    retry: store?.retry,
+    acknowledgeRank: store?.acknowledgeRank,
+  };
 }
 
 export function StudyProvider({
@@ -103,7 +108,10 @@ export function StudyProvider({
         timer = undefined;
         const intervals = clock.drain(clockSample());
         if (intervals.length) void store.enqueue(intervals);
-      } else schedule();
+      } else {
+        schedule();
+        void store.refresh().catch(() => undefined);
+      }
     };
     session.wake = () => {
       if (!clock.active(clockSample())) {
@@ -114,6 +122,23 @@ export function StudyProvider({
       }
       schedule();
     };
+    let dayTimer: ReturnType<typeof setTimeout> | undefined;
+    const nextDay = () => {
+      const now = new Date();
+      const tomorrow = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+      );
+      dayTimer = setTimeout(
+        () => {
+          void store.refresh().catch(() => undefined);
+          nextDay();
+        },
+        tomorrow.getTime() - now.getTime() + 50,
+      );
+    };
+    nextDay();
     void store.start();
     visibility();
     // 高频事件只改内存，不触发保存或重绘，也不监听鼠标移动。
@@ -125,6 +150,7 @@ export function StudyProvider({
     window.addEventListener("pageshow", visibility);
     return () => {
       stopped = true;
+      clearTimeout(dayTimer);
       session.wake = undefined;
       if (timer) clearTimeout(timer);
       for (const event of events) document.removeEventListener(event, activity);
@@ -139,5 +165,10 @@ export function StudyProvider({
     session.clock.configure(allowed, sceneKey, aiEvent, clockSample());
     session.wake?.();
   }, [allowed, sceneKey, aiEvent, session]);
-  return <Context.Provider value={session.store}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={session.store}>
+      {children}
+      <StudyRankNotice />
+    </Context.Provider>
+  );
 }

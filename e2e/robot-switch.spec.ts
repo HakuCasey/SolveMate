@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import type { AppData } from "@solvemate/contracts";
 import { aiSettings } from "../apps/web/src/ai/fixtures.test-support";
 import { mockSameServicePlan } from "./helpers/conversation";

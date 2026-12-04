@@ -85,6 +85,7 @@ def create_app(
     user_directory=None,
     web_directory=None,
     startup_progress=None,
+    startup_failure=None,
 ):
     configured_root = user_directory or os.environ.get("SOLVEMATE_USER_DIR")
     directory = Path(
@@ -277,6 +278,10 @@ def create_app(
             if app.state.user is None:
                 open_directory(location.current)
             yield
+        except (OSError, ValueError, sqlite3.Error, UserDataError) as error:
+            if startup_failure:
+                startup_failure(error, user_root)
+            raise
         finally:
             await close_directory()
 

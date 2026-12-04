@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("各主页面均可打开并导航", async ({ page }) => {
   test.setTimeout(60_000);

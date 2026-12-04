@@ -124,6 +124,7 @@ export function PdfControls({
             </button>
           )}
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               go(Number(input));

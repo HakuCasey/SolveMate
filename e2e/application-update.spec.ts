@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./desktop-fixture";
 import { recordChanges } from "../apps/web/src/storage/application-records";
 
 const headers = { "X-SolveMate-Client": "web" };

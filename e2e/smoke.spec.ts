@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("应用加载并渲染侧边栏功能菜单", async ({ page }) => {
   await page.goto("/");

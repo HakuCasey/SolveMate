@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 
 test("教研室列表、技能和对话现场可独立恢复", async ({ page }) => {
   test.skip(

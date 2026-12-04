@@ -9,7 +9,11 @@ import {
 import { describe, expect, it } from "vitest";
 import { noteContinuationPlugin } from "./note-editor-continuation";
 import { moveNoteImage, noteImageParagraph } from "./note-editor-images";
-import { noteMarkdownPlugin, sameMarkdownContent } from "./note-markdown";
+import {
+  noteMarkdownPlugin,
+  sameMarkdownContent,
+  serializeVisualNote,
+} from "./note-markdown";
 import { markdownImages, rewriteMarkdownImages } from "./note-markdown-images";
 
 const first = "![图 A](uploads/note-images/a.png#solvemate-width=220)";
@@ -115,4 +119,23 @@ it("rewrites image links while preserving formulas and code samples", () => {
     "中文图片",
     "另一张图",
   ]);
+});
+
+describe("可视化笔记正文串行化", () => {
+  it("清空全部正文后不保存 Markdown 的零宽占位字符", () => {
+    const editor = editorWithMarkdown("原有正文");
+    editor.tf.select(editor.api.range([])!);
+    editor.tf.delete();
+    expect(serializeVisualNote(editor)).toBe("");
+    editor.tf.insertNodes({ type: KEYS.p, children: [{ text: "" }] });
+    expect(serializeVisualNote(editor)).toBe("");
+    editor.tf.insertText("继续写");
+    expect(serializeVisualNote(editor)).toContain("继续写");
+  });
+  it("只有图片的正文及正文中的空行仍保留", () => {
+    const editor = editorWithMarkdown(first, true);
+    expect(serializeVisualNote(editor)).toContain("a.png");
+    const paragraphs = editorWithMarkdown("第一段\n\n第二段");
+    expect(serializeVisualNote(paragraphs)).toContain("第一段\n\n第二段");
+  });
 });

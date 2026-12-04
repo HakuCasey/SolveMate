@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./desktop-fixture";
 import { readFileSync } from "node:fs";
 import ppt from "../packages/contracts/ppt-generation.json" with { type: "json" };
 
@@ -6,7 +6,9 @@ test("预置内容实际显示新版 PPT 技能与 SVM 笔记", async ({ page })
   test.setTimeout(60_000);
   // 在首次安装或已明确同步预置内容的实例运行，读取真实保存值，不模拟初始化数据。
   await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "功能菜单" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "功能菜单" }),
+  ).toBeVisible();
   const response = await page.request.get("/local-api/v1/user/state", {
     headers: { "X-SolveMate-Client": "web" },
   });

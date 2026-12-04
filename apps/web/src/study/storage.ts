@@ -229,6 +229,18 @@ export class StudyStore {
       await this.cachePending();
       await this.flushPending();
     }).catch(() => undefined);
+  acknowledgeRank = (eventId: string) =>
+    this.run(async () => {
+      const summary = decode(
+        await (
+          await localRequest("/study/rank-acknowledgement", {
+            method: "POST",
+            body: JSON.stringify({ expectedStoreId: this.storeId, eventId }),
+          })
+        ).json(),
+      );
+      await this.acceptSummary(summary);
+    });
   retry = () =>
     this.run(async () => {
       await this.readCurrent();
