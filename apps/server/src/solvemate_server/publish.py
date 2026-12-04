@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 from pydantic import ValidationError
 
 from .config import Settings
+from .discovery import DiscoveryCatalog
 from .models import (
     CatalogEntry,
     ContentFile,
@@ -206,6 +207,12 @@ def restore_publication(base_url: str, content_dir: Path) -> None:
                 destination = staging / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(fetch(path))
+        if catalog.discovery:
+            for version in catalog.discovery.versions:
+                path = f"discovery/{version}.json"
+                destination = staging / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(fetch(path))
         (staging / "catalog.json").write_bytes(payload)
         ContentRepository(staging).validate()
         staging.rename(content_dir)
@@ -229,6 +236,17 @@ def publish(data_dir: Path, content_dir: Path) -> PublishedCatalog:
             raise ValueError("Tool ID does not match the source catalog.")
         payload = json_bytes(tool)
         tools.append((tool, hashlib.sha256(payload).hexdigest(), payload))
+    discovery_payload = (
+        json_bytes(
+            DiscoveryCatalog.model_validate_json(
+                (data_dir / "discovery.json").read_bytes()
+            )
+        )
+        if definition.discovery
+        else None
+    )
+    if discovery_payload is not None and len(discovery_payload) > 512 * 1024:
+        raise ValueError("Discovery catalog exceeds the supported payload size.")
     content_dir.mkdir(parents=True, exist_ok=True)
     lock = content_dir / ".publish-lock"
     try:
@@ -314,7 +332,23 @@ def publish(data_dir: Path, content_dir: Path) -> PublishedCatalog:
                     updatedAt=tool.updatedAt,
                 )
             )
-        catalog = PublishedCatalog(courses=entries, tools=tool_entries)
+        discovery = None
+        if discovery_payload is not None:
+            version = hashlib.sha256(discovery_payload).hexdigest()
+            parent = content_dir / "discovery"
+            parent.mkdir(exist_ok=True)
+            target = parent / f"{version}.json"
+            if target.exists() and target.read_bytes() != discovery_payload:
+                raise ValueError("Published discovery version is immutable.")
+            if not target.exists():
+                atomic_write(target, discovery_payload)
+            versions = list(previous.discovery.versions) if previous.discovery else []
+            if version not in versions:
+                versions.append(version)
+            discovery = {"version": version, "versions": versions}
+        catalog = PublishedCatalog(
+            courses=entries, tools=tool_entries, discovery=discovery
+        )
         # 完整包全部落盘后才提交新目录；请求始终读到完整的旧目录或新目录。
         atomic_write(content_dir / "catalog.json", json_bytes(catalog))
         logger.info("Published content catalog: courses=%d", len(entries))

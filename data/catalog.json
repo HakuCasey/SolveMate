@@ -84,5 +84,6 @@
     "lecture-development",
     "question-development",
     "question-explanation"
-  ]
+  ],
+  "discovery": true
 }

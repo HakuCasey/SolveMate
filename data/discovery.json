@@ -1,0 +1,382 @@
+{
+  "schema_version": 1,
+  "updated_on": "2026-12-03",
+  "categories": [
+    {
+      "id": "competitions",
+      "title": "竞赛信息",
+      "icon": "trophy"
+    },
+    {
+      "id": "courses",
+      "title": "优质课程",
+      "icon": "graduation"
+    },
+    {
+      "id": "ai-tools",
+      "title": "AI 工具",
+      "icon": "sparkles"
+    },
+    {
+      "id": "research",
+      "title": "科研网站",
+      "icon": "microscope"
+    }
+  ],
+  "entries": [
+    {
+      "id": "cumcm",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生数学建模竞赛",
+      "publisher": "全国大学生数学建模竞赛组委会",
+      "description": "面向大学生的数学建模竞赛，可查看参赛通知、历年赛题与竞赛规范。",
+      "kind": "competition",
+      "tags": [
+        "数学建模",
+        "国赛"
+      ],
+      "url": "https://www.mcm.edu.cn/",
+      "source_url": "https://www.mcm.edu.cn/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "comap-mcm-icm-2027",
+      "categories": [
+        "competitions"
+      ],
+      "title": "美国大学生数学建模竞赛 MCM / ICM",
+      "publisher": "COMAP",
+      "description": "以团队协作完成实际问题的数学建模与论文。2027 年赛程已公布，报名由指导教师完成。",
+      "kind": "competition",
+      "tags": [
+        "数学建模",
+        "美赛"
+      ],
+      "url": "https://www.contest.comap.com/undergraduate/contests/mcm/",
+      "source_url": "https://www.contest.comap.com/undergraduate/contests/mcm/instructions.html",
+      "verified_on": "2026-12-03",
+      "schedule": {
+        "edition": "2027",
+        "starts_at": "2027-01-28T17:00:00-05:00",
+        "ends_at": "2027-02-01T20:00:00-05:00",
+        "registration_deadline": "2027-01-28T15:00:00-05:00"
+      }
+    },
+    {
+      "id": "smartcar",
+      "categories": [
+        "competitions"
+      ],
+      "title": "全国大学生智能汽车竞赛",
+      "publisher": "全国大学生智能汽车竞赛组委会",
+      "description": "围绕智能汽车开展控制、电子与软件工程实践。曾以“恩智浦杯”等冠名举办，具体组别与安排查看当届通知。",
+      "kind": "competition",
+      "tags": [
+        "智能车",
+        "恩智浦杯",
+        "工程实践"
+      ],
+      "url": "https://www.smartcar.zone/",
+      "source_url": "https://www.smartcar.zone/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "robomaster",
+      "categories": [
+        "competitions"
+      ],
+      "title": "RoboMaster 机甲大师高校系列赛",
+      "publisher": "大疆 RoboMaster",
+      "description": "围绕机器人设计、视觉识别、运动控制和团队协作开展竞赛，官网提供规则、公告与技术资料。",
+      "kind": "competition",
+      "tags": [
+        "机器人",
+        "视觉",
+        "控制"
+      ],
+      "url": "https://www.robomaster.com/zh-CN",
+      "source_url": "https://www.robomaster.com/zh-CN",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "innovation-program",
+      "categories": [
+        "competitions"
+      ],
+      "title": "国家级大学生创新创业训练计划（大创）",
+      "publisher": "教育部",
+      "description": "由高校组织的创新训练、创业训练和创业实践项目。申报时间与流程请查看所在学校通知。",
+      "kind": "project",
+      "tags": [
+        "项目计划",
+        "创新创业"
+      ],
+      "url": "https://www.moe.gov.cn/srcsite/A08/s5672/201907/t20190724_392132.html",
+      "source_url": "https://www.moe.gov.cn/srcsite/A08/s5672/201907/t20190724_392132.html",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "andrew-ng-ml",
+      "categories": [
+        "courses"
+      ],
+      "title": "吴恩达 · 机器学习专项课程",
+      "publisher": "DeepLearning.AI / Stanford Online",
+      "description": "学习回归、分类、神经网络、决策树、无监督学习与推荐系统，配合编程练习建立机器学习基础。",
+      "kind": "course",
+      "tags": [
+        "机器学习",
+        "英文",
+        "编程实践"
+      ],
+      "url": "https://www.deeplearning.ai/specializations/machine-learning",
+      "source_url": "https://www.deeplearning.ai/specializations/machine-learning",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "andrew-ng-dl",
+      "categories": [
+        "courses"
+      ],
+      "title": "吴恩达 · 深度学习专项课程",
+      "publisher": "DeepLearning.AI",
+      "description": "从神经网络基础到卷积网络与序列模型，学习训练、调试和构建深度学习系统的方法。",
+      "kind": "course",
+      "tags": [
+        "深度学习",
+        "英文"
+      ],
+      "url": "https://www.deeplearning.ai/specializations/deep-learning",
+      "source_url": "https://www.deeplearning.ai/specializations/deep-learning",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "mit-linear-algebra",
+      "categories": [
+        "courses"
+      ],
+      "title": "MIT 18.06 · 线性代数",
+      "publisher": "MIT OpenCourseWare / Gilbert Strang",
+      "description": "通过矩阵、向量空间与线性变换理解线性代数，课程页提供视频、习题和考试资料。",
+      "kind": "course",
+      "tags": [
+        "线性代数",
+        "英文",
+        "公开课"
+      ],
+      "url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/",
+      "source_url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "harvard-cs50",
+      "categories": [
+        "courses"
+      ],
+      "title": "Harvard CS50 · 计算机科学导论",
+      "publisher": "Harvard University",
+      "description": "介绍计算机科学与编程的基本思想，通过问题集练习算法、数据结构及软件开发。",
+      "kind": "course",
+      "tags": [
+        "计算机基础",
+        "英文",
+        "编程实践"
+      ],
+      "url": "https://cs50.harvard.edu/x/",
+      "source_url": "https://cs50.harvard.edu/x/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "anthropic-pptx",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "PPTX · 演示文稿技能",
+      "publisher": "Anthropic",
+      "description": "用于创建、编辑和分析 PowerPoint。查看原项目中的技能说明、脚本与运行要求，再按所用 Harness 安装。",
+      "kind": "skill",
+      "tags": [
+        "PPT",
+        "Agent Skills"
+      ],
+      "url": "https://github.com/anthropics/skills/tree/main/skills/pptx",
+      "source_url": "https://github.com/anthropics/skills",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "scientific-writing",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scientific Writing · 科研写作技能",
+      "publisher": "K-Dense AI",
+      "description": "围绕证据和引用组织科研写作，辅助论文结构与表达；需按项目说明配置依赖并核实生成内容。",
+      "kind": "skill",
+      "tags": [
+        "论文写作",
+        "Agent Skills"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-writing",
+      "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "scientific-skills",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Scientific Agent Skills · 科研技能库",
+      "publisher": "K-Dense AI",
+      "description": "覆盖文献综述、科学计算、可视化与科研演示的技能集合，可按研究任务查找对应技能。",
+      "kind": "skill",
+      "tags": [
+        "文献综述",
+        "科研",
+        "Agent Skills"
+      ],
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "opencode",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "OpenCode",
+      "publisher": "OpenCode",
+      "description": "开源编程 Agent，可在终端中围绕代码与文件开展任务。服务配置和使用方式以官方文档为准。",
+      "kind": "harness",
+      "tags": [
+        "Harness",
+        "编程"
+      ],
+      "url": "https://opencode.ai/",
+      "source_url": "https://opencode.ai/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "gemini-cli",
+      "categories": [
+        "ai-tools"
+      ],
+      "title": "Gemini CLI",
+      "publisher": "Google",
+      "description": "在终端中使用 AI 辅助构建、调试和部署，官网提供安装文档与扩展目录。",
+      "kind": "harness",
+      "tags": [
+        "Harness",
+        "编程"
+      ],
+      "url": "https://geminicli.com/",
+      "source_url": "https://geminicli.com/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "arxiv",
+      "categories": [
+        "research"
+      ],
+      "title": "arXiv",
+      "publisher": "arXiv",
+      "description": "检索物理、数学、计算机等领域的论文预印本，跟踪新研究；预印本不等同于已通过同行评审。",
+      "kind": "website",
+      "tags": [
+        "论文",
+        "预印本"
+      ],
+      "url": "https://arxiv.org/",
+      "source_url": "https://info.arxiv.org/about/index.html",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "semantic-scholar",
+      "categories": [
+        "research"
+      ],
+      "title": "Semantic Scholar",
+      "publisher": "Ai2",
+      "description": "检索学术论文，查看引用关系与相关研究，帮助定位值得进一步阅读的文献。",
+      "kind": "website",
+      "tags": [
+        "论文",
+        "文献检索"
+      ],
+      "url": "https://www.semanticscholar.org/",
+      "source_url": "https://webflow.semanticscholar.org/about",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "cnipa-patents",
+      "categories": [
+        "research"
+      ],
+      "title": "国家知识产权局 · 专利检索及分析系统",
+      "publisher": "国家知识产权局",
+      "description": "检索专利文献，查看全文、附图与相关信息。使用检索服务需按网站要求注册登录。",
+      "kind": "website",
+      "tags": [
+        "专利",
+        "中文"
+      ],
+      "url": "https://pss-system.cponline.cnipa.gov.cn/conventionalSearch",
+      "source_url": "https://www.cnipa.gov.cn/art/2022/7/26/art_53_176815.html",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "wipo-patentscope",
+      "categories": [
+        "research"
+      ],
+      "title": "PATENTSCOPE · 国际专利检索",
+      "publisher": "世界知识产权组织 WIPO",
+      "description": "检索国际专利申请与各国专利文献，为技术调研和专利检索提供入口。",
+      "kind": "website",
+      "tags": [
+        "专利",
+        "国际检索"
+      ],
+      "url": "https://patentscope.wipo.int/",
+      "source_url": "https://www.wipo.int/en/web/patentscope",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "hugging-face",
+      "categories": [
+        "research",
+        "ai-tools"
+      ],
+      "title": "Hugging Face",
+      "publisher": "Hugging Face",
+      "description": "查找模型、数据集和 Spaces 演示，阅读模型卡与数据集说明，了解使用条件和适用任务。",
+      "kind": "website",
+      "tags": [
+        "模型",
+        "数据集",
+        "演示"
+      ],
+      "url": "https://huggingface.co/",
+      "source_url": "https://huggingface.co/",
+      "verified_on": "2026-12-03"
+    },
+    {
+      "id": "zotero",
+      "categories": [
+        "research"
+      ],
+      "title": "Zotero · 文献管理",
+      "publisher": "Zotero",
+      "description": "收集、整理、标注和引用研究资料，维护写作过程中使用的文献库。",
+      "kind": "website",
+      "tags": [
+        "文献管理",
+        "引用"
+      ],
+      "url": "https://www.zotero.org/",
+      "source_url": "https://www.zotero.org/",
+      "verified_on": "2026-12-03"
+    }
+  ]
+}

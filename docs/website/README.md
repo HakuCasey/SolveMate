@@ -32,3 +32,20 @@ python3 -m http.server 4321 --bind 127.0.0.1 --directory dist/website
 在仓库的 **Settings → Pages** 中将 **Source** 设为 **GitHub Actions**。官网文件或社区内容更新合入 `main` 后，**Publish website** 会自动部署。也可以从 **Actions → Publish website** 手动运行。运行完成后可从部署记录中打开官网地址。
 
 发布流程只上传 `dist/website/`。其中 `community/` 由现有发布命令生成，包含公开目录、课程包和教研工具。每次发布前会从 Pages 读取上一份目录并校验其列出的文件，保留已发布的历史版本。
+
+## 发布发现目录
+
+公开源文件为 `data/discovery.json`，发布开关位于 `data/catalog.json`。修改条目时保留稳定 ID，只有核实过来源后才更新核实日期。将内容变更合入 `main` 后，现有 **Publish website** 自动校验并发布，无需发布新版安装包。
+
+客户端先读取 `https://hakucasey.github.io/SolveMate/community/catalog.json` 中的 `discovery.version`，再按需获取 `discovery/{version}.json`。版本为快照内容的 SHA-256。发布器先写入快照，再替换总目录，并保留历史版本。源文件无效或历史内容校验失败时停止发布。
+
+用户每次进入「发现」或点击订阅旁的刷新图标时检查更新；版本相同不重复下载。页面停留期间不自动刷新。
+
+本地复现官网内容构建：
+
+```sh
+node scripts/build-website.mjs
+apps/server/.venv/bin/solvemate-publish --data-dir data --content-dir dist/website/community --previous-url https://hakucasey.github.io/SolveMate/community
+```
+
+部署完成后，核对公网总目录的发现版本及对应快照哈希，再用客户端刷新确认可见。网站版本、发现内容版本与桌面安装包版本各自维护，发布发现内容不改变安装包下载版本。

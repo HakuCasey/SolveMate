@@ -122,3 +122,11 @@ python -m build --wheel --no-isolation
 - `GET /api/v1/tools/{id}/versions/{version}/download` 下载指定版本 JSON，响应提供 ETag 和 SHA-256。
 
 客户端校验完整文件后再保存，失败不替换已有工具。工具的 Skill 和模板共用一个发布版本。
+
+## 发布发现内容
+
+`data/catalog.json` 中的 `discovery: true` 将 `data/discovery.json` 纳入同一次发布。维护者编辑分类及条目后执行原有 `solvemate-publish`，网页刷新发现目录即可获取更新，无须重建客户端。目录包含稳定 ID、分类引用、官网、来源与核实日期，比赛时间需要明确时区。来源核实日期只在人工核实后更新，不能用构建时间代替。
+
+总目录的 `discovery.version` 指向 `discovery/{SHA-256}.json`，`versions` 保留已发布快照。API 与官网静态目录使用相同布局。源数据校验失败不替换总目录；客户端校验哈希后更新缓存，网络失败保留上次有效内容。`--previous-url` 同时恢复旧发现版本。分类排序取数组顺序，资源可通过 `categories` 关联多个分类；撤下资源从下一版目录移除，既有社区资料和技能不受影响。
+
+网站发布与客户端检查方式见 [官网发布说明](../../docs/website/README.md#发布发现目录)。外部技能链接不代表 SolveMate 已安装或支持直接执行该技能。

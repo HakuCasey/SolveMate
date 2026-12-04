@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
+from .discovery import DiscoveryCatalog
 from .models import CatalogEntry, PublishedCatalog, ReleaseManifest, TeachingTool
 
 
@@ -106,8 +107,25 @@ class ContentRepository:
         except (OSError, ValidationError) as error:
             raise RepositoryError("Published tool is invalid.") from error
 
+    def discovery_release(self, version: str) -> DiscoveryCatalog:
+        release = self.catalog().discovery
+        if not release or version not in release.versions:
+            raise ContentNotFound("Discovery version has not been published.")
+        if not (self.root / "discovery" / f"{version}.json").is_file():
+            raise ContentNotFound("Discovery version was not found.")
+        try:
+            payload = self._path("discovery", f"{version}.json").read_bytes()
+            if hashlib.sha256(payload).hexdigest() != version:
+                raise RepositoryError("Discovery checksum does not match.")
+            return DiscoveryCatalog.model_validate_json(payload)
+        except (OSError, ValidationError) as error:
+            raise RepositoryError("Published discovery catalog is invalid.") from error
+
     def validate(self) -> PublishedCatalog:
         catalog = self.catalog()
+        if catalog.discovery:
+            for version in catalog.discovery.versions:
+                self.discovery_release(version)
         for course in catalog.courses:
             for version in course.versions:
                 self.release(course, version)

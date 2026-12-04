@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .config import Settings
+from .discovery import DiscoveryCatalog
 from .models import (
     CatalogEntry,
     CatalogResponse,
@@ -115,6 +116,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/catalog.json", include_in_schema=False)
     def published_catalog(request: Request):
         return cached_json(request, repository.catalog())
+
+    @app.get("/api/v1/discovery/{version}.json", response_model=DiscoveryCatalog)
+    def discovery(
+        version: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")], request: Request
+    ):
+        return cached_json(
+            request, repository.discovery_release(version), immutable=True
+        )
 
     @app.get("/api/v1/courses", response_model=CatalogResponse)
     def courses(request: Request):

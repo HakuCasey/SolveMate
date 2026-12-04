@@ -105,7 +105,23 @@ class ToolCatalogEntry(Model):
     updatedAt: int = Field(ge=0)
 
 
+class DiscoveryRelease(Model):
+    version: Digest
+    versions: list[Digest] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def valid_versions(self):
+        if self.version not in self.versions or len(set(self.versions)) != len(
+            self.versions
+        ):
+            raise ValueError(
+                "Discovery versions must be unique and include the current version."
+            )
+        return self
+
+
 class SourceCatalog(Model):
+    discovery: bool = False
     schema_version: Literal[1]
     courses: list[CourseSpec] = Field(min_length=1)
     tools: list[Identifier] = Field(default_factory=list)
@@ -155,6 +171,7 @@ class CatalogEntry(Model):
 
 
 class PublishedCatalog(Model):
+    discovery: DiscoveryRelease | None = None
     schema_version: Literal[1] = 1
     courses: list[CatalogEntry]
     tools: list[ToolCatalogEntry] = Field(default_factory=list)

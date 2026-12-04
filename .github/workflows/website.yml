@@ -10,6 +10,7 @@ on:
       - apps/desktop/src/installers.mjs
       - data/**
       - apps/server/src/**
+      - apps/server/tests/**
       - apps/server/pyproject.toml
       - apps/server/requirements.lock
       - docs/product/manual/images/overview.jpg
@@ -49,6 +50,7 @@ jobs:
         run: |
           python -m pip install -r apps/server/requirements.lock
           python -m pip install --no-deps --no-build-isolation ./apps/server
+          python -m pytest apps/server/tests
           solvemate-publish --data-dir data --content-dir dist/website/community --previous-url "${PAGES_URL%/}/community"
       - uses: actions/upload-pages-artifact@v4
         with:
