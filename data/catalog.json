@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "courses": [
+    {
+      "id": "calculus",
+      "title": "高等数学",
+      "description": "原创高等数学示例资料及配套课程记忆。",
+      "release": "example-3",
+      "published_on": {
+        "textbooks": "2026-11-28"
+      },
+      "files": [
+        {
+          "id": "B001",
+          "kind": "textbook",
+          "path": "textbooks/primer.md"
+        },
+        {
+          "id": "calculus-learning-points",
+          "kind": "learning-points",
+          "path": "memory/learning-points.json"
+        },
+        {
+          "id": "calculus-discussion-points",
+          "kind": "discussion-points",
+          "path": "memory/discussion-points.json"
+        },
+        {
+          "id": "B001-pdf",
+          "kind": "textbook-pdf",
+          "path": "textbooks/primer.pdf"
+        },
+        {
+          "id": "B001-pages",
+          "kind": "textbook-pages",
+          "path": "textbooks/primer.pages.json"
+        }
+      ]
+    },
+    {
+      "id": "c-language",
+      "title": "C 语言",
+      "description": "原创C 语言示例资料及配套课程记忆。",
+      "release": "example-3",
+      "published_on": {
+        "textbooks": "2026-11-28"
+      },
+      "files": [
+        {
+          "id": "CB001",
+          "kind": "textbook",
+          "path": "textbooks/primer.md"
+        },
+        {
+          "id": "c-language-learning-points",
+          "kind": "learning-points",
+          "path": "memory/learning-points.json"
+        },
+        {
+          "id": "c-language-discussion-points",
+          "kind": "discussion-points",
+          "path": "memory/discussion-points.json"
+        },
+        {
+          "id": "CB001-pdf",
+          "kind": "textbook-pdf",
+          "path": "textbooks/primer.pdf"
+        },
+        {
+          "id": "CB001-pages",
+          "kind": "textbook-pages",
+          "path": "textbooks/primer.pages.json"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    "lecture-development",
+    "question-development",
+    "question-explanation"
+  ],
+  "discovery": true
+}
