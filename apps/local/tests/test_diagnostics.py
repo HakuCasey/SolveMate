@@ -45,13 +45,13 @@ def test_rotation_cleanup_and_write_failure(tmp_path, monkeypatch):
     log = diagnostics.DiagnosticLog(tmp_path)
     log.directory.mkdir()
     stale = log.directory / f"error_{date.today() - timedelta(days=14)}.log"
-    stale.write_text("old")
+    stale.write_text("old", encoding="utf-8")
     other = log.directory / "personal.log"
-    other.write_text("keep")
+    other.write_text("keep", encoding="utf-8")
     monkeypatch.setattr(diagnostics, "MAX_BYTES", 200)
     for i in range(40):
         log.record("generate_reply", "timeout", turnId=str(i))
-    assert not stale.exists() and other.read_text() == "keep"
+    assert not stale.exists() and other.read_text(encoding="utf-8") == "keep"
     assert len(list(log.directory.glob("error_*"))) == 2
     rows, available = log.recent()
     assert available and rows[0]["turnId"] == "39"
@@ -59,7 +59,7 @@ def test_rotation_cleanup_and_write_failure(tmp_path, monkeypatch):
         (int(row["turnId"]) for row in rows), reverse=True
     )
     blocked = tmp_path / "blocked"
-    blocked.write_text("file")
+    blocked.write_text("file", encoding="utf-8")
     other_log = diagnostics.DiagnosticLog(blocked)
     other_log.record("save", "local_storage_failed")
     assert other_log.recent() == ([], False)

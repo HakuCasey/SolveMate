@@ -48,7 +48,9 @@ def test_copy_includes_last_save_and_reopens_from_new_directory(tmp_path):
             )
             for folder in ["uploads", "community", "ai", "backups"]:
                 for root in (old, new):
-                    assert (root / folder / "test.txt").read_text() == "kept"
+                    assert (root / folder / "test.txt").read_text(
+                        encoding="utf-8"
+                    ) == "kept"
 
 
 def test_cancel_empty_switch_and_return_to_existing_data(tmp_path):
@@ -77,11 +79,11 @@ def test_directory_validation_and_failed_switch_keeps_original(tmp_path):
             assert change(client, invalid).status_code == 422
         assert change(client, new).is_success
         new.mkdir()
-        (new / "precious.txt").write_text("keep")
+        (new / "precious.txt").write_text("keep", encoding="utf-8")
     with open_service(old) as client:
         info = client.get(DIRECTORY).json()
         assert info["current"] == str(old) and info["error"] and info["pending"] is None
-        assert (new / "precious.txt").read_text() == "keep"
+        assert (new / "precious.txt").read_text(encoding="utf-8") == "keep"
         assert (old / "app.sqlite3").is_file()
 
 

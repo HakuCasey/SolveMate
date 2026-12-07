@@ -19,7 +19,7 @@ def conversation(ident):
         (
             Path(__file__).resolve().parents[3]
             / "packages/contracts/fixtures/ai-metadata.json"
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     value = deepcopy(
         next(
@@ -157,7 +157,7 @@ def test_upgrade_cleans_queue_executions_materials_and_is_repeatable(tmp_path):
     assert not user.needs_upgrade()
     assert (tmp_path / "backups/before-question-retirement/app.sqlite3").is_file()
     backup = next((tmp_path / "backups").glob("before-records-v8-*.json"))
-    assert json.loads(backup.read_text())["appData"] == original
+    assert json.loads(backup.read_text(encoding="utf-8"))["appData"] == original
     user.close()
 
 

@@ -108,7 +108,7 @@ def test_mac_file_folder_uri_relative_and_web_use_arguments(tmp_path, monkeypatc
     monkeypatch.setattr(native_paths.sys, "platform", "darwin")
     monkeypatch.setattr(native_paths, "command", launch)
     file = tmp_path / "结果 $(touch nope).pdf"
-    file.write_text("test")
+    file.write_text("test", encoding="utf-8")
     for target in (str(file), file.as_uri(), file.name):
         asyncio.run(native_paths.open_target(target, str(tmp_path)))
         assert calls[-1] == ["open", "-R", str(file)]
@@ -134,7 +134,7 @@ def test_directory_picker_cancel_and_windows_select(tmp_path, monkeypatch):
         monkeypatch.setattr(native_paths.sys, "platform", platform)
         assert asyncio.run(native_paths.choose_directory()) == ""
     file = tmp_path / "result.exe"
-    file.write_text("never run")
+    file.write_text("never run", encoding="utf-8")
     asyncio.run(native_paths.open_target(str(file)))
     assert calls[-1] == ["explorer.exe", f"/select,{file}"]
 
@@ -401,7 +401,7 @@ def test_open_program_is_rejected_but_reveal_and_copy_remain_available(
     monkeypatch.setattr(native_paths, "command", launch)
     for name in ("program.exe", "script.command", "tool"):
         file = tmp_path / name
-        file.write_text("do not execute")
+        file.write_text("do not execute", encoding="utf-8")
         if name == "tool":
             file.chmod(0o755)
         with pytest.raises(UserDataError, match="程序或脚本"):

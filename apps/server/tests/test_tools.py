@@ -60,7 +60,9 @@ def test_removed_skill_is_not_listed_or_downloadable(client, content_settings):
     definition = content_settings.data_dir / "catalog.json"
     catalog = json.loads(definition.read_text(encoding="utf-8"))
     source = content_settings.data_dir / "tools" / "lecture-development.json"
-    skill = json.loads((source.parent / "question-development.json").read_text())
+    skill = json.loads(
+        (source.parent / "question-development.json").read_text(encoding="utf-8")
+    )
     skill.update(id="lecture-development", title="讲义研发")
     source.write_text(json.dumps(skill, ensure_ascii=False), encoding="utf-8")
     catalog["tools"].append(skill["id"])

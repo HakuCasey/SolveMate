@@ -229,13 +229,13 @@ def test_retired_question_versions_are_removed_from_catalog_and_disk(content_set
     shutil.copytree(
         root / "courses" / original.course.id / original.latest_version, folder
     )
-    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     manifest["files"].append({"kind": "questions", "path": "questions/questions.json"})
-    (folder / "manifest.json").write_text(json.dumps(manifest))
-    catalog = json.loads((root / "catalog.json").read_text())
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))
     catalog["courses"][0]["versions"].append(retired)
     catalog["courses"][0]["publication_dates"][retired] = {"questions": "2026-11-28"}
-    (root / "catalog.json").write_text(json.dumps(catalog))
+    (root / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
     result = publish(content_settings.data_dir, root)
     assert retired not in result.courses[0].versions
     assert not folder.exists()

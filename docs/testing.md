@@ -24,6 +24,12 @@
 
 浏览器结果保存在 `test-results/final-review-20261207/`，独立数据保留在 `.debug-instances/4213/user/`，均不提交个人数据。此次没有重跑真实 AI、整套桌面端到端或 Windows 真机验收，既有结果仍见下方对应记录。提交代码不会生成或发布新的桌面安装包；官网按现有 `main` 推送工作流更新。
 
+### Windows 远端检查中的编码遗漏
+
+提交 `2c2261c` 的远端 Windows 检查在社区服务测试阶段失败：`test_retired_question_versions_are_removed_from_catalog_and_disk` 和 `test_removed_skill_is_not_listed_or_downloadable` 用 `Path.read_text()` 读取 UTF-8 中文 JSON，却未声明编码，Windows Python 3.12 按系统 `cp1252` 解码后抛出 `UnicodeDecodeError`。这两条测试未执行到原有发布行为断言，不能按业务功能失败或通过处理。原始结果为 41 项通过、2 项失败，见 [远端失败步骤](https://github.com/HakuCasey/SolveMate/actions/runs/47747233759/job/146391722435)。
+
+复核本机与社区服务的文本读写后，在 6 个测试文件的 17 处 `read_text`／`write_text` 补齐 UTF-8，包括题目库退役、技能退役、诊断、输出路径与数据目录样本。未修改系统默认编码或 CI 环境变量，也未跳过失败用例。额外将 `Path` 的未指定编码模拟为 `cp1252`，社区服务原有 43 项测试全部通过；本机服务完整测试再次通过（565 项通过、3 项按开关跳过）。Windows 实际结果仍以补充提交触发的远端检查为准。
+
 ## Web 七项共用修复回归（2026-12-07）
 
 桌面发现的七项共用问题已在独立 Chromium 网页实例逐项复测通过，包含真实 DSH 停止及队列发送、DSH/Hermes 切换、公式光标、立即刷新/关闭标签页保存草稿、学习段位、PDF 页码及空笔记。公式操作连续三次通过。本轮无业务代码修改。
