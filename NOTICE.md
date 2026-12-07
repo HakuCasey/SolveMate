@@ -14,8 +14,6 @@ SolveMate 是一款面向自学的开源应用。项目采用 [MIT 许可证](LI
 
 项目开发使用了 AI 辅助工具。当前示例教材、笔记、技能与课程记忆含 AI 辅助生成的内容，不对应某一本商业教材。内容可作为演示和学习讨论材料；发现错误时，欢迎通过仓库 Issue 或 Pull Request 提交具体位置和修改建议。
 
-## 参考项目
+## 第三方名称声明
 
-交互和会话配置设计参考了 Codex、OpenCode、OpenClaw、Hermes 等工具，具体参考链接见特性设计文档。DeepSeek Harness、Hermes 与 Codex 已接入，其他参考工具尚未接入。设计参考和服务接入不表示得到其作者的认可或支持。相关名称归各自权利人所有。
-
-本项目采用与 [OpenCode](https://github.com/anomalyco/opencode/blob/dev/LICENSE)、[OpenClaw](https://github.com/openclaw/openclaw/blob/main/LICENSE) 相同的 MIT 许可类型；版权署名与代码归属分别维护。
+DeepSeek Harness、Hermes、Codex 等已接入的第三方工具名称归各自权利人所有；服务接入不表示获得其作者的认可或支持。

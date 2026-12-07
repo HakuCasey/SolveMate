@@ -4,6 +4,7 @@ import {
   _electron,
   request as requests,
   type ElectronApplication,
+  type Page,
 } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 import { appendFileSync } from "node:fs";
@@ -11,23 +12,91 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { recordChanges } from "../apps/web/src/storage/application-records";
 
-export { expect };
+export { expect, _electron };
 export type {
   Page,
   Locator,
   BrowserContext,
   APIRequestContext,
+  ElectronApplication,
 } from "@playwright/test";
-const desktop = process.env.SOLVEMATE_E2E_DESKTOP === "1";
-const origin = "http://127.0.0.1:43127";
+export const desktop = process.env.SOLVEMATE_E2E_DESKTOP === "1";
+const rawOrigin = desktop
+  ? "http://127.0.0.1:43127"
+  : (process.env.SOLVEMATE_E2E_BASE_URL ?? "http://127.0.0.1:4174");
+export const origin = (() => {
+  try {
+    return new URL(rawOrigin).origin;
+  } catch {
+    return rawOrigin.replace(/\/+$/, "");
+  }
+})();
+export function isOfficialWebOrigin(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return (
+      parsed.port === "4173" &&
+      ["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname)
+    );
+  } catch {
+    return true;
+  }
+}
+// 共用用例在网页版会写入大量用户数据，只允许显式声明且非 4173 的独立实例。
+export const writableInstance =
+  desktop ||
+  (process.env.SOLVEMATE_E2E_ISOLATED === "1" && !isOfficialWebOrigin(origin));
+
+/** 读取已初始化的用户状态；全新数据目录尚未生成初始状态时先打开应用完成初始化。 */
+export async function fetchInitializedState(
+  page: Page,
+  headers: Record<string, string>,
+) {
+  let response = await page.request.get("/local-api/v1/user/state", {
+    headers,
+  });
+  let snapshot = response.ok() ? await response.json() : { value: null };
+  if (snapshot.value === null) {
+    // Web 用临时页初始化存储，不把默认页签和计时器带入被测页面。
+    // 安装版的首窗由 Electron 管理，继续使用已有窗口。
+    const bootstrap = desktop ? page : await page.context().newPage();
+    try {
+      await bootstrap.goto(`${origin}/`);
+      await expect
+        .poll(async () => {
+          response = await page.request.get("/local-api/v1/user/state", {
+            headers,
+          });
+          if (!response.ok()) return false;
+          snapshot = await response.json();
+          return snapshot.value !== null;
+        })
+        .toBe(true);
+    } finally {
+      if (bootstrap !== page) await bootstrap.close();
+    }
+  }
+  return snapshot;
+}
 
 // 共用业务用例在安装版真实窗口执行。仅将测试代码中的相对 URL 转成完整地址，
 // 不改应用请求、页面状态或桌面桥接；Electron launch 本身没有 baseURL 选项。
-export const test = base.extend<{ desktopApp: ElectronApplication }>(
+// 网页版运行同一批用例；请求 desktopApp 的用例只属于安装版，自动跳过。
+// nativeApp 供共用用例在安装版中调整真实窗口，网页版为 null。
+export const test = base.extend<{
+  launchDesktopApp: boolean;
+  desktopApp: ElectronApplication;
+  nativeApp: ElectronApplication | null;
+}>(
   desktop
     ? {
+        launchDesktopApp: [true, { option: true }],
         desktopApp: [
-          async ({}, use, testInfo) => {
+          async ({ launchDesktopApp }, use, testInfo) => {
+            if (!launchDesktopApp) {
+              await use(undefined as never);
+              return;
+            }
             const directory = resolve(
               process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
                 ".debug-instances/desktop-suite",
@@ -204,6 +273,9 @@ export const test = base.extend<{ desktopApp: ElectronApplication }>(
           },
           { auto: true, timeout: 160_000 },
         ],
+        nativeApp: async ({ desktopApp }, use) => {
+          await use(desktopApp);
+        },
         context: async ({ desktopApp }, use) => {
           await use(desktopApp.context());
         },
@@ -225,10 +297,56 @@ export const test = base.extend<{ desktopApp: ElectronApplication }>(
         },
       }
     : {
-        desktopApp: async () => {
-          throw new Error(
-            "Desktop operations require playwright.desktop.config.ts.",
-          );
+        launchDesktopApp: [true, { option: true }],
+        desktopApp: async ({}, use, testInfo) => {
+          testInfo.skip(true, "需要桌面安装版窗口");
+          await use(undefined as never);
+        },
+        nativeApp: async ({}, use) => {
+          await use(null);
+        },
+        page: async ({ page }, use) => {
+          // 与桌面首窗一致，隔离实例先完成初始数据准备，测试才能读取并构造业务对象。
+          if (writableInstance)
+            await fetchInitializedState(page, { "X-SolveMate-Client": "web" });
+          await use(page);
         },
       },
 );
+
+/** 安装版调整真实 BrowserWindow，网页版调整浏览器视口。 */
+export async function resizeWindow(
+  page: Page,
+  app: ElectronApplication | null,
+  width: number,
+  height: number,
+) {
+  if (!app) return page.setViewportSize({ width, height });
+  await app.evaluate(
+    ({ BrowserWindow }, size) =>
+      BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]),
+    [width, height],
+  );
+}
+
+/** 安装版新开应用窗口，网页版新开同一浏览器上下文中的标签页。 */
+export async function openSecondWindow(
+  page: Page,
+  app: ElectronApplication | null,
+): Promise<Page> {
+  if (!app) {
+    const second = await page.context().newPage();
+    await second.goto(origin);
+    return second;
+  }
+  const ready = app.waitForEvent("window");
+  await app.evaluate(async ({ BrowserWindow }, url) => {
+    const second = new BrowserWindow({
+      width: 1280,
+      height: 800,
+      webPreferences: { contextIsolation: true, sandbox: true },
+    });
+    await second.loadURL(url);
+  }, `${origin}/`);
+  return ready;
+}

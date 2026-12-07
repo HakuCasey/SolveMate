@@ -1,10 +1,13 @@
 appId: com.hakucasey.solvemate
 productName: SolveMate
 asar: true
+asarUnpack:
+  - native/build/Release/*.node
 directories:
   output: out
 files:
   - src/**
+  - native/build/Release/window.node
   - package.json
 extraResources:
   - from: resources/web

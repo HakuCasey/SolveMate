@@ -6,7 +6,7 @@
 
 ## 安装与启动
 
-要求 Python 3.12 或以上。本轮使用 Python 3.14 验证。在仓库根目录进入后端目录：
+要求 Python 3.12 或以上。在仓库根目录进入后端目录：
 
 ```bash
 cd apps/server
@@ -18,7 +18,7 @@ solvemate-publish
 uvicorn solvemate_server.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-`requirements.lock` 锁定本次验证的运行、测试与构建依赖。修改依赖时在独立虚拟环境中安装 `-e ".[dev]"`，验证后重新生成锁定文件。`.venv` 是自动生成的本地依赖目录，不提交 Git。
+`requirements.lock` 锁定运行、测试与构建依赖。修改依赖时在独立虚拟环境中安装 `-e ".[dev]"`，验证后重新生成锁定文件。`.venv` 是自动生成的本地依赖目录，不提交 Git。
 
 体验完整应用前，在该虚拟环境中执行 `python -m pip install -r ../local/requirements.lock` 安装本机 AI 服务的额外依赖。随后也可在仓库根目录执行 `npm start`，由脚本构建网页、发布内容并同时启动网页、社区内容和本机 AI 三个服务；按 `Ctrl+C` 会一起停止。此时无需另外执行上面的发布和 Uvicorn 命令。
 
@@ -79,7 +79,7 @@ memory/discussion-points.json
 
 目录、版本清单和下载支持 `ETag` / `If-None-Match`，未变化时返回 304。目录和 `latest` 入口要求重新验证缓存；固定哈希版本可以长期缓存。ZIP 下载支持 `HEAD`、字节范围请求和 `If-Range`，可以对同一固定版本续传。
 
-客户端接入时，应先下载到临时位置，校验包大小和 SHA-256，再校验并导入原文件，完整保存成功后才切换本地使用版本。下载失败保留已有内容；网页已实现这些步骤，个人记录与下载内容分别保存。
+客户端接入时，应先下载到临时位置，校验包大小和 SHA-256，再校验并导入原文件，完整保存成功后才切换本地使用版本。下载失败保留已有内容；用户数据与下载内容分别保存。
 
 ## 配置与部署
 
@@ -128,4 +128,4 @@ python -m build --wheel --no-isolation
 
 总目录的 `discovery.version` 指向 `discovery/{SHA-256}.json`，`versions` 保留已发布快照。API 与官网静态目录使用相同布局。源数据校验失败不替换总目录；客户端校验哈希后更新缓存，网络失败保留上次有效内容。`--previous-url` 同时恢复旧发现版本。分类排序取数组顺序，资源可通过 `categories` 关联多个分类；撤下资源从下一版目录移除，既有社区资料和技能不受影响。
 
-网站发布与客户端检查方式见 [官网发布说明](../../docs/website/README.md#发布发现目录)。外部技能链接不代表 SolveMate 已安装或支持直接执行该技能。
+网站发布与客户端检查方式见 [官网发布说明](../../docs/website/README.md#发布发现目录)。发现目录中的外部技能链接仅供查阅，不会自动安装到本机。

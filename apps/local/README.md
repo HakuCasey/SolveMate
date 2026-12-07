@@ -1,6 +1,6 @@
 # SolveMate 本机服务
 
-本服务在用户电脑上连接已安装的 DeepSeek Harness、Hermes 或 Codex，负责 Harness 进程、模型选项、会话绑定、执行记录和权限确认，并提供个人记录、上传资料和已下载课程的本机保存与处理。社区内容服务仍位于 `apps/server/`，个人问题和资料不经过社区内容服务。
+本服务在用户电脑上连接已安装的 DeepSeek Harness、Hermes 或 Codex，负责 Harness 进程、模型选项、会话绑定、执行记录和权限确认，并提供用户数据、上传资料和已下载课程的本机保存与处理。社区内容服务仍位于 `apps/server/`，个人问题和资料不经过社区内容服务。
 
 ## 启动
 
@@ -31,7 +31,7 @@ apps\server\.venv\Scripts\python.exe -m uvicorn solvemate_local.main:create_app 
 在 SolveMate 的“系统设置 → AI 配置”中选择 DeepSeek Harness、检测连接，再选择实际返回的模型和推理强度并保存。正常情况下通过 PATH 查找 `dsh`，页面不显示安装路径；命令缺失时显示路径输入框，填入对应系统的默认安装位置并自动检测一次；默认位置仍找不到程序时再提示用户修改。模型列表不代表每个模型的鉴权和额度均已验证；实际提问失败时会保留问题并显示错误。
 
 - macOS 与 Windows：优先使用 PATH 中的 `dsh` 命令。未注册命令时尝试默认安装位置：macOS 为 `/Applications/DeepSeek Harness.app`；Windows 为系统用户程序目录下的 `DeepSeek Harness`，通常是 `%LOCALAPPDATA%\Programs\DeepSeek Harness`，支持系统目录重定向。默认位置也未找到时，可手动填写实际位置。
-- 手动路径支持 macOS 的 `.app` 或包内命令，以及 Windows 的 `DeepSeek Harness.exe`、安装目录或社区 `dsh.cmd`。不扫描整个磁盘，也不修改系统命令注册；第三方 `.cmd`、`.bat` 暂不支持。
+- 手动路径支持 macOS 的 `.app` 或包内命令，以及 Windows 的 `DeepSeek Harness.exe`、安装目录或官方 `dsh.cmd`。不扫描整个磁盘，也不修改系统命令注册；第三方 `.cmd`、`.bat` 暂不支持。
 - 模型标识按运行时返回值保存，不根据显示名称拼接。
 - 连接检测不发起模型推理。真实提问会使用所选模型服务，遵循该服务的用量规则。
 
@@ -39,7 +39,7 @@ apps\server\.venv\Scripts\python.exe -m uvicorn solvemate_local.main:create_app 
 
 通过原生 `hermes acp` 接入回复、工具和会话恢复。连接检测通过安装自身的 SDK 读取模型目录，不创建检测会话；模型编号与 ACP 保持一致。正式提问在创建原生会话时显式指定所选模型，再由 ACP 加载同一编号，避免先初始化 Hermes 的全局默认模型。先运行 `hermes acp --check` 确认 ACP 依赖，再在 SolveMate 检测连接、选择模型并保存；原生 Gateway SDK 或严格加载能力不支持时，按提示更新 Hermes。
 
-优先使用 PATH 中的原生 `hermes` 命令。找不到时，macOS 尝试 `~/.local/bin/hermes`，Windows 尝试 `%LOCALAPPDATA%/hermes/bin/hermes.exe`，对应社区源码安装器的 CLI 位置。其他位置可手动填写；Windows MSIX 安装优先使用系统执行别名。不通过 shell 执行 `.cmd`、`.bat`，也不跨 Windows 与 WSL 查找程序。
+优先使用 PATH 中的原生 `hermes` 命令。找不到时，macOS 尝试 `~/.local/bin/hermes`，Windows 尝试 `%LOCALAPPDATA%/hermes/bin/hermes.exe`，对应官方源码安装器的 CLI 位置。其他位置可手动填写；Windows MSIX 安装优先使用系统执行别名。不通过 shell 执行 `.cmd`、`.bat`，也不跨 Windows 与 WSL 查找程序。
 
 配置目录取本机服务继承的 `HERMES_HOME`，未设置时遵循 Hermes 平台默认与 `HERMES_DATA_DIR_SUFFIX`。SolveMate 不导入 Hermes 的 Python 包、不复制密钥、不修改其全局默认模型。退出只关闭 SolveMate 持有的 ACP 客户端，不直接停止用户自己的 Gateway。
 
@@ -49,7 +49,7 @@ apps\server\.venv\Scripts\python.exe -m uvicorn solvemate_local.main:create_app 
 
 检测读取账号状态、当前模型配置和分页模型目录，不创建 thread 或请求模型。当前配置的自定义模型未在目录列出时，保留该模型，不推测其他模型或其推理选项。目录不代表每个模型的权限和额度都已验证，真实调用结果以执行状态为准。
 
-优先通过 PATH 查找 `codex`。找不到时显示 CLI 路径，默认候选为 `~/.local/bin/codex`，Windows 为 `~/.local/bin/codex.exe`，实际安装位置可以修改。Windows 的社区 npm 命令若是 `.cmd`，只查找对应 npm 包的原生 `codex.exe`，不通过 shell 执行批处理；仅安装在 WSL 内的程序不能由 Windows 本机服务直接调用。
+优先通过 PATH 查找 `codex`。找不到时显示 CLI 路径，默认候选为 `~/.local/bin/codex`，Windows 为 `~/.local/bin/codex.exe`，实际安装位置可以修改。Windows 的官方 npm 命令若是 `.cmd`，只查找对应 npm 包的原生 `codex.exe`，不通过 shell 执行批处理；仅安装在 WSL 内的程序不能由 Windows 本机服务直接调用。
 
 正式对话使用原生 thread，模型与推理强度按轮传入；恢复保留 thread 编号，停止使用该轮的原生 turn 编号。正文按原生增量显示，并以最终消息校正。权限只提供当前操作或当前轮次的决定，不提供会话级授权。无法完整显示的超长权限内容仅提供拒绝，未支持的客户端请求明确返回错误。
 
@@ -67,15 +67,15 @@ DSH 与 Hermes 的检测只读取协议与模型目录，不创建或恢复检�
 
 本机服务按其继承的 `DSH_HOME` 定位配置，未设置时使用当前用户的 `.dsh`。macOS 和 Windows 使用相同规则；其他进程单独设置的环境变量不会自动传给 SolveMate。
 
-当前复用桌面配置 `profiles/desktop/cordis.patch.yml` 中 `@deepseek-ai/dsh-llm-pi-ai` 的模型提供方设置。ACP 的有效配置通过 DSH 社区 `--dump-config` 获取；保留 ACP 与共享配置中的已有提供方，同名配置以 ACP 的有效值为准。桌面界面插件和其他设置不进入本机 Host。
+当前复用桌面配置 `profiles/desktop/cordis.patch.yml` 中 `@deepseek-ai/dsh-llm-pi-ai` 的模型提供方设置。ACP 的有效配置通过 DSH 官方 `--dump-config` 获取；保留 ACP 与共享配置中的已有提供方，同名配置以 ACP 的有效值为准。桌面界面插件和其他设置不进入本机 Host。
 
-运行时通过社区 `--patch` 加载提供方配置。临时文件位于系统临时目录、以当前用户权限创建，进程关闭后删除；不写入项目、连接数据库或日志。模型配置中的凭据引用交给 Harness 解析，不读取它的凭据库。更改模型提供方后，重新检测并保存连接，以便加载新配置。临时启动补丁禁用配置编辑器，选择会话模型不会修改 DSH 的默认模型；不需要另建 profile。
+运行时通过官方 `--patch` 加载提供方配置。临时文件位于系统临时目录、以当前用户权限创建，进程关闭后删除；不写入项目、连接数据库或日志。模型配置中的凭据引用交给 Harness 解析，不读取它的凭据库。更改模型提供方后，重新检测并保存连接，以便加载新配置。临时启动补丁禁用配置编辑器，选择会话模型不会修改 DSH 的默认模型；不需要另建 profile。
 
 桌面配置不存在时使用 ACP 自身的模型配置。配置无法读取、YAML 损坏或提供方包含动态表达式时明确报错。当前未复用其他自定义模型插件或任意 profile；需要另外适配。会话绑定保留建立时的配置主目录；目录改变后仍由适配器尝试恢复原会话，找到并恢复成功就继续，失败时保留记录并显示原因。
 
 ## 数据与配置
 
-通过 `npm start` 启动时，源码版与桌面版共用系统应用数据目录。该目录下的 `ai/state.sqlite3` 保存连接配置、会话绑定与每轮执行结果，`ai/workspace/` 作为 Harness 的学习工作目录；网页消息、机器人等个人记录保存在 `app.sqlite3`，浏览器只保留缓存。
+通过 `npm start` 启动时，源码版与桌面版共用系统应用数据目录。该目录下的 `ai/state.sqlite3` 保存连接配置、会话绑定与每轮执行结果，`ai/workspace/` 作为 Harness 的学习工作目录；网页消息、机器人等用户数据保存在 `app.sqlite3`，浏览器只保留缓存。
 
 模型密钥和账号凭据仍由 Harness 自身管理，不复制进本服务的数据库、网页或日志。Harness 的外部会话由它自己的持久化机制管理；SolveMate 保存外部编号，以便恢复同一会话。
 
@@ -87,21 +87,17 @@ DSH 与 Hermes 的检测只读取协议与模型目录，不创建或恢复检�
 
 服务只监听回环地址，写接口检查 Origin、JSON 内容类型及客户端请求头，读接口检查客户端请求头。请勿把本服务的端口或 `/local-api/` 公开到互联网。公网静态网页直接控制本机 Harness 的配对与连接方式尚未实现。
 
-## 已确认的协议边界
+## 协议边界与详细设计
 
-DeepSeek Harness `0.2.2-rc.2` 已验证原生模型目录、会话恢复、正文增量、停止与一次性权限。默认关联当前页时传递该页文字，没有可提取文字时提供原 PDF 路径与页码；用户明确选择一个或多个页码时，传递原 PDF、固定版本和页码范围，由 Harness 读取指定页面；选段继续传递实际文字。PPTX 先转换为阅读 PDF，再按相同规则处理。
+服务仅监听回环地址，写接口检查 Origin、JSON 内容类型及客户端请求头，读接口检查客户端请求头。详细的协议映射、流式订阅、会话绑定与切换、用户数据升级、备份恢复及诊断日志规则见对应特性文档：
 
-会话恢复按原编号读取原生跟随快照并加载模型选择，不通过 `session/create` 替代恢复。网页历史由 SolveMate 保存；恢复错误会明确显示，不创建空会话替代。请求编号用于去重，同编号不同内容会被拒绝。服务重启时把未结束执行标为中断，已收到的回复继续保留。
-
-程序位置和配置目录变化不直接阻止恢复；删除后重新配置同一服务也使用原生会话编号继续查找。DSH 未找到可恢复会话、原会话被其他连接占用和原生工作目录不匹配分别提示；连接断开、超时和账号错误保留实际原因。Hermes 使用严格的 `session/load`，不使用找不到会话时可能另建会话的恢复入口。
-
-DSH、Hermes 和 Codex 的连接检测均不创建或恢复测试会话；历史检测记录保留但不参与当前检测。检测成功只证明程序和目录可用，不代表模型鉴权、额度和实际调用已经验证。
-
-`GET /local-api/v1/turns/{id}/events` 通过 SSE 发送完整执行快照，保留读接口的客户端请求头校验。状态和正文变化后推送，每 5 秒发送心跳；客户端断线后查询同一请求并重连，旧服务不支持该接口时使用查询。关闭网页连接不会取消模型执行，停止由独立接口处理。
-
-DSH 原生 `session/follow` 返回生成中的文字增量，适配器按生成与增量序号去重，再以持久化正文校正。订阅断线最多重连三次，恢复同一执行，不重发问题。思考只显示状态，不展示正文或逐片段重复保存。停止确认后保留部分正文并退出对应 Host；权限等待期间断线或 Host 意外退出时显示中断，保留原会话编号，下一轮仍可恢复。
-
-网页展示 Harness 发起的权限请求，只提供当前操作的一次性允许或拒绝；Harness 自身已经配置的授权规则仍由其管理。温度、个人长期记忆、Skill 安装和 RAG 配置没有在本特性中接入，既有偏好不会被清除。
+- DSH 接入与原生 Host 流式执行：[003 设计](../../docs/features/003-ai-harness-connection/design.md)
+- Hermes 接入与多服务切换：[004 设计](../../docs/features/004-hermes-harness-adapter/design.md)
+- Codex App Server 接入：[005 设计](../../docs/features/005-codex-harness-adapter/design.md)
+- AI 配置与对话元数据：[006 设计](../../docs/features/006-ai-conversation-metadata/design.md)
+- 资料上传、LibreOffice 转换与 RapidOCR：[007 设计](../../docs/features/007-personal-materials/design.md)
+- 本机 SQLite 用户数据与升级：[012 设计](../../docs/features/012-local-user-storage/design.md)
+- 诊断日志、学习时长与完整 ZIP 备份：[014 设计](../../docs/features/014-status-bar/design.md)、[017 规格](../../docs/features/017-study-time/spec.md)、[018 规格](../../docs/features/018-data-backup/spec.md)
 
 ## 检查
 
@@ -143,7 +139,7 @@ Codex 的接口映射、适配边界及验证结果见 [005 设计](../../docs/f
 
 PDF 原件、PPTX 原件或有序的 JPEG、PNG、WebP 原图保存后，使用同一个本机任务生成正式阅读 PDF。任务使用 LibreOffice 转换 PPTX，使用 RapidOCR 与随包分发的 PP-OCRv6 small 模型补充图表和扫描页的文字层。解析结束或停止后可打开已生成的 PDF，继续解析时复用此前结果。识别指定页成功后更新该页文字层，失败时保留当前结果。停止、超时与退出会终止工作进程。日志记录页码和错误码。详见 [007 PDF 解析与阅读文件发布](../../docs/features/007-personal-materials/design.md#pdf-解析与阅读文件发布)。
 
-PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)：macOS 可执行 `brew install --cask libreoffice`；Windows 使用社区安装程序。服务优先查找 PATH，再检查 macOS 应用目录或 Windows Program Files 目录。非默认路径可在启动前设置 `SOLVEMATE_LIBREOFFICE`，值为 `soffice`、`soffice.com` 或 `soffice.exe` 的完整路径。macOS 无界面转换会同时加载系统与 LibreOffice 自带字体；未安装课件使用的字体时，转换后的排版可能与原课件不同，要求原版排版时可导入课件导出的 PDF。
+PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)：macOS 可执行 `brew install --cask libreoffice`；Windows 使用官方安装程序。服务优先查找 PATH，再检查 macOS 应用目录或 Windows Program Files 目录。非默认路径可在启动前设置 `SOLVEMATE_LIBREOFFICE`，值为 `soffice`、`soffice.com` 或 `soffice.exe` 的完整路径。macOS 无界面转换会同时加载系统与 LibreOffice 自带字体；未安装课件使用的字体时，转换后的排版可能与原课件不同，要求原版排版时可导入课件导出的 PDF。
 
 转换使用独立配置目录，超过两分钟会停止本次转换。缺少转换器或文件损坏时保留原件，可在网页重试。应用退出后可继续上次中断的任务。在同一学科重复导入同一文件复用原资料；不同学科分别保留资料记录。调整所属学科只改变归属，不改变文件编号和历史引用。原件或阅读文件丢失时可重新导入原文件恢复。
 
@@ -163,7 +159,7 @@ PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoff
 
 ## 用户数据与升级
 
-`user/app.sqlite3` 保存对话、消息、笔记本、笔记、机器人、学科、标签、设置、尚未发送的提问及阅读进度。`user/community/` 保存下载包和清单，数据库保存版本索引与当前指针；`user/ai/` 继续保存已有连接、原生绑定和执行。接口位于 `/local-api/v1/user/`，沿用本机地址、网页来源及客户端标识检查，个人记录不发送到社区服务。
+`user/app.sqlite3` 保存对话、消息、笔记本、笔记、机器人、学科、标签、设置、尚未发送的提问及阅读进度。`user/community/` 保存下载包和清单，数据库保存版本索引与当前指针；`user/ai/` 继续保存已有连接、原生绑定和执行。接口位于 `/local-api/v1/user/`，沿用本机地址、网页来源及客户端标识检查，用户数据不发送到社区服务。
 
 当前选定的本机用户数据目录是唯一正式来源。Web 与桌面版通过本机服务读写。应用升级时，本机服务校验并转换目录中的旧记录，转换前保留备份。
 
@@ -187,7 +183,7 @@ PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoff
 
 ## 完整数据备份与恢复
 
-网页入口为“系统设置 → 备份与恢复”。左栏的“备份文件”用于导出和恢复 ZIP，“用户数据”用于查看或更改当前目录，“操作记录”用于处理当前失败并检查本机数据。本机服务生成的 ZIP 包含个人记录数据库、AI 数据库、上传原件及派生文件、已下载内容及历史版本、AI 工作目录。备份不包含 `backups/`、代码或第三方 Harness 的登录信息与原生会话存储。恢复写入当前实例正在使用的数据目录。桌面版和源码版均支持更改目录，具体生效时机见[数据路径设置](../../docs/features/018-data-backup/spec.md#用户数据路径)。
+网页入口为“系统设置 → 备份与恢复”。左栏的“备份文件”用于导出和恢复 ZIP，“用户数据”用于查看或更改当前目录，“操作记录”用于处理当前失败并检查本机数据。本机服务生成的 ZIP 包含用户数据数据库、AI 数据库、上传原件及派生文件、已下载内容及历史版本、AI 工作目录。备份不包含 `backups/`、代码或第三方 Harness 的登录信息与原生会话存储。恢复写入当前实例正在使用的数据目录。桌面版和源码版均支持更改目录，具体生效时机见[数据路径设置](../../docs/features/018-data-backup/spec.md#用户数据路径)。
 
 恢复前校验格式、文件摘要和数据库，再自动生成 `backups/before-restore-<时间>-<编号>.zip`。替换期间暂停新业务请求，已有问答、连接检测、资料转换须先完成；替换失败回退原数据，进程中断则在下次启动时处理恢复记录。原资料与原生会话编号保留；恢复后的保存版本提高，旧窗口需要刷新后继续。输入框中尚未发送的提问保留，未保存的表单修改由现有恢复机制保护。
 
@@ -195,6 +191,6 @@ PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoff
 
 ## 本机检查与诊断日志
 
-“备份与恢复 → 操作记录”中的“检查本机数据”会只读检查学习记录库和 AI 会话库。“导出诊断日志”会保存本次检查结果、最近的浏览器操作失败和本机错误，正文、配置值与凭据不进入导出文件。
+“备份与恢复 → 操作记录”中的“检查本机数据”会只读检查用户数据库和 AI 会话库。“导出诊断日志”会保存本次检查结果、最近的浏览器操作失败和本机错误，正文、配置值与凭据不进入导出文件。
 
-本机错误按行保存到当前用户数据目录的 `logs/error_YYYY-MM-DD.log`。日志保留最近 14 天，单个当前文件达到 256 KiB 后轮转一份；启动读取、数据读写、学习时长异常、连接检测和 AI 回复失败或中断均使用同一规则。详细字段和清理规则见 [014 状态入口设计](../../docs/features/014-status-bar/design.md#本机检查与日志保存)。
+本机错误按行保存到当前用户数据目录的 `logs/error_YYYY-MM-DD.log`。日志保留最近 14 天，单个当前文件达到 256 KiB 后轮转一份；启动读取、数据读写、学习时长异常、连接检测和 AI 回复失败或中断均使用同一规则。详细字段和清理规则见 [014 状态入口设计](../../docs/features/014-status-bar/design.md#日志导出)。

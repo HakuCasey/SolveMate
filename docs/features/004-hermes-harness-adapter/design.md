@@ -30,7 +30,7 @@ DSH 保留原有桌面模型补丁处理。Hermes 通过 `hermes acp` 启动，�
 
 选择 Hermes 的严格加载接口，是因为部分旧实现的 `resume` 会在找不到会话时新建。SolveMate 不接受这种替换行为。加载时原生回放发生在新轮次通知映射建立之前，不把历史内容当作本轮回复。
 
-各服务的进度与权限通知按“连接编号 + 原生会话编号”定位，避免编号相同的服务互相干扰。停止只发送给该轮所属进程；关闭 SolveMate 只关闭自身持有的 ACP 客户端，不直接终止用户的 Hermes Gateway。
+各服务的进度与权限通知按“连接编号 + 原生会话编号”定位，避免编号相同的服务互相干扰。停止只发送给该轮所属进程；关闭 SolveMate 只关闭自身持有的 ACP 客户端，不直接终止用户的 Hermes Gateway。当前 DSH、Hermes 与 Codex 均支持按原生编号同步会话名称；归档仍是本地对话状态，不修改第三方会话。改名须核对原生结果，不用本地成功替代原生确认。公共会话结果、执行事件与 Codex app-server 接口见 [005 设计](../005-codex-harness-adapter/design.md)。
 
 ## 连接检测
 
@@ -48,37 +48,13 @@ Hermes 通过安装自身提供的原生目录 SDK 读取模型列表，不创�
 
 - [Hermes Windows 原生安装说明](https://hermes-agent.nousresearch.com/docs/user-guide/windows-native)
 - [Hermes ACP 官方说明](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp)
-- 本机 Hermes 0.22.5 的 `acp_adapter/gateway_server.py`、`acp_adapter/server.py` 与 `hermes_constants.py`；实际调用按本机返回结果确认。
-
-## 验证记录
-
-2026-11-10，在 macOS 使用本机 Hermes 0.22.5 和 DeepSeek Harness 完成验证。测试数据与正常使用的数据分别保存。
-
-| 项目                            | 结果                                                                                                                        |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Hermes 真实提问、追问、重启恢复 | 三轮完成，使用同一个原生编号；重启后仍能回答前文约定的练习代号                                                              |
-| 网页双服务                      | DSH 实际回答 C 语言除法问题；确认切换后由 Hermes 回答，旧对话仍能恢复和追问                                                 |
-| Hermes 换模型                   | 从 `deepseek-v4.1-flash-1017` 改为 `glm-5.3` 后继续原会话，保留上下文，不弹重开确认                                         |
-| 严格恢复与历史合并              | 重启本机服务后通过 `session/load` 继续 Hermes 会话；回放未重复插入网页消息                                                  |
-| 停止                            | 网页停止后执行记为取消，输入恢复可用；部分回复保留由公共执行逻辑的自动测试覆盖                                              |
-| 切换确认                        | 机器人和服务均验证确认与取消；新对话保留阅读关联，不继承旧消息；未提问的新对话不创建原生 session                            |
-| 连接检测                        | DSH 通过模型目录接口读取模型，Hermes 通过原生目录 SDK 读取模型；检测不会创建或恢复正式会话                              |
-| 自动检查                        | TypeScript、ESLint、Prettier、Ruff 和发布构建通过；网页 90 项、本机服务 54 项、启动与依赖补丁 11 项测试通过，2 项按环境跳过 |
-| Windows                         | 自动测试覆盖原生启动参数、中文与空格路径、默认 CLI 位置、配置目录及进程管理；没有 Windows 实机调用结果                      |
-
-当前 DSH、Hermes 与 Codex 均支持按原生编号同步会话名称；归档仍是本地对话状态，不修改第三方会话。改名须核对原生结果，不用本地成功替代原生确认。上表保留早期验证范围，后续服务切换规则以 [006](../006-ai-conversation-metadata/spec.md)为准。
-
-DSH 原生 Host 与 Hermes ACP 的协议差异由各自适配器处理；公共会话结果、执行事件与 Codex app-server 接口见 [005 设计](../005-codex-harness-adapter/design.md)。
-
-2026-11-12 的早期实现曾通过专用会话读取 Hermes 模型目录。当前实现已改为原生目录 SDK，旧检测记录只为读取既有数据而保留，不再参与检测，也不会在第三方应用中新增连接测试会话。
+- [Hermes ACP 集成](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/features/acp.md)、[原生 ACP 创建逻辑](https://github.com/NousResearch/hermes-agent/blob/main/acp_adapter/gateway_server.py)、[Gateway 创建参数](https://github.com/NousResearch/hermes-agent/blob/main/gateway/session_policy.py)
 
 ## 推理等级适配
 
 优先读取 ACP 会话的 `configOptions` 并通过 `session/set_config_option` 设置推理等级；设置后核对接口返回值。旧版 Hermes 未提供该选项时，通过所选安装自己的 `--print-runtime-command` 解析运行命令，复用 Hermes 的依赖环境和 Gateway SDK，读取该安装提供的等级及当前会话值。设置复用 Hermes 的 `PreparedMutations` 会话操作，并重新读取确认。兼容代码只在 Hermes 适配器维护，界面与公共执行服务继续使用统一的等级元数据。Hermes 的等级属于会话，目录中的各个模型共享这些原生选项，切换模型后仍可选择推理等级。
 
 兼容调用不修改 Hermes 安装文件、全局模型配置或其他会话，不发送控制命令给模型。路径及系统差异由 Hermes 运行命令负责，SolveMate 不猜测 Python 安装位置。会话创建和恢复时读取等级元数据，在提问前应用用户保存的等级；不能核实生效时返回具体错误，保留原会话绑定。
-
-测试覆盖原生 ACP、旧版 SDK、运行入口不支持、超时、异常、取消清理、设置后的读回不一致，以及会话恢复后重新应用等级。真实验证使用独立主目录及一个明确登记的测试会话，不调用 Codex，不修改用户正式会话。
 
 ## 按所选模型初始化
 
@@ -90,22 +66,12 @@ Hermes 当前的 ACP `session/new` 会按默认配置创建会话，不接收模
 - 旧会话继续按已有编号严格加载，不通过创建接口替代。新建结果不明时保留原状态，不重复创建；SDK 或严格加载能力不可用时说明需要更新 Hermes，不回退到默认模型。
 - 运行入口、请求、模型目录及返回编号均需有效；超时和取消清理本次辅助进程，不停止用户 Gateway。原生异常只返回固定错误码与说明，不把凭据和原始诊断转发到网页。
 
-验证覆盖：目录读取与重复检测不创建会话、创建请求包含所选提供方与模型、加载失败后保存原编号、重试与服务重开不重复创建、SDK 不支持时明确拒绝、推理等级读回、跨服务独立绑定及停止处理。Windows 的运行命令和进程行为使用自动测试，实机另行验收。
-
-2026-11-13：macOS 使用独立 SolveMate 存储及一个登记的 Hermes 专用会话，直接选择自定义 GLM 5.3 创建，ACP 加载后核对当前模型。首轮发送测试标记，关闭并重开本机数据与 ACP 进程，再按原生编号追问；未附加本地历史，正确返回首轮标记。两轮回复均完成，原生编号一致，Hermes 全局配置文件的 SHA-256 保持不变。未调用真实 Codex，未修改或清理用户正式会话。
-
-参考：[Hermes ACP 集成](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/features/acp.md)、[原生 ACP 创建逻辑](https://github.com/NousResearch/hermes-agent/blob/main/acp_adapter/gateway_server.py)、[Gateway 创建参数](https://github.com/NousResearch/hermes-agent/blob/main/gateway/session_policy.py)。
-
-相关自动验证：126 项通过，1 项按运行平台跳过；覆盖适配器合同、Hermes 初始化与模型目录、推理等级、同编号恢复、引用收件记录、进程退出和路径处理。Ruff 检查与格式检查通过。
-
 ### ACP 握手与默认提供方认证
 
 Hermes 的 ACP `initialize` 会调用 `build_auth_methods`，后者通过 `resolve_runtime_provider()` 解析全局默认提供方及凭据。默认提供方为 Nous 时，认证方式查询可能触发浏览器验证，发生在正式会话的所选模型生效之前。创建时显式传入模型不能覆盖这一步。
 
-本机适配器使用 Hermes 生成的隔离 Python 运行环境启动 `hermes_acp.py`，继承其 `GatewayACPAgent`。握手报告 ACP 能力，不查询默认模型凭据。真实模型认证仍由 Hermes 原生会话负责；创建、严格加载、推理等级、权限及取消沿用原生实现。没有修改 Hermes 安装、全局默认配置、凭据文件或用户会话。
+本机适配器使用 Hermes 生成的隔离 Python 运行环境启动 `hermes_acp.py`，继承其 `GatewayACPAgent`。握手报告 ACP 能力，不查询默认模型凭据。真实模型认证仍由 Hermes 原生会话负责；创建、严格加载、推理等级、权限及取消沿用原生实现。不修改 Hermes 安装、全局默认配置、凭据文件或用户会话。
 
 ### 最终正文与流式正文
 
 Hermes 在结束时可能修订正文或附加工具执行说明。原生 ACP 将最终正文与流式正文按字符串前缀比较；流式内容含额外空行且最终正文附加说明时，可能再次发送整篇内容。本机 ACP 扩展在原生结束处理确需发送正文时，明确发送此前已结束的内容段与最终正文，并在 `_meta.solvemate.textMode` 标记 `snapshot`。公共 ACP 事件转换为已有的 `text`、`replace` 事件，执行服务据此替换当前回复，不通过比较或删除重复字符串处理。普通流式片段仍按增量追加，原生的取消、重放抑制与工具收尾判断保留；不同会话分别维护完成正文。
-
-2026-11-16：39 项适配、初始化及推理等级测试，14 项恢复和连接删除测试通过。macOS 使用本机 Hermes 实测 ACP 握手和原生就绪检查；无新增会话，配置及凭据文件校验值保持一致。本次未发送模型请求，未进行 Windows 真机验证，未调用 Codex。

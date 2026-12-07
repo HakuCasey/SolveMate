@@ -23,7 +23,7 @@
 
 ## 数据目录
 
-Electron 通过系统 `userData` 目录取得应用数据位置，并将其中的 `data/` 作为本机服务的默认用户目录。安装目录只保存程序、网页、Python 运行环境和基础内容，更新或重新安装不能覆盖个人数据。
+Electron 通过系统 `userData` 目录取得应用数据位置，并将其中的 `data/` 作为本机服务的默认用户目录。安装目录只保存程序、网页、Python 运行环境和基础内容，更新或重新安装不能覆盖用户数据。
 
 源码版与桌面版默认使用同一个系统应用数据目录，并共用[用户数据路径设置](../018-data-backup/spec.md#用户数据路径)。安装包包含预置机器人、资料、技能、初始笔记与 PPT 参考模板，清单见 [预置内容](../019-question-research/ppt-generation.md#数据与职责)。仓库不跟踪用户数据库、备份和缓存；历史 `user/` 目录只保留在本机，不作为默认运行目录。
 
@@ -51,21 +51,22 @@ Mac 和 Windows 共用更新界面及状态管理。桌面版读取 GitHub Pages
 
 桌面版的 HTML、JS 和 CSS 随安装包分发。桌面窗口关闭 HTTP 缓存，启动时清除旧的网页响应缓存。覆盖安装后首次打开即读取新安装包的资源。浏览器版的 PWA 缓存继续用于离线打开。
 
-## 当前验证
-
-- PyInstaller 生成的 macOS Apple Silicon 本机服务使用独立临时数据目录启动成功。
-- 打包后的服务能够提供现有网页、健康检查和个人记录接口；桌面主进程结束后，本机服务完成收尾并退出。
-- macOS Apple Silicon 应用已安装到“应用程序”，通过签名完整性检查。在独立空目录启动后，实测 0 个对话、0 篇笔记、4 项社区资料及 3 个教研技能。通过界面保存新目录并重启后，数据从所选目录读取。
-- Windows x64 的 Setup.exe 已通过发布任务构建并验证可下载，干净系统安装和应用内跨版本更新仍待 Windows 实机验收。
-
 ### 打包适配器资源
 
-Hermes 的 ACP、原生目录和推理适配脚本由 Hermes 自身的 Python 运行。`prepare-assets.mjs` 必须把 `hermes_acp.py`、`hermes_gateway.py`、`hermes_reasoning.py` 作为独立资源带入，不能只依赖 PyInstaller 的模块归档。桌面测试同时检查包内文件和真实检测、提问流程。源码运行或只检查 Python 导入不能替代这一验证。
-
-2026-12-04 的桌面系统验收和现行预置内容以 [桌面测试计划](../../testing/desktop-test-plan.md) 为准；上面的首次安装统计是早期版本的验证数据。
+Hermes 的 ACP、原生目录和推理适配脚本由 Hermes 自身的 Python 运行。`prepare-assets.mjs` 必须把 `hermes_acp.py`、`hermes_gateway.py`、`hermes_reasoning.py` 作为独立资源带入，不能只依赖 PyInstaller 的模块归档。桌面测试同时检查包内文件和真实检测、提问流程，源码运行或只检查 Python 导入不能替代这一验证。
 
 ### 主进程网络请求
 
 启动健康检查与桌面版本查询共用 `http-response.mjs`，直接调用 Electron `net.request` 的 ClientRequest，使用 Chromium 网络栈。业务模块保留请求注入以验证正常与失败响应；下载继续使用原生下载管理。
 
-打包回归捕获了 Node 全局 fetch 延迟加载 Undici 时的 `markResourceTiming` 初始化异常。Electron 45 的 `net.fetch` 也会构造全局 Request/Response，不能避开该问题。改用 ClientRequest 后，分块响应、取消与断流由共用模块处理；启动错误保留最近一次请求失败原因。实际安装包连续冷启动 30 次与桌面更新 IPC 失败恢复均通过，证据见 D-010/D-012。
+采用 ClientRequest 可规避 Node 全局 `fetch` 延迟加载 Undici 时的 `markResourceTiming` 初始化异常（Electron `net.fetch` 同样会构造全局 Request/Response）。分块响应、取消与断流由共用模块处理，启动错误保留最近一次请求失败原因。
+
+### macOS 窗口缩放与跨屏
+
+普通窗口、放大窗口与系统全屏分别处理。绿色按钮继续使用 AppKit 全屏；标题栏双击遵循系统设置。启动时只恢复普通窗口的宽高，不恢复上次屏幕编号。
+
+AppKit 的 `zoom:` 在放大窗口跨屏后仍可能使用第一次放大前的 user frame，导致还原跳回旧屏。该异常在独立 AppKit 窗口及 Electron 45.3.4、45.6.1 中均可复现。`native/window.mm` 在 Electron 窗口的 `zoom:` 入口计算目标帧：按当前窗口与屏幕的重叠面积选取屏幕，放大到其工作区，还原到本次放大前的普通窗口帧并约束在当前工作区。窗口移动后保留放大前的普通尺寸；用户实际调整宽高后，下次放大才更新普通尺寸，不在 `moved`、`resized` 或 `unmaximize` 之后搬回窗口。
+
+原生控制器按窗口关联，只接管挂载窗口的缩放；其他窗口调用原实现。保留 Electron 的 KVO 实例类型及原生代理，缩放仍经过代理许可并使用 AppKit 动画。全屏、最小化和关闭行为由原有实现负责。关闭时从同一控制器读取普通窗口尺寸，避免把放大或全屏尺寸写成下次启动尺寸。
+
+原生模块使用 Node-API 8，由 `build:native` 在 macOS 构建，解包到 `app.asar.unpacked` 后随桌面包签名；发布前检查应用、原生模块和本机服务均为 arm64。Windows 不加载该模块。`native/tests/window.cjs` 在独立用户目录中覆盖双屏方向、放大与全屏组合、重复还原、最小化、隐藏和初始占满工作区。鼠标双击、绿色按钮和实际拖拽另外进行实机验收。

@@ -18,6 +18,7 @@ interface Ports {
 /** 修改规则不属于页面；保存失败保留条目状态，已经下载的包不回滚或删除。 */
 export class OfficialLibraryService {
   private state = { busy: false, error: "" };
+  private acquisition?: { id: string; settled: Promise<void> };
   private listeners = new Set<() => void>();
   constructor(private readonly ports: Ports) {}
   snapshot = () => this.state;
@@ -31,8 +32,14 @@ export class OfficialLibraryService {
     this.state = { ...this.state, ...change };
     this.listeners.forEach((listener) => listener());
   }
-  private async run<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.state.busy) throw new Error("请等待当前资料操作完成。");
+  private async run<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    if (this.acquisition) throw new Error("请等待当前资料操作完成。");
+    let finish!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    // 保存文件、切换当前版本和重新读取资料共同构成一次下载或更新。
+    this.acquisition = { id, settled };
     this.publish({ busy: true, error: "" });
     try {
       return await operation();
@@ -43,11 +50,13 @@ export class OfficialLibraryService {
       });
       throw error;
     } finally {
+      this.acquisition = undefined;
       this.publish({ busy: false });
+      finish();
     }
   }
   acquire = (id: string, update = false) =>
-    this.run(async () => {
+    this.run(id, async () => {
       await this.ports.refresh();
       const before = this.ports.read().get(id);
       if (!update && before.metadata?.availability?.readerAvailable === true) {
@@ -120,7 +129,8 @@ export class OfficialLibraryService {
     previous?: ReadingSelection,
     requireDownload = false,
   ) => {
-    if (this.state.busy) throw new Error("请等待当前资料操作完成后再阅读。");
+    // 只等待同一份资料的更新。失败也会结束等待，随后按实际状态打开保留的旧版。
+    while (this.acquisition?.id === id) await this.acquisition.settled;
     await this.ports.refresh();
     const item = this.ports.read().get(id);
     if (requireDownload && !item.downloaded)

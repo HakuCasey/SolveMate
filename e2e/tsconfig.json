@@ -1,0 +1,13 @@
+{
+  "extends": "../apps/web/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "noUnusedLocals": true,
+    "noUnusedParameters": false
+  },
+  "include": [
+    "./**/*.ts",
+    "../apps/web/src/pwa/useAppUpdate.ts",
+    "../apps/web/src/components/DataCleanupAction.tsx"
+  ]
+}

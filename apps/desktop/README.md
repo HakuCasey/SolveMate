@@ -63,6 +63,12 @@ SOLVEMATE_DESKTOP_TEST_CONTENT_URL=http://127.0.0.1:8000/api/v1 \
 npm run test:desktop -- --output=test-results/desktop-audit
 ```
 
-社区源须先启动并允许桌面来源 `http://127.0.0.1:43127`。每轮使用新的目录；真实 AI 用例默认跳过，需按[桌面测试计划](../../docs/testing/desktop-test-plan.md)显式启用专用账号配置。测试不会使用日常用户目录；原生会话和测试数据保留供核查。
+社区源须先启动并允许桌面来源 `http://127.0.0.1:43127`。每轮使用新的隔离目录；真实 AI 用例默认跳过，需按[测试说明](../../docs/testing.md)显式启用专用账号配置。
 
-启动错误通过本机服务的结构化结果显示具体原因及目录。健康检查与版本查询共用 Electron ClientRequest；Hermes 交给外部 Python 执行的三个适配脚本必须作为独立资源打包。相关回归包含启动失败恢复、服务重启、30 次冷启动及真实 Harness 续聊，详见[桌面缺陷记录](../../docs/testing/desktop-failures.md)。
+启动错误通过本机服务的结构化结果显示具体原因及目录。健康检查与版本查询共用 Electron ClientRequest；Hermes 交给外部 Python 执行的三个适配脚本必须作为独立资源打包。
+
+### macOS 原生窗口回归
+
+macOS 构建需要 Xcode Command Line Tools。`prepare:assets` 先构建 Node-API 原生窗口模块；Windows 跳过此步骤。
+
+连接双屏并解锁系统后运行 `npm run test:window --workspace @solvemate/desktop`，使用独立临时用户目录测试两个启动屏幕、双向跨屏、放大/全屏/还原组合及窗口尺寸保存。原生标题栏双击、绿色按钮与鼠标跨屏拖拽仍需实机核对。

@@ -39,6 +39,8 @@ apps/desktop/*.spec
 test-results/
 playwright-report/
 
-# 并行调试实例的用户数据和社区内容
+# 并行调试实例的用户数据、构建目录和社区内容
 /.debug-instances/
+apps/web/.debug-builds/
 
+apps/desktop/native/build/

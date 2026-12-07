@@ -31,7 +31,15 @@ jobs:
           version=$(node -p 'require("./apps/desktop/package.json").version')
           test "$GITHUB_REF_NAME" = "v$version"
           npm run make --workspace @solvemate/desktop -- --arm64 --publish never
-          codesign --verify --deep --strict "apps/desktop/out/mac-arm64/SolveMate.app"
+          app="apps/desktop/out/mac-arm64/SolveMate.app"
+          for binary in \
+            "$app/Contents/MacOS/SolveMate" \
+            "$app/Contents/Resources/local/solvemate-local/solvemate-local" \
+            "$app/Contents/Resources/app.asar.unpacked/native/build/Release/window.node"
+          do
+            test "$(lipo -archs "$binary")" = "arm64"
+          done
+          codesign --verify --deep --strict "$app"
           hdiutil verify "apps/desktop/out/SolveMate-${version}-arm64.dmg"
       - name: Publish the Mac installer
         env:

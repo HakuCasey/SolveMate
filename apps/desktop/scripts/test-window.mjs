@@ -1,0 +1,36 @@
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+if (process.platform !== "darwin")
+  throw new Error("Native window regression requires macOS and two displays.");
+// 锁屏时 macOS 不完成全屏切换，直接说明运行前提，避免等待到超时。
+if (
+  /CGSSessionScreenIsLocked"=Yes/.test(
+    execFileSync("ioreg", ["-l", "-n", "Root", "-d", "1"], {
+      encoding: "utf8",
+    }),
+  )
+)
+  throw new Error(
+    "Unlock macOS before running the native fullscreen regression.",
+  );
+const require = createRequire(import.meta.url);
+const profile = mkdtempSync(join(tmpdir(), "solvemate-window-regression-"));
+try {
+  const result = spawnSync(
+    require("electron"),
+    [
+      fileURLToPath(new URL("../native/tests/window.cjs", import.meta.url)),
+      `--user-data-dir=${profile}`,
+    ],
+    { stdio: "inherit", timeout: 240_000 },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exitCode = result.status ?? 1;
+} finally {
+  rmSync(profile, { recursive: true, force: true });
+}

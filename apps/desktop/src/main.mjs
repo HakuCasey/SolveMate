@@ -17,6 +17,7 @@ import {
 } from "electron";
 import { desktopHttpResponse } from "./http-response.mjs";
 import { desktopAppUpdate } from "./app-update.mjs";
+import { attachMacWindow } from "./mac-window.mjs";
 import { installerTarget } from "./installers.mjs";
 import {
   initialWindowBounds,
@@ -400,9 +401,13 @@ async function createMainWindow() {
       void shell.openExternal(url);
   });
   window.once("ready-to-show", () => window.show());
+  const normalSize =
+    process.platform === "darwin"
+      ? attachMacWindow(window)
+      : () => window.getNormalBounds();
   let lastSize = bounds;
   window.on("close", (event) => {
-    const size = window.getNormalBounds();
+    const size = normalSize();
     // 仅因小屏而缩小的窗口，不覆盖用户在大屏上选定的尺寸。
     if (size.width !== lastSize.width || size.height !== lastSize.height) {
       saveWindowSize(sizePath, size);
