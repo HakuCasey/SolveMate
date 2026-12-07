@@ -514,7 +514,6 @@ def test_stopping_during_conversion_launch_terminates_the_child(tmp_path, monkey
     import asyncio
 
     monkeypatch.setattr(material_converter, "find_libreoffice", lambda: "/safe/soffice")
-    monkeypatch.setattr(material_converter.sys, "platform", "linux")
     stopped = []
 
     class Process:
@@ -536,9 +535,12 @@ def test_stopping_during_conversion_launch_terminates_the_child(tmp_path, monkey
             return Process()
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
-        monkeypatch.setattr(
-            processes.os, "killpg", lambda pid, sig: stopped.append(pid)
-        )
+
+        async def stop_child(process, sig):
+            stopped.append(process.pid)
+
+        # 转换器负责在启动过程中被取消时回收子进程，系统终止方式由 processes 测试覆盖。
+        monkeypatch.setattr(material_converter, "stop_process_tree", stop_child)
         source = tmp_path / "lesson.pptx"
         source.write_bytes(b"original")
         task = asyncio.create_task(material_converter.convert_pptx(source, tmp_path))

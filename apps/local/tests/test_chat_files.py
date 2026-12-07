@@ -1,4 +1,5 @@
 import asyncio
+import json
 import shutil
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def test_current_and_historical_paths_are_resolved_not_cached(tmp_path):
         prompt = prepare_prompt(
             body, {"content": [], "message": []}, prepare_file=store.resolve
         )
-        assert path in prompt.text
+        files_json = prompt.text.split("按需读取以下文件副本：\n", 1)[1].split("\n", 1)[
+            0
+        ]
+        assert json.loads(files_json)[0]["path"] == path
         assert "用户发送了附件" in prompt.text
         assert "file contents" not in prompt.text
         # 历史附件丢失只标记不可用；本轮附件丢失必须报告，不能静默漏传。

@@ -1,7 +1,10 @@
 """路径配置、系统打开及会话权限；不调用真实模型。"""
 
 import asyncio
+import os
+import sys
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +16,42 @@ from solvemate_local.adapters.dsh_process import DshProcess
 from solvemate_local.main import create_app
 from solvemate_local.output_paths import OutputPaths
 from solvemate_local.user_data import UserData, UserDataError
+
+
+@pytest.fixture
+def native_calls(monkeypatch):
+    """拦截实际系统启动边界，保留宿主系统的路径及权限语义。"""
+    calls = []
+
+    async def launch(argv, timeout=15):
+        calls.append(argv)
+        return ""
+
+    monkeypatch.setattr(native_paths, "command", launch)
+    monkeypatch.setattr(
+        native_paths.os,
+        "startfile",
+        lambda target: calls.append(["startfile", target]),
+        raising=False,
+    )
+    return calls
+
+
+def open_arguments(target):
+    launcher = {"darwin": "open", "win32": "startfile"}.get(sys.platform, "xdg-open")
+    return [launcher, str(target)]
+
+
+def reveal_arguments(path):
+    if sys.platform == "darwin":
+        return ["open", *([] if path.is_dir() else ["-R"]), str(path)]
+    if sys.platform == "win32":
+        return (
+            ["startfile", str(path)]
+            if path.is_dir()
+            else ["explorer.exe", f"/select,{path}"]
+        )
+    return ["xdg-open", str(path if path.is_dir() else path.parent)]
 
 
 def test_configuration_is_one_row_and_rechecks_write_access(tmp_path, monkeypatch):
@@ -98,24 +137,16 @@ def test_invalid_target_never_launches_a_process(tmp_path, target, monkeypatch):
     assert not calls
 
 
-def test_mac_file_folder_uri_relative_and_web_use_arguments(tmp_path, monkeypatch):
-    calls = []
-
-    async def launch(argv, timeout=15):
-        calls.append(argv)
-        return ""
-
-    monkeypatch.setattr(native_paths.sys, "platform", "darwin")
-    monkeypatch.setattr(native_paths, "command", launch)
+def test_file_folder_uri_relative_and_web_use_native_arguments(tmp_path, native_calls):
     file = tmp_path / "结果 $(touch nope).pdf"
     file.write_text("test", encoding="utf-8")
     for target in (str(file), file.as_uri(), file.name):
         asyncio.run(native_paths.open_target(target, str(tmp_path)))
-        assert calls[-1] == ["open", "-R", str(file)]
+        assert native_calls[-1] == reveal_arguments(file)
     asyncio.run(native_paths.open_target(str(tmp_path)))
-    assert calls[-1] == ["open", str(tmp_path)]
+    assert native_calls[-1] == reveal_arguments(tmp_path)
     asyncio.run(native_paths.open_target("https://example.org/report?a=1"))
-    assert calls[-1] == ["open", "https://example.org/report?a=1"]
+    assert native_calls[-1] == open_arguments("https://example.org/report?a=1")
     with pytest.raises(UserDataError, match="工作区"):
         asyncio.run(native_paths.open_target(file.name))
     with pytest.raises(UserDataError, match="不存在"):
@@ -131,7 +162,7 @@ def test_directory_picker_cancel_and_windows_select(tmp_path, monkeypatch):
 
     monkeypatch.setattr(native_paths, "command", launch)
     for platform in ("darwin", "win32"):
-        monkeypatch.setattr(native_paths.sys, "platform", platform)
+        monkeypatch.setattr(native_paths, "sys", SimpleNamespace(platform=platform))
         assert asyncio.run(native_paths.choose_directory()) == ""
     file = tmp_path / "result.exe"
     file.write_text("never run", encoding="utf-8")
@@ -140,9 +171,9 @@ def test_directory_picker_cancel_and_windows_select(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "name", ["回答要求.pptx", "回答 要求.pptx", "结果%20文件.pdf", "结果#1?.pdf"]
+    "name", ["回答要求.pptx", "回答 要求.pptx", "结果%20文件.pdf", "结果#1&.pdf"]
 )
-def test_message_path_encoding_decodes_once(tmp_path, name, monkeypatch):
+def test_message_path_encoding_decodes_once(tmp_path, name, native_calls):
     from urllib.parse import quote
 
     file = tmp_path / name
@@ -150,13 +181,6 @@ def test_message_path_encoding_decodes_once(tmp_path, name, monkeypatch):
     # 同时存在解码后近似名称时，含字面百分号的文件不能被错误定位。
     if "%20" in name:
         (tmp_path / name.replace("%20", " ")).write_text("different", encoding="utf-8")
-    calls = []
-
-    async def launch(argv, timeout=15):
-        calls.append(argv)
-
-    monkeypatch.setattr(native_paths.sys, "platform", "darwin")
-    monkeypatch.setattr(native_paths, "command", launch)
     for target in (
         quote(str(file)),
         file.as_uri(),
@@ -164,8 +188,35 @@ def test_message_path_encoding_decodes_once(tmp_path, name, monkeypatch):
         "file:./" + quote(name),
     ):
         asyncio.run(native_paths.open_target(target, str(tmp_path)))
-        assert calls[-1] == ["open", "-R", str(file)]
+        assert native_calls[-1] == reveal_arguments(file)
     assert file.read_text(encoding="utf-8") == "keep"
+
+
+def test_encoded_query_and_fragment_are_filename_characters(tmp_path):
+    from urllib.parse import quote
+
+    # URI 解码不要求文件存在；问号在 Windows 文件名中无效，但不能被当成 URI 查询吞掉。
+    name = "结果#1?.pdf"
+    expected = (tmp_path / name).resolve()
+    assert (
+        native_paths.resolve_file_target("file:./" + quote(name), tmp_path) == expected
+    )
+    for target in ("file:./结果.pdf?query", "file:./结果.pdf#fragment"):
+        with pytest.raises(UserDataError, match="不支持此文件地址"):
+            native_paths.resolve_file_target(target, tmp_path)
+
+
+def test_deleted_document_can_be_resolved_but_not_opened(tmp_path, native_calls):
+    file = tmp_path / "deleted.pdf"
+    file.write_bytes(b"document")
+    asyncio.run(native_paths.open_target(file.as_uri(), action="open"))
+    assert native_calls == [open_arguments(file)]
+    file.unlink()
+    assert native_paths.resolve_file_target(file.as_uri()) == file
+    for action in ("open", "reveal"):
+        with pytest.raises(UserDataError, match="不存在"):
+            asyncio.run(native_paths.open_target(file.as_uri(), action=action))
+    assert len(native_calls) == 1
 
 
 def test_dsh_hosts_get_separate_output_permissions(tmp_path):
@@ -357,7 +408,17 @@ def test_file_menu_distinguishes_open_and_reveal(tmp_path, monkeypatch, platform
     async def launch(argv, timeout=15):
         calls.append(argv)
 
-    monkeypatch.setattr(native_paths.sys, "platform", platform)
+    # 此用例验证各系统启动参数；真实 URI/权限规则由宿主平台的集成用例验证。
+    monkeypatch.setattr(native_paths, "local_path", lambda target, workspace=None: file)
+    monkeypatch.setattr(
+        native_paths,
+        "os",
+        SimpleNamespace(
+            X_OK=os.X_OK,
+            access=lambda path, mode: False,
+        ),
+    )
+    monkeypatch.setattr(native_paths, "sys", SimpleNamespace(platform=platform))
     monkeypatch.setattr(native_paths, "command", launch)
     monkeypatch.setattr(
         native_paths.os,
@@ -390,16 +451,13 @@ def test_file_menu_distinguishes_open_and_reveal(tmp_path, monkeypatch, platform
 
 
 def test_open_program_is_rejected_but_reveal_and_copy_remain_available(
-    tmp_path, monkeypatch
+    tmp_path, native_calls
 ):
-    calls = []
-
-    async def launch(argv, timeout=15):
-        calls.append(argv)
-
-    monkeypatch.setattr(native_paths.sys, "platform", "darwin")
-    monkeypatch.setattr(native_paths, "command", launch)
-    for name in ("program.exe", "script.command", "tool"):
+    names = ["program.exe", "script.command"]
+    # 无扩展名文件仅在 POSIX 系统通过执行位识别；Windows 没有此权限语义。
+    if os.name == "posix":
+        names.append("tool")
+    for name in names:
         file = tmp_path / name
         file.write_text("do not execute", encoding="utf-8")
         if name == "tool":
@@ -408,12 +466,12 @@ def test_open_program_is_rejected_but_reveal_and_copy_remain_available(
             asyncio.run(native_paths.open_target(file.as_uri(), action="open"))
         assert native_paths.resolve_file_target(file.as_uri()) == file
         asyncio.run(native_paths.open_target(file.as_uri()))
-        assert calls[-1] == ["open", "-R", str(file)]
-    assert len(calls) == 3
+        assert native_calls[-1] == reveal_arguments(file)
+    assert len(native_calls) == len(names)
 
 
 def test_file_actions_api_resolves_original_workspace_and_reports_failures(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, native_calls
 ):
     from test_service import HEADERS
 
@@ -428,13 +486,7 @@ def test_file_actions_api_resolves_original_workspace_and_reports_failures(
         return str(original) if (conversation_id, message_id) == ("c", "m") else None
 
     monkeypatch.setattr(path_routes, "message_workspace", workspace)
-    calls = []
-
-    async def launch(argv, timeout=15):
-        calls.append(argv)
-
-    monkeypatch.setattr(native_paths.sys, "platform", "darwin")
-    monkeypatch.setattr(native_paths, "command", launch)
+    calls = native_calls
     app = create_app(tmp_path / "ai", user_directory=tmp_path / "user")
     with TestClient(app, headers=HEADERS) as client:
         body = {
@@ -452,9 +504,9 @@ def test_file_actions_api_resolves_original_workspace_and_reports_failures(
             ).status_code
             == 200
         )
-        assert calls[-1] == ["open", str(file)]
+        assert calls[-1] == open_arguments(file)
         assert client.post("/local-api/v1/user/open", json=body).status_code == 200
-        assert calls[-1] == ["open", "-R", str(file)]
+        assert calls[-1] == reveal_arguments(file)
         assert all(pair == ("c", "m") for pair in seen)
         assert (
             client.post(
@@ -484,14 +536,20 @@ def test_file_actions_api_resolves_original_workspace_and_reports_failures(
         async def fail(*args):
             raise OSError("cannot launch")
 
-        monkeypatch.setattr(native_paths, "command", fail)
-        assert (
-            client.post(
-                "/local-api/v1/user/open", json={**body, "action": "open"}
-            ).json()["code"]
-            == "native_open_failed"
-        )
-        monkeypatch.setattr(native_paths, "command", launch)
+        def fail_startfile(*args):
+            raise OSError("cannot launch")
+
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(native_paths, "command", fail)
+            unavailable.setattr(
+                native_paths.os, "startfile", fail_startfile, raising=False
+            )
+            assert (
+                client.post(
+                    "/local-api/v1/user/open", json={**body, "action": "open"}
+                ).json()["code"]
+                == "native_open_failed"
+            )
         assert client.post(
             "/local-api/v1/user/open", json={**body, "action": "open"}
         ).json() == {"opened": True}
