@@ -35,7 +35,7 @@ function legacyData(): AppData {
 describe("robot configuration drafts", () => {
   it("publishes two preset robots and permits custom specialties", () => {
     expect(createInitialData().robots.map((robot) => robot.name)).toEqual([
-      "全科教师",
+      "通用机器人",
       "高数教师",
     ]);
     expect(createRobot().prompt).toBe(createStudyFixture().robots[0].prompt);
@@ -59,7 +59,7 @@ describe("robot configuration drafts", () => {
     const old = legacyData();
     const next = upgradeRobotCatalog(old);
     expect(next.robots.map((robot) => robot.name)).toEqual([
-      "全科教师",
+      "通用机器人",
       "高数教师",
     ]);
     expect(next.conversations[2].robotId).toBe(old.conversations[2].robotId);
@@ -147,6 +147,54 @@ describe("robot configuration drafts", () => {
     expect(upgradeRobotCatalog(empty)).toBe(empty);
     assertAppData(upgraded);
   });
+  it("renames the existing general preset without changing settings or history", () => {
+    const data = createStudyFixture();
+    data.robots[0] = {
+      ...data.robots[0],
+      name: "全科教师",
+      prompt: "用户自己的指令",
+      revision: 7,
+      aiDefaults: { connectionId: "hermes-local", modelId: "custom:model" },
+    };
+    const next = upgradeRobotCatalog(data);
+    expect(next.robots[0]).toEqual({
+      ...data.robots[0],
+      name: "通用机器人",
+      revision: 8,
+    });
+    expect(next.conversations).toBe(data.conversations);
+    expect(next.defaultRobotId).toBe(data.defaultRobotId);
+    expect(upgradeRobotCatalog(next)).toBe(next);
+    assertAppData(next);
+  });
+
+  it("preserves renamed, custom, removed and conflicting robot names", () => {
+    const data = createStudyFixture();
+    data.robots[0].name = "我的助手";
+    data.robots.push({ ...createRobot("custom"), name: "全科教师" });
+    expect(upgradeRobotCatalog(data)).toBe(data);
+    data.robots[0].name = "全科教师";
+    data.robots.at(-1)!.name = "通用机器人";
+    expect(upgradeRobotCatalog(data)).toBe(data);
+    data.robots = data.robots.filter((robot) => robot.id !== "scholar");
+    expect(upgradeRobotCatalog(data)).toBe(data);
+  });
+
+  it("updates the old preset name and prompt in one revision", () => {
+    const data = createStudyFixture();
+    data.robots[0] = {
+      ...data.robots[0],
+      name: "全科教师",
+      prompt: legacyTeacherPrompts.scholar,
+    };
+    const next = upgradeRobotCatalog(data);
+    expect(next.robots[0]).toEqual({
+      ...createInitialData().robots[0],
+      revision: data.robots[0].revision + 1,
+    });
+    expect(upgradeRobotCatalog(next)).toBe(next);
+  });
+
   it("clears the dirty state when fields return to saved values", () => {
     const robot = createRobot();
     expect(isRobotModified(robot)).toBe(false);

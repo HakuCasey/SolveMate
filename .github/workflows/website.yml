@@ -16,7 +16,8 @@ on:
       - docs/product/manual/images/overview.jpg
       - docs/product/manual/images/conversations.jpg
       - docs/product/manual/images/notes.jpg
-      - docs/product/manual/images/teaching.jpg
+      - docs/product/manual/images/skills.jpg
+      - docs/product/manual/images/competitions.jpg
       - apps/web/src/assets/solvemate-wordmark.png
       - apps/web/public/icon-192.png
   workflow_dispatch:

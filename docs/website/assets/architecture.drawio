@@ -43,7 +43,7 @@
         <mxCell id="local-data-icon" value="" vertex="1" parent="1" style="shape=image;imageAspect=0;image=data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%238f7a66%22%20stroke-width%3D%221.6%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M6%203h8l4%204v14H6zM14%203v5h4M9%2012h6m-6%204h6%22%2F%3E%3C%2Fsvg%3E;">
           <mxGeometry x="43" y="265" width="23" height="23" as="geometry"/>
         </mxCell>
-        <mxCell id="local-data-title" value="学习记录" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=18;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
+        <mxCell id="local-data-title" value="用户数据" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=18;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
           <mxGeometry x="76" y="257" width="210" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="local-data-detail" value="资料、对话、笔记" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=13.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
@@ -58,7 +58,7 @@
         <mxCell id="community-title" value="社区内容服务" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=18;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
           <mxGeometry x="546" y="59" width="209" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="community-detail" value="资料、题目与教研工具" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=13.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
+        <mxCell id="community-detail" value="资料、技能与发现目录" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=13.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
           <mxGeometry x="546" y="83" width="209" height="19" as="geometry"/>
         </mxCell>
         <mxCell id="harness" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=18;fillColor=#fffcf5;strokeColor=#cbbcab;">
@@ -149,7 +149,7 @@
         <mxCell id="local-data-icon" value="" vertex="1" parent="1" style="shape=image;imageAspect=0;image=data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%238f7a66%22%20stroke-width%3D%221.6%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M6%203h8l4%204v14H6zM14%203v5h4M9%2012h6m-6%204h6%22%2F%3E%3C%2Fsvg%3E;">
           <mxGeometry x="18" y="262" width="18" height="18" as="geometry"/>
         </mxCell>
-        <mxCell id="local-data-title" value="学习记录" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=15;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
+        <mxCell id="local-data-title" value="用户数据" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=15;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
           <mxGeometry x="44" y="257" width="109" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="local-data-detail" value="资料 · 对话 · 笔记" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=11.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
@@ -164,7 +164,7 @@
         <mxCell id="community-title" value="社区内容服务" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=15;fontColor=#342c26;fontStyle=1;fillColor=none;strokeColor=none;">
           <mxGeometry x="262" y="59" width="113" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="community-detail" value="资料 · 题目 · 工具" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=11.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
+        <mxCell id="community-detail" value="资料 · 技能 · 发现" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=PingFang SC;fontSize=11.5;fontColor=#62584d;fontStyle=0;fillColor=none;strokeColor=none;">
           <mxGeometry x="262" y="83" width="113" height="19" as="geometry"/>
         </mxCell>
         <mxCell id="harness" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=14;fillColor=#fffcf5;strokeColor=#cbbcab;">

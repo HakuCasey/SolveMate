@@ -80,7 +80,7 @@ export function isRobotModified(saved: Robot, draft?: Robot): boolean {
 
 /** 仅升级未经用户修改的旧预置，保留自定义配置、空列表及历史消息。 */
 export function upgradeRobotCatalog(data: AppData): AppData {
-  if (data.robotCatalogVersion === 1) return upgradeTeacherPrompts(data);
+  if (data.robotCatalogVersion === 1) return upgradePresetRobots(data);
   const presets = createInitialData().robots;
   const unchanged = new Set(
     data.robots
@@ -124,7 +124,7 @@ export function upgradeRobotCatalog(data: AppData): AppData {
   )
     ? data.defaultRobotId
     : (robots[0]?.id ?? null);
-  return upgradeTeacherPrompts({
+  return upgradePresetRobots({
     ...data,
     robotCatalogVersion: 1,
     robots,
@@ -143,16 +143,27 @@ export function upgradeRobotCatalog(data: AppData): AppData {
   });
 }
 
-/** 仅替换仍与旧预置完全相同的指令，不覆盖用户编写的要求或其他配置。 */
-function upgradeTeacherPrompts(data: AppData): AppData {
+/** 按字段升级未改名的预置及旧版指令，保留自定义内容和历史身份。 */
+function upgradePresetRobots(data: AppData): AppData {
   const presets = createInitialData().robots;
   let changed = false;
   const robots = data.robots.map((robot) => {
     const previous = (legacyTeacherPrompts as Record<string, string>)[robot.id];
     const preset = presets.find((item) => item.id === robot.id);
-    if (!previous || !preset || robot.prompt !== previous) return robot;
+    if (!preset) return robot;
+    const prompt =
+      previous && robot.prompt === previous ? preset.prompt : robot.prompt;
+    // 只识别这一预置的旧名称；用户自建同名机器人和自改名称不参与更名。
+    // 目标名称已被用户占用时保留原名，遵守机器人名称唯一的规则。
+    const name =
+      robot.id === "scholar" &&
+      robot.name === "全科教师" &&
+      !robotNameError(data.robots, { ...robot, name: preset.name })
+        ? preset.name
+        : robot.name;
+    if (name === robot.name && prompt === robot.prompt) return robot;
     changed = true;
-    return { ...robot, prompt: preset.prompt, revision: robot.revision + 1 };
+    return { ...robot, name, prompt, revision: robot.revision + 1 };
   });
   return changed ? { ...data, robots } : data;
 }

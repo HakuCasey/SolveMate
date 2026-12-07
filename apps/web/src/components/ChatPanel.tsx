@@ -901,9 +901,6 @@ export function ChatPanel({
               </p>
             </div>
           )}
-          {conversation?.example && (
-            <p className={styles.example}>以下为示例对话，未调用 AI 服务。</p>
-          )}
           {messages.map((message) => {
             const associatedTurn = conversation?.turns?.find(
               (item) => item.id === message.turnId,
@@ -955,9 +952,6 @@ export function ChatPanel({
                         </span>
                       )}
                     </div>
-                  )}
-                  {message.example && (
-                    <small className={styles.example}>示例记录</small>
                   )}
                   {messageReadingReferences(message).map((reference, index) => (
                     <details className={styles.reference} key={index}>

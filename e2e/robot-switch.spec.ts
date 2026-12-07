@@ -38,7 +38,7 @@ test("从机器人名称选用并配置，设置图标只修改该机器人的�
     .click();
 
   const picker = page.getByRole("button", { name: "选择机器人" });
-  await expect(picker).toHaveText("全科教师");
+  await expect(picker).toHaveText("通用机器人");
   const triggerBounds = (await picker.boundingBox())!;
   const tabBounds = (await selectedTab.boundingBox())!;
   expect(triggerBounds.x).toBeGreaterThan(tabBounds.x + tabBounds.width);
@@ -69,7 +69,7 @@ test("从机器人名称选用并配置，设置图标只修改该机器人的�
 
   await configure.click();
   await expect(ai).toBeVisible();
-  await expect(picker).toHaveText("全科教师");
+  await expect(picker).toHaveText("通用机器人");
   await expect(target).toHaveAttribute("aria-pressed", "false");
   await chooseModel("DeepSeek-V4-Pro");
 

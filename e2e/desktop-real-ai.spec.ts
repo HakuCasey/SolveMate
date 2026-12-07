@@ -557,10 +557,10 @@ test("DN-AI-09 同一 DSH 服务切换模型续聊，删除机器人绑定连接
   await page.getByRole("button", { name: "选择机器人", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "机器人列表", exact: true });
   await picker
-    .getByRole("button", { name: "配置全科教师的 AI", exact: true })
+    .getByRole("button", { name: "配置通用机器人的 AI", exact: true })
     .click();
   const dialog = page.getByRole("dialog", {
-    name: "全科教师 · AI 选择",
+    name: "通用机器人 · AI 选择",
     exact: true,
   });
   const model = dialog.getByRole("combobox", { name: "模型", exact: true });
@@ -614,7 +614,7 @@ test("DN-AI-09 同一 DSH 服务切换模型续聊，删除机器人绑定连接
   await page.getByRole("button", { name: "选择机器人", exact: true }).click();
   await expect(picker).toBeVisible();
   await picker
-    .getByRole("button", { name: "配置全科教师的 AI", exact: true })
+    .getByRole("button", { name: "配置通用机器人的 AI", exact: true })
     .click();
   await expect(dialog).toBeVisible();
 });

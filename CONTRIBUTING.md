@@ -6,7 +6,7 @@
 
 网页安装与启动见 [README](README.md#本地启动与访问)，Python 服务见[社区内容服务](apps/server/README.md)和[本机 AI 服务](apps/local/README.md)。从下载代码到本地运行、Windows 桌面打包的完整流程见[开发指导](docs/development.md)。前端使用 Node.js 24、npm 11 验证，后端支持 Python 3.12 及以上，当前验证环境为 Python 3.14。
 
-修改网页代码后，在仓库根目录执行：
+日常修改先运行相关测试和必要检查；界面变更完成后构建当前运行版本。提交前在仓库根目录执行完整检查：
 
 ```bash
 npm ci
@@ -32,9 +32,11 @@ python -m build --wheel --no-isolation
 
 修改 AI 配置与对话的共享字段时，先更新 `packages/contracts/ai-metadata.schema.json`，运行 `npm run contracts:generate`，同步两端转换逻辑和共享测试样例；`npm run check` 会检查生成文件是否同步。
 
-改动社区内容接口后，从 `create_app().openapi()` 重新生成 `packages/contracts/content-api.openapi.json`，同步客户端校验与接口说明。修改内容资产时检查题号、章节锚点和记忆来源引用，并运行发布测试。
+改动社区内容接口后，从 `create_app().openapi()` 重新生成 `packages/contracts/content-api.openapi.json`，同步客户端校验与接口说明。修改内容资产时检查资料编号、版本、页码索引、章节锚点和记忆来源引用，并运行发布测试。
 
 功能变更应同步更新[测试清单、缺陷状态与回归脚本](docs/testing.md)。`npm run check` 会检查用例编号和脚本索引；具体用例的执行结果与覆盖范围分别维护。
+
+同时按影响面核对用户手册及截图、README、官网、计划、特性规格与设计、架构和相关服务说明。当前规则发生变化时直接修改原说明，不仅在文末追加新规则；带日期的历史验证保留适用范围。删除文档或改动标题后检查引用链接，截图更新后检查所有复用位置。程序实现、测试通过、构建、远端部署和安装包发布分别记录，不能互相替代。
 
 ## 提交改动
 

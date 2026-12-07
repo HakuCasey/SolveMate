@@ -8,6 +8,7 @@
   "include": [
     "e2e/desktop-*.ts",
     "apps/web/src/pwa/useAppUpdate.ts",
-    "apps/web/src/components/DataCleanupAction.tsx"
+    "apps/web/src/components/DataCleanupAction.tsx",
+    "e2e/web-desktop-fixes.spec.ts"
   ]
 }

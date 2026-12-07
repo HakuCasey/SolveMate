@@ -4,8 +4,8 @@ import { exportFilename, filenameError, saveToDirectory } from "./files";
 describe("export filenames and directory writes", () => {
   it("uses local date and the requested format with safe object names", () => {
     const date = new Date(2026, 10, 13, 0, 1);
-    expect(exportFilename("全科教师", "json", date)).toBe(
-      "全科教师_2026-11-13.json",
+    expect(exportFilename("通用机器人", "json", date)).toBe(
+      "通用机器人_2026-11-13.json",
     );
     expect(exportFilename("高等数学笔记", "pdf", date)).toBe(
       "高等数学笔记_2026-11-13.pdf",

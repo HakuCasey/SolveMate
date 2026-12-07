@@ -19,7 +19,7 @@ import { migrateAiMetadata } from "./migrate-ai-metadata";
 import { initializeNotes } from "../state/notes";
 import { createInitialNotes } from "./initial-notes";
 
-// 全科教师的指令同时用于新建机器人，保持通用要求一致。
+// 通用机器人的指令同时用于新建机器人，保持通用要求一致。
 export const defaultTeacherPrompt = seedData.robots.find(
   (robot) => robot.id === "scholar",
 )!.prompt;

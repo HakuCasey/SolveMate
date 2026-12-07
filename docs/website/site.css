@@ -202,13 +202,13 @@ section[id],
   margin-block: 1.2rem 1.55rem;
   font-family: var(--serif);
   font-size: clamp(1.85rem, 1.2rem + 2.1vw, 3.2rem);
-  font-weight: 700;
-  line-height: 1.11;
-  letter-spacing: -0.055em;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: normal;
 }
 
 .hero h1 span {
-  color: var(--ink-soft);
+  color: inherit;
 }
 
 .hero-lede,

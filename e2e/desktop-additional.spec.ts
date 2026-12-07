@@ -396,7 +396,7 @@ for (const kind of ["学科", "机器人"] as const) {
             .getByRole("region", { name: "机器人配置", exact: true })
             .getByLabel("机器人列表");
     const names =
-      kind === "学科" ? ["高等数学", "C 语言"] : ["全科教师", "高数教师"];
+      kind === "学科" ? ["高等数学", "C 语言"] : ["通用机器人", "高数教师"];
     const first = scope.getByRole("button", {
       name: `调整顺序：${names[0]}`,
       exact: true,
@@ -519,7 +519,7 @@ for (const kind of ["robot", "diagnostics"] as const) {
       await nav(page, "机器人");
       await page
         .getByLabel("机器人列表")
-        .getByRole("button", { name: "全科教师", exact: true })
+        .getByRole("button", { name: "通用机器人", exact: true })
         .click({ button: "right" });
       await page
         .getByRole("menuitem", { name: "导出配置", exact: true })
@@ -559,7 +559,7 @@ for (const kind of ["robot", "diagnostics"] as const) {
     }
     const value = JSON.parse(bytes!.toString());
     expect(JSON.stringify(value)).toContain(
-      kind === "robot" ? "全科教师" : "learningDatabase",
+      kind === "robot" ? "通用机器人" : "learningDatabase",
     );
   });
 }

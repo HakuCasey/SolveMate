@@ -42,7 +42,7 @@ test("预置内容实际显示新版 PPT 技能与 SVM 笔记", async ({ page })
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "功能菜单" });
   await nav.getByRole("button", { name: "机器人", exact: true }).click();
-  for (const name of ["全科教师", "高数教师"]) {
+  for (const name of ["通用机器人", "高数教师"]) {
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
   }
   await page.getByRole("button", { name: "技能", exact: true }).click();

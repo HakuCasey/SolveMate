@@ -4,14 +4,14 @@
 
 - `transport.py` 负责 ACP JSON-RPC 收发、请求超时、通知、权限回调及所属子进程的退出。
 - `adapters/dsh.py` 与 `adapters/hermes.py` 分别负责启动入口、配置目录、模型选项与会话加载的协议差异。注册表按服务和稳定连接编号取得适配器。
-- `connections.py` 负责多项连接、各自的 ACP 运行进程、已加载会话和适配器各自的连接检测流程。
+- `connections.py` 负责多项连接、各自的协议客户端与运行进程、已加载会话和适配器各自的连接检测流程。
 - `service.py` 统一管理提问、绑定、执行状态、正文、停止、权限与 SSE。界面接收同一种执行快照，不处理原生通知的差异。
 
 DSH 保留原有桌面模型补丁处理。Hermes 通过 `hermes acp` 启动，使用 Hermes 自身配置；SolveMate 进程不导入 Hermes 的 Python 包，也不修改其全局模型配置。旧版推理等级兼容入口由 Hermes 自己的隔离 Python 运行。
 
 ## 稳定编号与保存
 
-每种服务当前保存一份本机连接：`deepseek-local`、`hermes-local`。`connections` 表分别保存配置与模型目录；`config` 保留全局默认，兼容既有接口。升级时将原 DSH 配置加入连接表，并给旧绑定补充 `deepseek-local`，原生会话编号保持不变。
+本特性涉及两项稳定连接：`deepseek-local`、`hermes-local`；Codex 的 `codex-local` 由 [005](../005-codex-harness-adapter/design.md)定义。`connections` 表分别保存配置与模型目录；`config` 保留全局默认，兼容既有接口。升级时将原 DSH 配置加入连接表，并给旧绑定补充 `deepseek-local`，原生会话编号保持不变。
 
 `bindings` 按 SolveMate 对话编号与连接编号保存、原生会话编号、程序位置、工作目录及 Harness 配置目录。创建原生会话前先保存待确认绑定，获得编号后再补全；结果不明时不自动再次创建。每轮执行保存实际使用的连接、机器人与模型。切换服务保留各自关联，切换机器人建立新对话；共同规则由 [006 对话元数据设计](../006-ai-conversation-metadata/design.md)维护。
 
@@ -21,11 +21,11 @@ DSH 保留原有桌面模型补丁处理。Hermes 通过 `hermes acp` 启动，�
 
 | 操作     | DSH                              | Hermes                                             |
 | -------- | -------------------------------- | -------------------------------------------------- |
-| 启动     | 桌面运行时或 `dsh acp`           | `hermes acp`                                       |
+| 启动     | DSH 原生 Host           | `hermes acp`                                       |
 | 模型目录 | 本机 Host `session/modelCatalog` | Hermes 原生模型目录 SDK                            |
-| 切换模型 | `session/set_config_option`      | `session/set_model`                                |
-| 恢复     | `session/resume`                 | `session/load`，要求 `loadSession` 能力            |
-| 新建     | ACP `session/new`                | Gateway `session.create` 指定模型后由 ACP 严格加载 |
+| 切换模型 | `session/selectModel`            | `session/set_model`                                |
+| 恢复     | `session/follow` 快照并核对会话编号 | `session/load`，要求 `loadSession` 能力            |
+| 新建     | `session/create`                | Gateway `session.create` 指定模型后由 ACP 严格加载 |
 | 检测结束 | 关闭目录客户端                   | 关闭客户端，不创建或加载会话                       |
 
 选择 Hermes 的严格加载接口，是因为部分旧实现的 `resume` 会在找不到会话时新建。SolveMate 不接受这种替换行为。加载时原生回放发生在新轮次通知映射建立之前，不把历史内容当作本轮回复。
@@ -66,9 +66,9 @@ Hermes 通过安装自身提供的原生目录 SDK 读取模型列表，不创�
 | 自动检查                        | TypeScript、ESLint、Prettier、Ruff 和发布构建通过；网页 90 项、本机服务 54 项、启动与依赖补丁 11 项测试通过，2 项按环境跳过 |
 | Windows                         | 自动测试覆盖原生启动参数、中文与空格路径、默认 CLI 位置、配置目录及进程管理；没有 Windows 实机调用结果                      |
 
-DSH 与 Hermes 已支持按原生编号同步会话名称；归档仍是本地对话状态，不修改第三方会话。Codex 是否支持名称同步由其适配器能力决定，不用本地成功替代原生确认。
+当前 DSH、Hermes 与 Codex 均支持按原生编号同步会话名称；归档仍是本地对话状态，不修改第三方会话。改名须核对原生结果，不用本地成功替代原生确认。上表保留早期验证范围，后续服务切换规则以 [006](../006-ai-conversation-metadata/spec.md)为准。
 
-DSH 与 Hermes 的 ACP 差异由本特性覆盖；公共会话结果、执行事件与 Codex app-server 接口见 [005 设计](../005-codex-harness-adapter/design.md)。
+DSH 原生 Host 与 Hermes ACP 的协议差异由各自适配器处理；公共会话结果、执行事件与 Codex app-server 接口见 [005 设计](../005-codex-harness-adapter/design.md)。
 
 2026-11-12 的早期实现曾通过专用会话读取 Hermes 模型目录。当前实现已改为原生目录 SDK，旧检测记录只为读取既有数据而保留，不再参与检测，也不会在第三方应用中新增连接测试会话。
 

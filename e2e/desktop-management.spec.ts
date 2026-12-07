@@ -178,10 +178,10 @@ test("DN-MAN-05 机器人修改、跨条目草稿、设默认、复制及删除�
   const pane = page.getByRole("region", { name: "机器人配置", exact: true });
   const list = pane.getByLabel("机器人列表");
   const name = pane.getByRole("textbox", { name: "名称", exact: true });
-  await list.getByRole("button", { name: "全科教师", exact: true }).click();
+  await list.getByRole("button", { name: "通用机器人", exact: true }).click();
   await name.fill("桌面角色草稿");
   await list.getByRole("button", { name: "高数教师", exact: true }).click();
-  await list.getByRole("button", { name: /^(全科教师|桌面角色草稿)$/ }).click();
+  await list.getByRole("button", { name: /^(通用机器人|桌面角色草稿)$/ }).click();
   await expect(name).toHaveValue("桌面角色草稿");
   const prompt = pane.getByRole("textbox", { name: "角色指令", exact: true });
   await prompt.fill("");

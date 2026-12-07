@@ -6,7 +6,13 @@ import { desktopInstaller } from "../apps/desktop/src/installers.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "dist", "website");
 const siteFiles = ["site.css", "downloads.json"];
-const screenshots = ["overview", "conversations", "notes", "teaching"];
+const screenshots = [
+  "overview",
+  "conversations",
+  "notes",
+  "skills",
+  "competitions",
+];
 const files = [
   ...siteFiles.map((name) => [`docs/website/${name}`, name]),
   ...screenshots.map((name) => [

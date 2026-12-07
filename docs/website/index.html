@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="面向自学的开源应用。对照原文和 AI 讨论，保留对话和笔记，根据资料生成练习题。"
+      content="面向自学的开源应用。对照资料和 AI 讨论，保留对话与笔记，使用技能制作课件和练习，通过发现查找学习资源。"
     />
     <meta name="theme-color" content="#f8f6ef" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="SolveMate" />
     <meta
       property="og:description"
-      content="面向自学的开源应用。对照原文和 AI 讨论，保留对话和笔记，根据资料生成练习题。"
+      content="面向自学的开源应用。对照资料和 AI 讨论，保留对话与笔记，使用技能制作课件和练习，通过发现查找学习资源。"
     />
     <title>SolveMate</title>
     <link rel="icon" href="./assets/icon-192.png" type="image/png" />
@@ -61,7 +61,7 @@
                 学习的时候，经常会因为一个问题卡住进展，有时会突然灵光一闪，想找人讨论却找不到，这些问题和想法逐渐被遗忘。
               </p>
               <p class="hero-summary">
-                现在，你可以直接和 AI 讨论，无需描述背景，你看到的就是它看到的。
+                现在，你可以随时与 AI 讨论，随时还原讨论场景。
               </p>
             </div>
             <div class="actions" role="group" aria-label="下载安装包">
@@ -85,7 +85,7 @@
         <ul class="frame hero-scenarios" role="list">
           <li>
             <p><strong>遇到问题？</strong></p>
-            <p>直接提问，直到搞清楚。</p>
+            <p>选择疑惑的段落或页码，和 AI 讨论，直到搞清楚。</p>
           </li>
           <li>
             <p><strong>准备考试？</strong></p>
@@ -94,8 +94,8 @@
             </p>
           </li>
           <li>
-            <p><strong>备课繁琐，出题又烦？</strong></p>
-            <p>让 AI 根据参考资料先写一版讲义或试题，省下从头准备的时间。</p>
+            <p><strong>备课繁琐？</strong></p>
+            <p>让 AI 根据参考资料先制作课件或编写试题，再在对话中继续修改。</p>
           </li>
         </ul>
       </section>
@@ -110,7 +110,7 @@
           <div class="feature-text">
             <h3>对话现场完整保留</h3>
             <p>
-              阅读时聊过的内容和当时读到的位置一起保留。下次想接着聊，可以回到那一页或那道题。
+              阅读时聊过的内容和当时读到的位置一起保留。下次想接着讨论，可以回到当时阅读的那一页。
             </p>
             <a
               class="text-link"
@@ -122,7 +122,7 @@
             src="./assets/conversations.jpg"
             width="1280"
             height="720"
-            alt="对话列表显示教材和页码，条目右侧有返回阅读入口。"
+            alt="示例对话列表展示返回阅读、返回笔记、返回教研室和返回技能入口，右侧保留对应的讨论内容。"
             loading="lazy"
             decoding="async"
           />
@@ -143,29 +143,49 @@
             src="./assets/notes.jpg"
             width="1280"
             height="720"
-            alt="左侧按笔记本组织条目，每条笔记可查看来源。右侧是当前笔记正文。"
+            alt="笔记中的双向引用展开关联对话入口，右侧显示围绕当前笔记的讨论。"
             loading="lazy"
             decoding="async"
           />
         </article>
         <article class="feature-panel" id="teaching">
           <div class="feature-text">
-            <h3>教研工具得心应手</h3>
+            <h3>专属技能得心应手</h3>
             <p>
-              教研室提供讲义研发、试题研发和试题精讲。Skill
-              和输出模板在一个窗口里查看、分别编辑，修改后可以另存为一份自定义工具。
+              预置 PPT 生成、试题研发和试题精讲。既可以一键选择技能让 AI 完成任务，也可以让 AI 帮助定义专属技能。
             </p>
             <a
               class="text-link"
-              href="https://github.com/HakuCasey/SolveMate/blob/main/docs/product/manual/README.md#教研室"
-              >查看教研室指南</a
+              href="https://github.com/HakuCasey/SolveMate/blob/main/docs/product/manual/README.md#机器人"
+              >查看技能指南</a
             >
           </div>
           <img
-            src="./assets/teaching.jpg"
+            src="./assets/skills.jpg"
             width="1280"
             height="720"
-            alt="教研室顶部选中教材与试题研发工具，右侧对话栏用于说明任务。"
+            alt="机器人页面的技能管理：左侧选择技能，中间编辑技能指令与输出模板，右侧输入框已挂上 PPT 生成技能。"
+            loading="lazy"
+            decoding="async"
+          />
+        </article>
+        <article class="feature-panel" id="discovery">
+          <div class="feature-text">
+            <h3>信息资源触手可及</h3>
+            <p>
+              汇集竞赛、课程、技能和科研资源，帮助你拓展视野，发现更多机会。
+            </p>
+            <a
+              class="text-link"
+              href="https://github.com/HakuCasey/SolveMate/blob/main/docs/product/manual/README.md#3-发现与社区内容"
+              >查看发现指南</a
+            >
+          </div>
+          <img
+            src="./assets/competitions.jpg"
+            width="1280"
+            height="720"
+            alt="发现中的竞赛页面，按学科标签筛选竞赛，磁贴展示组织单位、时间和官网入口。"
             loading="lazy"
             decoding="async"
           />
@@ -191,16 +211,16 @@
             <picture>
               <source
                 media="(max-width: 46rem)"
-                srcset="./assets/architecture-mobile.svg?v=2"
+                srcset="./assets/architecture-mobile.svg?v=3"
                 width="380"
                 height="320"
               />
               <img
-                src="./assets/architecture.svg?v=2"
+                src="./assets/architecture.svg?v=3"
                 width="760"
                 height="320"
                 loading="lazy"
-                alt="SolveMate 在本机读写资料和学习记录。本机服务向所选 AI 服务发送本轮问题和资料引用，客户端从社区内容服务查询和下载内容。"
+                alt="SolveMate 在本机读写资料和用户数据。本机服务向所选 AI 服务发送本轮问题和资料引用，客户端从社区内容服务查询和下载内容。"
               />
             </picture>
           </figure>

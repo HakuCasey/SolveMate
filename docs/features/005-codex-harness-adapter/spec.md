@@ -2,7 +2,7 @@
 
 ## 目标
 
-通过本机 Codex CLI 的社区 app-server 接口复用已有登录、模型配置和原生 thread。Codex 与 DSH、Hermes 使用相同的对话界面和管理规则。
+通过本机 Codex CLI 的 App Server 接口复用已有登录、模型配置和原生 thread。Codex 与 DSH、Hermes 使用相同的对话界面和管理规则。
 
 ## 范围与验收
 
@@ -15,4 +15,4 @@
 - DSH 与 Hermes 通过回归测试；记录新增服务涉及的代码范围，明确本次补齐了哪些适配边界。
 - Windows 完成启动参数、路径和协议的自动测试；真实安装与账号调用仍待实机验收。
 
-本特性不包含 Codex 历史列表导入、原生标题与归档同步、登录界面、Skill 安装或文件导入。不改变用户的全局 Codex 配置或桌面应用状态。
+当前适配器已通过 `thread/name/set` 支持原生标题同步，共同规则见 [会话改名](../../architecture/conversation-metadata.md#原生会话改名)。历史列表导入、归档与删除同步、登录界面及原生 Skill 安装不在当前范围；附件使用 [022](../022-output-paths/spec.md) 的统一副本与路径机制，不增加 Codex 专用上传界面。不改变用户的全局 Codex 配置或桌面应用状态。
