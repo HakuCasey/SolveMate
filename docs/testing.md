@@ -47,6 +47,12 @@
 
 检查、官网发布、macOS/Windows 安装包工作流统一使用 `.github/actions/python-environment` 创建隔离虚拟环境。后续 Python 命令通过 `GITHUB_PATH` 使用该环境，桌面打包通过 `SOLVEMATE_BUILD_PYTHON` 使用同一个解释器，避免检查通过后又切回全局环境。工作流触发条件不变，本次不触发安装包发布。
 
+### Windows 删除用户数据时备份被占用
+
+提交 `7bc4c3c` 的 Windows 检查复现 `test_web_cleanup_reopens_same_directory_and_rejects_old_confirmation` 偶发返回 422，错误为备份目录无法删除；上一轮同用例曾通过。根因在 `material_migration.migrate_materials`：`with sqlite3.connect(...)` 仅管理事务，不关闭连接，资料迁移备份的文件句柄要等垃圾回收才释放。Windows 会因此拒绝删除被占用的文件。
+
+迁移备份连接改为 `contextlib.closing`，在继续迁移之前释放。新增成功、失败两条回归，刻意保留连接的强引用，验证连接已经关闭且备份仍完整；修复前两条都失败，修复后通过。核对其他本机服务 SQLite 连接后，临时连接均有显式关闭，长期连接由所属服务关闭。没有添加重试、延时、强制垃圾回收或跳过删除来掩盖句柄泄漏。本机完整复测 569 项通过、3 项按原有开关跳过；`npm test`、`npm run check` 与 Python 规范检查通过。
+
 ## Web 七项共用修复回归（2026-12-07）
 
 桌面发现的七项共用问题已在独立 Chromium 网页实例逐项复测通过，包含真实 DSH 停止及队列发送、DSH/Hermes 切换、公式光标、立即刷新/关闭标签页保存草稿、学习段位、PDF 页码及空笔记。公式操作连续三次通过。本轮无业务代码修改。

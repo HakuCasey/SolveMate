@@ -249,3 +249,46 @@ def test_storage_paths_from_windows_use_the_same_relative_directory(library):
     expected = library.folder(item)
     item["version"]["storagePath"] = item["version"]["storagePath"].replace("/", "\\")
     assert library.folder(item) == expected
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_material_migration_closes_backup_before_return_or_failure(
+    tmp_path, monkeypatch, fail
+):
+    import sqlite3
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from solvemate_local import material_migration
+
+    # 保留强引用，确保测试不因垃圾回收偶然释放句柄而通过。
+    connections = []
+
+    def connect(path):
+        connection = sqlite3.connect(path)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(material_migration, "sqlite3", SimpleNamespace(connect=connect))
+    if fail:
+
+        def reject(*args, **kwargs):
+            raise RuntimeError("migration failed")
+
+        monkeypatch.setattr(material_migration, "index_packages", reject)
+    try:
+        with closing(UserData(tmp_path)) as user:
+            if fail:
+                with pytest.raises(RuntimeError, match="migration failed"):
+                    material_migration.migrate_materials(user, tmp_path / "uploads")
+            else:
+                material_migration.migrate_materials(user, tmp_path / "uploads")
+            assert len(connections) == 1
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                connections[0].execute("SELECT 1")
+            (backup,) = (tmp_path / "backups").glob("materials-*.sqlite3")
+            with closing(sqlite3.connect(backup)) as snapshot:
+                assert snapshot.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+    finally:
+        for connection in connections:
+            connection.close()

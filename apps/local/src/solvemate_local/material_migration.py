@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import time
 import zipfile
+from contextlib import closing
 from pathlib import Path
 
 from .material_repository import MaterialRepository
@@ -155,7 +156,8 @@ def migrate_materials(user, uploads):
     # 使用 SQLite backup，连同 WAL 中已提交的数据保存，迁移失败可完整恢复。
     backup = user.root / "backups" / f"materials-{time.time_ns()}.sqlite3"
     backup.parent.mkdir(parents=True, exist_ok=True)
-    with user.lock, sqlite3.connect(backup) as destination:
+    # SQLite 事务上下文不会关闭连接；备份完成后显式释放 Windows 文件句柄。
+    with user.lock, closing(sqlite3.connect(backup)) as destination:
         user.db.backup(destination)
     with user.lock, user.db:
         row, saved = user._record()
