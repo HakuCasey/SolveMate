@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/website.yml
+      - .github/actions/python-environment/**
       - docs/website/**
       - scripts/build-website.mjs
       - apps/desktop/src/installers.mjs
@@ -39,7 +40,7 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-python@v7.1.0
+      - uses: ./.github/actions/python-environment
         with:
           python-version: "3.14"
       - uses: actions/configure-pages@v5

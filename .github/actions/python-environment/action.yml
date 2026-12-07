@@ -1,0 +1,29 @@
+name: Isolated Python environment
+description: Prepare the project Python environment for checks, publishing and packaging.
+inputs:
+  python-version:
+    description: Python version to install.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Create project virtual environment
+      shell: bash
+      run: |
+        python - <<'PY'
+        import os
+        from pathlib import Path
+        import venv
+
+        directory = Path("apps/server/.venv").resolve()
+        venv.EnvBuilder(with_pip=True).create(directory)
+        scripts = directory / ("Scripts" if os.name == "nt" else "bin")
+        python = scripts / ("python.exe" if os.name == "nt" else "python")
+        with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as target:
+            target.write(f"{scripts}\n")
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as target:
+            target.write(f"VIRTUAL_ENV={directory}\nSOLVEMATE_BUILD_PYTHON={python}\n")
+        PY
