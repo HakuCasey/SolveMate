@@ -46,6 +46,58 @@ test.describe("阅读进度保存、恢复与翻页方式", () => {
     return Buffer.from(source);
   }
 
+  test("Ctrl 滚轮缩放 PDF 保持鼠标锚点，并与阅读设置同步", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "学科", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "学科", exact: true })
+      .getByRole("button", { name: "C 语言", exact: true })
+      .click();
+    await page
+      .getByRole("region", { name: "学习资料列表" })
+      .getByRole("button", { name: /^C 语言示例教材/ })
+      .click();
+    const paper = page.locator('[data-pdf-page="1"]');
+    await expect(paper).toBeVisible();
+    const before = (await paper.boundingBox())!;
+    const viewport = (await page
+      .locator('[data-study-area="reading"]')
+      .boundingBox())!;
+    const point = {
+      x: before.x + before.width * 0.25,
+      y: viewport.y + viewport.height * 0.3,
+    };
+    const relative = {
+      x: (point.x - before.x) / before.width,
+      y: (point.y - before.y) / before.height,
+    };
+    await page.mouse.move(point.x, point.y);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect
+      .poll(async () => (await paper.boundingBox())!.width)
+      .toBeGreaterThan(before.width * 1.1);
+    const after = (await paper.boundingBox())!;
+    expect(
+      Math.abs(after.y + after.height * relative.y - point.y),
+    ).toBeLessThan(3);
+    expect(Math.abs(after.x + after.width * relative.x - point.x)).toBeLessThan(
+      3,
+    );
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+    await page.getByRole("button", { name: "阅读设置", exact: true }).click();
+    const fit = page.getByRole("button", { name: "适应栏宽", exact: true });
+    await expect(fit).not.toHaveText("100%");
+    await fit.click();
+    await expect(fit).toHaveText("100%");
+    await expect
+      .poll(async () =>
+        Math.abs((await paper.boundingBox())!.width - before.width),
+      )
+      .toBeLessThan(1);
+  });
+
   test("连续阅读滚到底时，最后一页较短也会更新页码", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
     const body = mixedSizePdf();

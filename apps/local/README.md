@@ -153,9 +153,8 @@ PDF 无需安装办公软件。PPTX 需安装 [LibreOffice](https://www.libreoff
 | `POST /local-api/v1/materials/{id}/retry`                 | 重试失败的处理，不重复上传                                       |
 | `POST /local-api/v1/materials/{id}/{version}/ocr`         | 停止、继续、重试或识别指定页                                       |
 | `GET /local-api/v1/materials/{id}/{version}/reader`       | 读取固定资料版本的正式 PDF，响应包含阅读文件修订                    |
-| `GET /local-api/v1/materials/{id}/{version}/pages/{page}` | 取得对应页面文字                                                 |
 
-所有资料接口沿用本机服务的 Host、Origin 和 `X-SolveMate-Client` 检查。文件名只作显示，不参与磁盘目录拼接。引用统一保存资料编号、固定版本和页码；当前页引用额外保存发送时的文字快照，明确选择页码时由本机服务向 Harness 提供正式阅读 PDF 路径和页码。文字选段作为补充引用随问题发送。
+所有资料接口沿用本机服务的 Host、Origin 和 `X-SolveMate-Client` 检查。文件名只作显示，不参与磁盘目录拼接。引用统一保存资料编号、固定版本和关注页码；本机服务向 Harness 提供该版本的完整阅读 PDF 路径，未指定页码时记录发送时的当前页。文字选段作为补充引用随问题发送。相同原生会话按资料版本确认文件接收，翻页只更新关注位置。
 
 ## 用户数据与升级
 

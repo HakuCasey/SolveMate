@@ -20,7 +20,6 @@ class MaterialCache extends Dexie {
   materials!: Table<Material, string>;
   files!: Table<{ key: string; blob: Blob; revision?: string | null }, string>;
   versions!: Table<{ key: string; record: Material }, string>;
-  pages!: Table<{ key: string; text: string }, string>;
   annotations!: Table<{ key: string; value: AnnotationList }, string>;
   constructor() {
     super("solvemate-materials");
@@ -29,6 +28,7 @@ class MaterialCache extends Dexie {
     this.version(3).stores({ annotations: "key" });
     // 已安装的版本 3 也必须执行题目缓存清理，同时保留资料和批注。
     this.version(4).stores({ questions: null });
+    this.version(5).stores({ pages: null });
   }
 }
 const cache = new MaterialCache();
@@ -370,7 +370,7 @@ const api = {
     if (removed.availability?.copiesRemoved) {
       const prefix = `${item.id}/`;
       await Promise.allSettled(
-        [cache.files, cache.versions, cache.pages].map((table) =>
+        [cache.files, cache.versions].map((table) =>
           table.where("key").startsWith(prefix).delete(),
         ),
       );
@@ -432,36 +432,6 @@ const api = {
         "原件已保存在本机，浏览器未能缓存阅读文件；本机服务停止时可能无法重新打开。";
     }
     return { blob, warning };
-  },
-  async page(location: MaterialLocation) {
-    const key = locationKey(location);
-    try {
-      const value = (await (
-        await request(
-          `/${location.materialId}/${location.contentVersion}/pages/${location.pageNumber}`,
-          { signal: AbortSignal.timeout(15000) },
-        )
-      ).json()) as Record<string, unknown>;
-      if (
-        value.materialId !== location.materialId ||
-        value.contentVersion !== location.contentVersion ||
-        value.pageNumber !== location.pageNumber ||
-        typeof value.text !== "string"
-      )
-        throw new Error("本页文字与资料位置不一致。");
-      const text = value.text;
-      await cache.pages.put({ key, text }).catch(() => undefined);
-      return text;
-    } catch (error) {
-      if (
-        !(error instanceof DataRequestError) ||
-        (error.code !== "unavailable" && error.status < 500)
-      )
-        throw error;
-      const saved = await cache.pages.get(key).catch(() => undefined);
-      if (saved) return saved.text;
-      throw error;
-    }
   },
 };
 

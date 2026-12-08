@@ -162,7 +162,7 @@ def test_a_b_a_rebuilds_on_each_confirmed_service_change(tmp_path):
             )
             assert resumed["dispatch"]["contentKeys"]
             assert resumed["dispatch"]["receivedAt"] > 0
-            assert resumed["dispatch"]["templateVersion"] == "conversation-v7"
+            assert resumed["dispatch"]["templateVersion"] == "conversation-v8"
         finally:
             await service.close()
             store.close()

@@ -21,28 +21,18 @@ const material = {
 describe("personal material references", () => {
   it("pins selected code and page while later reading moves elsewhere", () => {
     const code = 'int main() {\n  printf("hello");\n}';
-    const reference = makeMaterialReference(
-      material,
-      location,
-      code,
-      "selection",
-    );
+    const reference = makeMaterialReference(material, location, code);
     assertMetadata("ReadingReference", reference);
     location.pageNumber = 12;
     expect(reference.material?.pageNumber).toBe(11);
     expect(reference.content).toBe(code);
     expect(reference.title).toContain("第 11 页");
     location.pageNumber = 11;
+    expect(() => makeMaterialReference(material, location, " ")).toThrow(
+      "没有选中文字",
+    );
     expect(() =>
-      makeMaterialReference(material, location, " ", "page"),
-    ).toThrow("没有可提取");
-    expect(() =>
-      makeMaterialReference(
-        material,
-        location,
-        "a".repeat(100001),
-        "selection",
-      ),
+      makeMaterialReference(material, location, "a".repeat(100001)),
     ).toThrow("过长");
   });
   it("continues the same conversation across pages and persists alongside existing data", () => {
@@ -62,12 +52,7 @@ describe("personal material references", () => {
       id: "question",
       role: "user",
       content: "为什么？",
-      reference: makeMaterialReference(
-        material,
-        location,
-        "return 0;",
-        "selection",
-      ),
+      reference: makeMaterialReference(material, location, "return 0;"),
     });
     assertAppData(data);
     expect(

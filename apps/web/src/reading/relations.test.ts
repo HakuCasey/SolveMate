@@ -286,55 +286,20 @@ describe("linked reading context", () => {
     delete legacySource.pageNumber;
     const legacy = index.material(legacySource);
     expect(legacy.readingLabel).toBe("当前版本已不支持该引用方式");
-    await expect(legacy.readContext(async () => "Unexpected")).rejects.toThrow(
+    expect(() => legacy.contextReference()).toThrow(
       "当前版本已不支持该引用方式",
     );
     expect(legacySource.pageNumber).toBeUndefined();
     const material = index.material({ ...book, pageNumber: 2 });
-    const reference = await material.readContext(async () => {
-      return courses[0].textbooks[0].pdf!.pages[1];
-    });
+    const reference = material.contextReference();
     expect(reference.title).toBe(material.readingLabel);
     expect(reference.material?.pageNumber).toBe(2);
-    expect(reference.content).toBe(courses[0].textbooks[0].pdf!.pages[1]);
-  });
-  it("reads a fixed PDF page and uses its file when the extracted text is empty", async () => {
-    const data = createStudyFixture();
-    const upload = {
-      id: page.materialId,
-      title: "C 语言课本",
-      currentVersion: page.contentVersion,
-      subjectId: "c-language",
-    } as Material;
-    const material = new LearningRelations(
-      data,
-      courses,
-      [upload],
-      new OfficialLibrary(makeSnapshot([], []), data),
-    ).material(page);
-    const calls: unknown[] = [];
-    const reference = await material.readContext(async (location) => {
-      calls.push(location);
-      return "int *p = &a;";
-    });
-    expect(calls).toEqual([page]);
-    expect(reference).toMatchObject({
-      title: "C 语言课本 · 第 3 页",
-      material: page,
-      quoteKind: "page",
-      content: "int *p = &a;",
-    });
-    const withoutText = await material.readContext(async () => "  ");
-    expect(withoutText).toEqual({
-      ...reference,
-      content: "",
-      pageNumbers: [3],
-    });
-    await expect(
-      material.readContext(async () => {
-        throw new Error("文件已删除");
-      }),
-    ).rejects.toThrow("文件已删除");
+    expect(reference.pageNumbers).toEqual([2]);
+    expect(reference.content).toBe("");
+    const selected = material.contextReference([3, 5]);
+    expect(selected.pageNumbers).toEqual([3, 5]);
+    expect(selected.material?.pageNumber).toBe(3);
+    expect(selected.content).toBe("");
   });
 });
 

@@ -27,10 +27,10 @@ def test_community_uses_same_edits_and_version_reader(library):
     item = library.assign_course(ident, None, item["revision"])
     assert item["title"] == "自己的标题"
     assert item["subjectId"] is None
-    assert library.page(ident, version, 1)["text"]
+    assert library.reader_path(ident, version)[1].is_file()
     item = library.delete(ident, item["revision"])
     assert item["deletedAt"] is not None
-    assert library.page(ident, version, 1)["text"]
+    assert library.reader_path(ident, version)[1].is_file()
     assert library.user.db.execute("SELECT count(*) FROM materials").fetchone()[0] == 2
 
 
@@ -116,8 +116,8 @@ def test_new_version_preserves_local_title_subject_and_sibling(library):
     updated = library.activate(original["id"], new["contentVersion"], moved["revision"])
     assert updated["title"] == "我的高数" and updated["subjectId"] is None
     assert library.get(sibling["id"]) == sibling
-    assert library.page(original["id"], original["currentVersion"], 1)["text"]
-    assert library.page(updated["id"], updated["currentVersion"], 1)["text"]
+    assert library.reader_path(original["id"], original["currentVersion"])[1].is_file()
+    assert library.reader_path(updated["id"], updated["currentVersion"])[1].is_file()
 
 
 def test_page_location_uses_same_reader_and_fixed_version(library):
@@ -131,7 +131,8 @@ def test_page_location_uses_same_reader_and_fixed_version(library):
     }
     reference = ReadingReference(
         title=item["title"],
-        content=library.page(item["id"], item["currentVersion"], 1)["text"],
+        content="",
+        pageNumbers=[1],
         selection=None,
         material=location,
         quoteKind="page",
@@ -160,7 +161,7 @@ def test_subject_deletion_updates_both_sources_in_same_transaction(library):
     library.user.save(value, 0)
     assert library.get(item["id"])["deletedAt"] is not None
     assert library.get(upload["id"])["deletedAt"] is not None
-    assert library.page(upload["id"], item["currentVersion"], 1)["text"]
+    assert library.reader_path(upload["id"], item["currentVersion"])[1].is_file()
 
 
 def test_location_conversion_preserves_references_and_reader_state():

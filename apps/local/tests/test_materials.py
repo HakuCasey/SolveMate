@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from test_service import HEADERS
 
@@ -82,13 +82,6 @@ def test_import_deduplicate_read_and_reopen(tmp_path):
         path = f"/local-api/v1/materials/{record['id']}/{record['currentVersion']}"
         assert client.get(path + "/reader").content == pdf_bytes()
         assert (
-            "int main() { return 0; }" in client.get(path + "/pages/1").json()["text"]
-        )
-        cached = app.state.materials.folder(record) / "text/1.json"
-        cached.write_text("damaged cache", encoding="utf-8")
-        assert "return 0" in client.get(path + "/pages/1").json()["text"]
-        assert client.get(path + "/pages/2").status_code == 422
-        assert (
             client.get(
                 path.replace(record["currentVersion"], "0" * 64) + "/reader"
             ).status_code
@@ -132,7 +125,7 @@ def test_delete_copies_releases_files_and_keeps_metadata(tmp_path, monkeypatch):
         assert response.json()["availability"]["copiesRemoved"] is True
         assert not root.exists()
         assert client.get(f"{endpoint}/{version}/reader").status_code == 410
-        assert client.get(f"{endpoint}/{version}/pages/1").status_code == 410
+        assert client.get(f"{endpoint}/{version}/reader").status_code == 410
         assert (
             "copiesRemoved"
             not in client.get(f"{endpoint}/{version}/metadata").json()["availability"]
@@ -214,7 +207,12 @@ def test_rename_move_delete_preserve_files_and_history_after_restart(tmp_path):
         )
         history = base + f"/{original['currentVersion']}"
         assert client.get(history + "/reader").content == pdf_bytes()
-        assert "return 0" in client.get(history + "/pages/1").json()["text"]
+        assert (
+            "return 0"
+            in PdfReader(io.BytesIO(client.get(history + "/reader").content))
+            .pages[0]
+            .extract_text()
+        )
         # 重新导入同一文件建立新条目，不能将原来删除的条目重新显示。
         replacement = upload(client).json()
         assert replacement["id"] != original["id"]
@@ -355,6 +353,7 @@ def test_converter_missing_retry_and_interrupted_processing(tmp_path, monkeypatc
             teacher=Teacher(id="teacher", name="教师", prompt="准确回答。"),
             reference=reference,
         )
+        app.state.materials.prepare_reference(reference)
         composed = AiService.compose(request, True)
         assert "【用户消息】\n为什么返回 0？" in composed
         assert "第 1 页" in composed and "int main()" in composed

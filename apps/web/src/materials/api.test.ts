@@ -145,27 +145,6 @@ it("replaces a legacy cached PDF when a new reader asset is published", async ()
   expect(send).toHaveBeenCalledTimes(3);
 });
 
-it("does not hide missing page text or a mismatched response behind cached text", async () => {
-  vi.stubGlobal("fetch", vi.fn());
-  vi.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify({ ...location, text: "正确文字" })),
-  );
-  expect(await materialApi.page(location)).toBe("正确文字");
-  vi.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify({ detail: "文件缺失" }), { status: 404 }),
-  );
-  await expect(materialApi.page(location)).rejects.toMatchObject({
-    status: 404,
-  });
-  vi.mocked(fetch).mockResolvedValueOnce(
-    new Response(
-      JSON.stringify({ ...location, pageNumber: 2, text: "错误位置" }),
-    ),
-  );
-  await expect(materialApi.page(location)).rejects.toThrow("不一致");
-  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Offline"));
-  expect(await materialApi.page(location)).toBe("正确文字");
-});
 it("refreshes shared metadata on a conflicting write without replaying it", async () => {
   vi.stubGlobal("fetch", vi.fn());
   const read = vi.fn(async () => {}),

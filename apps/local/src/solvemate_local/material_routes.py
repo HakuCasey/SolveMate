@@ -178,10 +178,3 @@ async def reader(ident: str, version: str, request: Request):
         media_type="application/pdf",
         headers={"Cache-Control": "no-store", "X-SolveMate-Ocr-Revision": path.name},
     )
-
-
-@router.get("/{ident}/{version}/pages/{page_number}")
-async def page(ident: str, version: str, page_number: int, request: Request):
-    return await asyncio.to_thread(
-        request.app.state.materials.page, ident, version, page_number
-    )

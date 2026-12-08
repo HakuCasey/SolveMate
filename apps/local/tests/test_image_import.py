@@ -183,7 +183,13 @@ def test_redo_keeps_reader_available_and_refreshes_page_text(tmp_path, monkeypat
         endpoint = f"{API}/{record['id']}/{record['currentVersion']}"
         initial = wait_status(client, endpoint, lambda status: status["ready"])
         old = client.get(endpoint + "/reader")
-        assert client.get(endpoint + "/pages/2").json()["text"] == "ocr-2"
+        assert (
+            PdfReader(io.BytesIO(client.get(endpoint + "/reader").content))
+            .pages[1]
+            .extract_text()
+            .strip()
+            == "ocr-2"
+        )
         operation = {"action": "redo", "page": 2}
         pending = client.post(endpoint + "/ocr", json=operation).json()
         assert pending["redoPage"] == 2 and pending["ready"]
@@ -202,8 +208,20 @@ def test_redo_keeps_reader_available_and_refreshes_page_text(tmp_path, monkeypat
             lambda status: status["readerRevision"] != initial["readerRevision"],
         )
         assert changed["redoPage"] is None and changed["ready"]
-        assert client.get(endpoint + "/pages/2").json()["text"] == "redo-2"
-        assert client.get(endpoint + "/pages/1").json()["text"] == "ocr-1"
+        assert (
+            PdfReader(io.BytesIO(client.get(endpoint + "/reader").content))
+            .pages[1]
+            .extract_text()
+            .strip()
+            == "redo-2"
+        )
+        assert (
+            PdfReader(io.BytesIO(client.get(endpoint + "/reader").content))
+            .pages[0]
+            .extract_text()
+            .strip()
+            == "ocr-1"
+        )
         fail_redo.set()
         assert client.post(endpoint + "/ocr", json=operation).is_success
         failure = wait_status(
@@ -213,4 +231,10 @@ def test_redo_keeps_reader_available_and_refreshes_page_text(tmp_path, monkeypat
         )
         assert failure["ready"]
         assert failure["readerRevision"] == changed["readerRevision"]
-        assert client.get(endpoint + "/pages/2").json()["text"] == "redo-2"
+        assert (
+            PdfReader(io.BytesIO(client.get(endpoint + "/reader").content))
+            .pages[1]
+            .extract_text()
+            .strip()
+            == "redo-2"
+        )

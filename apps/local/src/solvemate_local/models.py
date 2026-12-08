@@ -223,6 +223,7 @@ class TurnRequest(RequestModel):
             )
         if (
             self.readingContext
+            and not self.readingContext.material
             and not self.readingContext.content.strip()
             and not self.readingContext.pageNumbers
         ):

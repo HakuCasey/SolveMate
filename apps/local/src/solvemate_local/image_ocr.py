@@ -124,17 +124,6 @@ class MaterialProcessing:
             if version["readerAssetId"] != name or version["status"] != "ready":
                 version.update(readerAssetId=name, status="ready", error=None)
                 self.materials.save(record)
-                # 桌面旧版的逐页缓存没有副本编号，发布时清理这份资料的派生文字缓存。
-                cache = folder / "text"
-                if cache.is_dir() and not cache.is_symlink():
-                    for entry in cache.glob("*.json"):
-                        try:
-                            entry.unlink(missing_ok=True)
-                        except OSError:
-                            log.warning(
-                                "Cannot remove old page text cache: material=%s",
-                                record["id"],
-                            )
         else:
             version.update(status="failed", error=state["error"])
             self.repository.save(record)

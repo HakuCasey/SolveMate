@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import json
 import logging
 import os
 import re
@@ -430,77 +429,6 @@ class Materials:
             )
         return record, path
 
-    def page(self, ident, version, page_number):
-        with self.repository.transaction():
-            record, path = self.reader_path(ident, version)
-            if record["kind"] != "textbooks":
-                raise MaterialError("该资料不使用页码定位。")
-            if page_number < 1 or page_number > record["version"]["pageCount"]:
-                raise MaterialError("页码超出资料范围。", "page_out_of_range")
-            stream = path.open("rb")
-            revision = path.name if path.name.startswith("ocr-") else None
-        try:
-            return self._page_text(record, path, stream, revision, page_number)
-        finally:
-            if stream:
-                stream.close()
-
-    def _page_text(self, record, path, stream, revision, page_number):
-        ident = record["id"]
-        version = record["version"]["contentVersion"]
-        cache = self.folder(record) / "text" / f"{page_number}.json"
-        if cache.is_file():
-            try:
-                saved = json.loads(cache.read_text(encoding="utf-8"))
-                if (
-                    saved.get("materialId") == ident
-                    and saved.get("contentVersion") == version
-                    and saved.get("pageNumber") == page_number
-                    and saved.get("readerRevision") == revision
-                    and isinstance(saved.get("text"), str)
-                ):
-                    return {
-                        key: saved[key]
-                        for key in (
-                            "materialId",
-                            "contentVersion",
-                            "pageNumber",
-                            "text",
-                        )
-                    }
-            except (OSError, ValueError, AttributeError):
-                pass
-            log.warning("Rebuilding invalid page cache for material %s", ident)
-        try:
-            reader = PdfReader(stream or path)
-            text = reader.pages[page_number - 1].extract_text(extraction_mode="layout")
-            text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
-        except Exception as error:
-            raise MaterialError(
-                "无法提取本页文字，仍可查看原页，请尝试其他页面。",
-                "text_extraction_failed",
-            ) from error
-        result = {
-            "materialId": ident,
-            "contentVersion": version,
-            "pageNumber": page_number,
-            "text": text,
-        }
-        try:
-            cache.parent.mkdir(exist_ok=True)
-            with self.lock:
-                temporary = cache.with_suffix(".tmp")
-                temporary.write_text(
-                    json.dumps(
-                        {**result, "readerRevision": revision}, ensure_ascii=False
-                    ),
-                    encoding="utf-8",
-                )
-                os.replace(temporary, cache)
-        except OSError:
-            log.warning("Failed to cache extracted page for material %s", ident)
-        return result
-
     def validate_reference(self, reference):
         location = reference.material
         if location:
@@ -518,14 +446,12 @@ class Materials:
                 )
             ):
                 raise MaterialError("参考页码超出资料范围，请重新选择。")
-            if not reference.content.strip() and not reference.pageNumbers:
-                raise MaterialError("引用中没有可供 AI 读取的文字，请重新选择内容。")
 
     def prepare_reference(self, reference):
         """验证引用，并只在本轮执行对象上绑定受管理的文件路径。"""
         try:
             self.validate_reference(reference)
-            if reference.pageNumbers:
+            if reference.material:
                 _, path = self.reader_path(
                     reference.material["materialId"],
                     reference.material["contentVersion"],

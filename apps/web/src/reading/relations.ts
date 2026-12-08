@@ -6,7 +6,6 @@ import type {
   Material,
   Note,
   Message,
-  MaterialLocation,
   ReadingReference,
   NoteOrigin,
 } from "@solvemate/contracts";
@@ -130,10 +129,17 @@ export class LearningMaterial {
       ? `${this.title} · ${pageSelectionLabel(pages)}`
       : this.readingLabel;
   }
-  /** 正文和交给 Harness 读取的 PDF 页码分别保存。 */
-  contextReference(content = "", pageNumbers?: number[]): ReadingReference {
-    const selectedPages: [number, ...number[]] | undefined = pageNumbers?.length
-      ? [pageNumbers[0], ...pageNumbers.slice(1)]
+  /** 完整 PDF 由本机服务解析；这里只固定本次关注的页码。 */
+  contextReference(pageNumbers?: number[]): ReadingReference {
+    if (!isSupportedReadingLocation(this.source))
+      throw new Error(UNSUPPORTED_READING_REFERENCE);
+    const pages = pageNumbers?.length
+      ? pageNumbers
+      : "materialId" in this.source
+        ? [this.source.pageNumber]
+        : [];
+    const selectedPages: [number, ...number[]] | undefined = pages.length
+      ? [pages[0], ...pages.slice(1)]
       : undefined;
     const source =
       "materialId" in this.source && selectedPages
@@ -143,7 +149,7 @@ export class LearningMaterial {
       title: selectedPages
         ? this.readingLabelForPages(selectedPages)
         : this.readingLabel,
-      content,
+      content: "",
       ...(selectedPages ? { pageNumbers: selectedPages } : {}),
       selection: "materialId" in source ? null : { ...source },
       ...("materialId" in source
@@ -152,27 +158,6 @@ export class LearningMaterial {
           ? { quoteKind: "page" as const }
           : {}),
     };
-  }
-  async readContext(readPage: (location: MaterialLocation) => Promise<string>) {
-    if (
-      !("materialId" in this.source) ||
-      !isSupportedReadingLocation(this.source)
-    )
-      throw new Error(UNSUPPORTED_READING_REFERENCE);
-    if (!this.available)
-      throw new Error(
-        "关联资料或版本暂不可用，问题和原位置已保留，请刷新资料后重试。",
-      );
-    const text = await readPage(this.source);
-    if (!text.trim() && this.source.pageNumber)
-      return this.contextReference("", [this.source.pageNumber]);
-    if (!text.trim())
-      throw new Error("关联内容没有可读取的文字，问题和原位置已保留。");
-    if (text.length > 100000)
-      throw new Error(
-        "关联页文字超过 100,000 字符，问题已保留，请换页或在普通对话中继续。",
-      );
-    return this.contextReference(text);
   }
   get context() {
     if (!isSupportedReadingLocation(this.source))

@@ -163,7 +163,6 @@ export function MaterialReader({
       selected,
       { ...location, pageNumber: page },
       selection.text,
-      "selection",
     );
     reference.title = `${selected.title} · ${pdfPageLabel(page, selection.endPageNumber)}`;
     return reference;
@@ -288,6 +287,7 @@ export function MaterialReader({
               pageNumber={location.pageNumber!}
               load={loadPdf}
               zoom={zoom}
+              onZoomChange={onZoomChange}
               onSelection={quote}
               position={position}
               continuous={continuous}

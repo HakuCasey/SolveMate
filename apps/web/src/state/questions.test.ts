@@ -366,7 +366,7 @@ describe("fixed linked-page snapshots", () => {
     );
     assertAppData(retried);
   });
-  it("preserves a failed question and its page, then fills only its missing snapshot on retry", () => {
+  it("keeps a PDF page fixed on retry without an extracted text snapshot", () => {
     const { data, input } = fixture();
     const context = {
       ...input.references[0],
@@ -375,36 +375,28 @@ describe("fixed linked-page snapshots", () => {
     };
     const saved = recordQuestion(
       data,
-      {
-        ...input,
-        readingContext: context,
-        contextError: "本页文字读取失败，请重试。",
-      },
+      { ...input, readingContext: context },
       aiSettings(),
     );
-    expect(saved.conversations[0].messages[0].content).toBe(input.text);
-    expect(saved.conversations[0].messages[0].readingContext).toEqual(context);
-    expect(saved.conversations[0].turns[0]).toMatchObject({
-      status: "failed",
-      submissionStatus: "rejected",
-      error: "本页文字读取失败，请重试。",
-    });
-    const completed = { ...context, content: "读取到的原页文字" };
+    expect(saved.conversations[0].turns[0].status).toBe("running");
+    saved.conversations[0].turns[0].status = "failed";
+    saved.conversations[0].turns[0].submissionStatus = "rejected";
     const retried = recordQuestion(
       saved,
       {
         ...input,
         retry: true,
         turnId: "retry-context",
-        readingContext: completed,
+        readingContext: {
+          ...context,
+          material: { ...context.material!, pageNumber: 9 },
+        },
       },
       aiSettings(),
     );
-    expect(retried.conversations[0].messages).toHaveLength(1);
     expect(retried.conversations[0].messages[0].readingContext).toEqual(
-      completed,
+      context,
     );
-    expect(retried.conversations[0].turns.at(-1)?.status).toBe("running");
     assertAppData(retried);
   });
   it("submits a specified page range without requiring extracted text", () => {

@@ -62,7 +62,7 @@ def test_template_keeps_question_first_and_separates_current_page_and_four_fragm
     prompt = compose_prompt(body, True)
     assert f"【用户消息】\n{body.text}" in prompt
     assert "本轮关联的阅读内容" in prompt
-    assert "资料页码：第 20 页" in prompt
+    assert "关注页码：第 20 页" in prompt
     assert json.dumps(page["content"], ensure_ascii=False) in prompt
     for fragment in fragments:
         assert prompt.count(fragment["content"]) == 1
@@ -112,20 +112,20 @@ def test_selected_pages_send_managed_pdf_once_without_extracted_text():
     body = request(readingContext=file_context())
     body.readingContext.bind_resource("/managed/C language.pdf")
     first = prepare_prompt(body, {"content": set(), "message": set()})
-    assert "指定页码：第 12–15、20 页" in first.text
-    assert '资料文件："/managed/C language.pdf"' in first.text
-    assert "请直接读取该 PDF 的指定页码" in first.text
+    assert "关注页码：第 12–15、20 页" in first.text
+    assert '完整 PDF："/managed/C language.pdf"' in first.text
+    assert "可按问题需要读取整份 PDF" in first.text
     assert "原文：" not in first.text
     continued = prepare_prompt(
         body, {"content": set(first.content_keys), "message": set()}
     )
-    assert "资料文件：" not in continued.text
-    assert "资料文件和指定页码已在本会话提供" in continued.text
+    assert "完整 PDF：" not in continued.text
+    assert "完整 PDF 已在本会话提供" in continued.text
     assert not continued.content_keys
 
 
 def test_mixed_references_prepare_only_files_that_need_delivery():
-    from solvemate_local.prompting import content_key, prepare_prompt
+    from solvemate_local.prompting import prepare_prompt
 
     a = file_context((3, 4))
     b = file_context((6, 8))
@@ -158,17 +158,17 @@ def test_mixed_references_prepare_only_files_that_need_delivery():
     )
     assert opened == ["c-book", "b-book"]
     assert "A 中的一小段" in prepared.text
-    assert "指定页码：第 3–4 页" in prepared.text
-    assert '资料文件："/managed/c-book.pdf"' in prepared.text
-    assert "指定页码：第 6、8 页" in prepared.text
-    assert '资料文件："/managed/b-book.pdf"' in prepared.text
+    assert "关注页码：第 3–4 页" in prepared.text
+    assert '完整 PDF："/managed/c-book.pdf"' in prepared.text
+    assert "关注页码：第 6、8 页" in prepared.text
+    assert '完整 PDF："/managed/b-book.pdf"' in prepared.text
     assert "引用用于定位用户讨论的内容" in prepared.text
     assert "本轮关联的阅读内容" not in prepared.text
     assert len(body.references) == 3
     repeat = prepare_prompt(
         body,
         {
-            "content": {content_key(item) for item in body.references},
+            "content": set(prepared.content_keys),
             "message": {"old-question"},
         },
         prepare_reference=prepare,
@@ -382,3 +382,29 @@ def test_skill_cancel_is_confirmed_once_and_reselection_resends_both_parts():
     again = prepare_prompt(request(research=research_context()), receipts)
     assert set(again.instruction_keys) == {"skill", "template"}
     assert "取消此前" not in prepare_prompt(request(), receipts, fresh=True).text
+
+
+def test_whole_pdf_delivery_is_shared_across_pages_and_quotes():
+    first = request(readingContext=file_context((3,)))
+    first.readingContext.bind_resource("/managed/whole.pdf")
+    prepared = prepare_prompt(first, {"content": set(), "message": set()})
+    assert '完整 PDF："/managed/whole.pdf"' in prepared.text
+    assert "关注页码：第 3 页" in prepared.text
+    later = request(readingContext=file_context((4,)))
+    continued = prepare_prompt(
+        later, {"content": set(prepared.content_keys), "message": set()}
+    )
+    assert "完整 PDF 已在本会话提供" in continued.text
+    assert "关注页码：第 4 页" in continued.text
+    assert len(continued.content_keys) == 1
+    assert not continued.content_keys[0].startswith("pdf:")
+    assert "可按问题需要读取整份 PDF" in continued.text
+    quote = file_context((4,))
+    quote.pop("pageNumbers")
+    quote.update(content="公式里的一个选段", quoteKind="selection")
+    quote_request = request(references=[quote])
+    quoted = prepare_prompt(
+        quote_request, {"content": set(prepared.content_keys), "message": set()}
+    )
+    assert "公式里的一个选段" in quoted.text
+    assert "完整 PDF 已在本会话提供" in quoted.text

@@ -47,6 +47,7 @@ import {
   type SelectionAction,
 } from "../reading/SelectionActions";
 import { WheelPaging } from "./wheel-paging";
+import { pdfWheelZoom } from "../reading/zoom";
 import { PdfFind } from "./PdfFind";
 import { PdfMarkupActions, PdfMarkupLayer, usePdfMarkup } from "./PdfMarkup";
 import { PdfTranslationPopover } from "./PdfTranslationPopover";
@@ -74,6 +75,7 @@ interface Props {
   pageNumber: number;
   load: (retry: boolean) => Promise<{ blob: Blob; warning: string }>;
   zoom: number;
+  onZoomChange: (zoom: number) => void;
   continuous: boolean;
   onPageChange: (pageNumber: number) => void;
   onPageScroll: (pageNumber: number, scroll: ReadingScroll) => void;
@@ -91,7 +93,7 @@ const plugins = [
     scrollBehavior: "instant",
     fitAlign: { x: "center", y: "start" },
     arrivalAlign: { x: "center", y: "start" },
-    // 缩放比例仍由阅读栏的显示菜单统一管理。
+    // 菜单与滚轮共用应用保存的缩放比例，关闭阅读器自己的第二套手势状态。
     zoomGestures: false,
     responsive: [],
   }),
@@ -230,6 +232,11 @@ function PdfStage({
   const frame = useRef(0);
   const pendingBottom = useRef(false);
   const restoring = useRef(false);
+  const zoomFrame = useRef(0);
+  const wheelZoom = useRef<{
+    zoom: number;
+    around: { x: number; y: number };
+  } | null>(null);
 
   function openTranslation(reference: ReadingReference) {
     const anchor = selection.getAnchor();
@@ -303,6 +310,23 @@ function PdfStage({
     cancelAnimationFrame(frame.current);
     restoring.current = true;
     applied.current = { page: pageNumber, width, zoom, continuous };
+    if (
+      previous.page === pageNumber &&
+      previous.width === width &&
+      previous.continuous === continuous
+    ) {
+      // 缩放沿用当前相机位置；不能再跳页、恢复旧偏移，否则鼠标锚点会被覆盖。
+      // pageWidth 属于适应宽度设置，不应用 around；相对缩放才会固定视口锚点。
+      stage.zoomBy(
+        zoom / previous.zoom,
+        wheelZoom.current ? { around: wheelZoom.current.around } : undefined,
+      );
+      wheelZoom.current = null;
+      restoring.current = false;
+      reportScroll();
+      return;
+    }
+    wheelZoom.current = null;
     stage.updateSettings({ flow: continuous ? "continuous" : "paged" });
     stage.goToPage(pageNumber - 1);
     stage.zoomTo({ pageWidth: width * zoom });
@@ -358,6 +382,31 @@ function PdfStage({
     const node = viewport.current!;
     const wheel = new WheelPaging();
     function onWheel(event: WheelEvent) {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        const current = wheelZoom.current?.zoom ?? latest.current.zoom;
+        const zoom = pdfWheelZoom(
+          current,
+          event,
+          stage.getViewportSize().height,
+        );
+        if (zoom === current) return;
+        const bounds = stageViewport.current!.getBoundingClientRect();
+        wheelZoom.current = {
+          zoom,
+          around: {
+            x: event.clientX - bounds.left,
+            y: event.clientY - bounds.top,
+          },
+        };
+        cancelAnimationFrame(zoomFrame.current);
+        zoomFrame.current = requestAnimationFrame(() => {
+          if (wheelZoom.current)
+            latest.current.onZoomChange(wheelZoom.current.zoom);
+        });
+        return;
+      }
       if (latest.current.continuous) return;
       const page = stage.getCurrentPageIndex() + 1;
       const result = wheel.handle(
@@ -375,6 +424,7 @@ function PdfStage({
     node.addEventListener("wheel", onWheel, { passive: false, capture: true });
     return () => {
       cancelAnimationFrame(frame.current);
+      cancelAnimationFrame(zoomFrame.current);
       node.removeEventListener("wheel", onWheel, true);
     };
   }, [stage, viewport, turnPage]);

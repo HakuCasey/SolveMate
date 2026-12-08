@@ -42,7 +42,6 @@ export interface QuestionInput {
   retry?: boolean;
   create?: boolean;
   readingContext?: ReadingReference;
-  contextError?: string;
   expectedBinding?: SessionBinding;
   aiSelection?: ConversationAiConfig;
 }
@@ -152,16 +151,14 @@ export function recordQuestion(
   if (!text.trim() && !imageIds?.length && !files?.length)
     throw new Error("请输入消息或添加附件。");
   const references = original ? messageReferences(original) : input.references;
-  const readingContext = original?.readingContext?.content.trim()
-    ? original.readingContext
-    : (input.readingContext ?? original?.readingContext);
+  const readingContext = original?.readingContext ?? input.readingContext;
   const contextError =
-    input.contextError ||
     ((readingContext && !isSupportedReadingReference(readingContext)) ||
     references.some((reference) => !isSupportedReadingReference(reference))
       ? UNSUPPORTED_READING_REFERENCE
       : "") ||
     (readingContext &&
+    !readingContext.material &&
     !readingContext.content.trim() &&
     !readingContext.pageNumbers?.length
       ? "关联内容尚未读取，请重试。"

@@ -154,7 +154,6 @@ const MaterialReader = lazy(() =>
     default: module.MaterialReader,
   })),
 );
-import { materialApi } from "./materials/api";
 import { locationKey } from "./materials/api";
 import {
   appendReference,
@@ -1392,7 +1391,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                 customizedContextPages ?? [],
                 pages,
               );
-              addReference(linkedReading!.contextReference("", combined));
+              addReference(linkedReading!.contextReference(combined));
               if (savedContextPages)
                 updateContextPages(contextDocumentKey, null);
             } else {
@@ -2120,7 +2119,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             (message) => message.id === retryMessageId,
           )
         : undefined;
-      let readingContext = retryMessageId
+      const readingContext = retryMessageId
         ? original?.readingContext
         : draft.readingContext !== undefined
           ? (draft.readingContext ?? undefined)
@@ -2128,7 +2127,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             ? undefined
             : isNotesView && note
               ? noteReference(note)
-              : linkedReading?.contextReference("", customizedContextPages);
+              : linkedReading?.contextReference(customizedContextPages);
       if (retryMessageId) taskContext = original?.research;
       const questionInput = {
         messageId,
@@ -2146,29 +2145,7 @@ function Workspace({ content }: { content: OfficialContent }) {
           draftKey: chatDraftKey,
           message: createQuestionMessage(questionInput),
         });
-      let contextError = "";
-      if (
-        readingContext &&
-        !readingContext.note &&
-        !readingContext.pageNumbers?.length &&
-        (!retryMessageId || !readingContext.content.trim())
-      ) {
-        const location = readingContext.material ?? readingContext.selection;
-        try {
-          if (!location)
-            throw new Error("关联位置已失效，请重新打开资料后提问。");
-          readingContext = await relations
-            .material(location)
-            .readContext(materialApi.page);
-        } catch (error) {
-          contextError =
-            error instanceof Error
-              ? error.message
-              : "关联内容读取失败，请重试。";
-        }
-      }
       if (queued) {
-        if (contextError) throw new Error(contextError);
         const question = createQuestionMessage({
           ...questionInput,
           readingContext,
@@ -2217,7 +2194,6 @@ function Workspace({ content }: { content: OfficialContent }) {
               retry: !!retryMessageId,
               create: !sendingConversation,
               readingContext,
-              contextError,
               expectedBinding,
               aiSelection,
             },

@@ -5,6 +5,7 @@ import { PopoverPanel } from "../components/PopoverPanel";
 import { ReaderFooter } from "../components/ReaderFooter";
 import footerStyles from "../components/ReaderFooter.module.css";
 import styles from "./MaterialReader.module.css";
+import { clampPdfZoom, minPdfZoom, maxPdfZoom } from "../reading/zoom";
 
 /** 社区资料和上传资料共用翻页与缩放控件，阅读位置由各自的固定版本保存。 */
 export function PdfControls({
@@ -41,8 +42,8 @@ export function PdfControls({
         type="button"
         aria-label="缩小资料"
         title="缩小资料"
-        disabled={zoom <= 0.5}
-        onClick={() => onZoomChange(Math.max(0.5, zoom - 0.25))}
+        disabled={zoom <= minPdfZoom}
+        onClick={() => onZoomChange(clampPdfZoom(zoom - 0.25))}
       >
         <ZoomOut aria-hidden="true" />
       </button>
@@ -58,8 +59,8 @@ export function PdfControls({
         type="button"
         aria-label="放大资料"
         title="放大资料"
-        disabled={zoom >= 3}
-        onClick={() => onZoomChange(Math.min(3, zoom + 0.25))}
+        disabled={zoom >= maxPdfZoom}
+        onClick={() => onZoomChange(clampPdfZoom(zoom + 0.25))}
       >
         <ZoomIn aria-hidden="true" />
       </button>
