@@ -38,7 +38,7 @@ Windows 的应用程序和窗口共用 `apps/desktop/assets/icon.ico`。替换�
 
 ## 应用更新
 
-`Publish macOS installer` 由与桌面软件版本匹配的 `vX.Y.Z` 标签触发。发布任务构建并校验 DMG，再上传到对应的 GitHub Release。
+`Publish macOS installer` 由与桌面软件版本匹配的 `vX.Y.Z` 标签触发。发布任务构建并校验 DMG，再上传到对应的 GitHub Release。需要重发同一版本时，将版本标签重新指向已验证的提交并推送；新包校验成功后，发布任务替换该版本的旧 Release，保留同版本下载地址。
 
 Windows 用 `Publish Windows installer` 为对应版本上传 Setup.exe。安装包上传并确认能下载后，更新[应用内更新清单](../../docs/website/downloads.json)中的对应平台版本，让用户在应用内获取新版。官网安装包按[官网发布规则](../../docs/website/README.md#安装包版本)手动更换。
 
