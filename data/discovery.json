@@ -467,9 +467,9 @@
       "tags": [
         "工学"
       ],
-      "url": "https://jw.cqust.edu.cn/__local/F/AD/FF/DF85FBCD6D1ABEA4B2EA35CEC43_578CE9A4_2977A.pdf",
-      "source_url": "https://www.fpgachina.cn/wx/home?value=1",
-      "verified_on": "2026-12-04"
+      "url": "https://www.socchina.net/home",
+      "source_url": "https://www.socchina.net/home",
+      "verified_on": "2026-12-08"
     },
     {
       "id": "service-outsourcing",
@@ -524,22 +524,6 @@
       "verified_on": "2026-12-04"
     },
     {
-      "id": "imc",
-      "categories": [
-        "competitions"
-      ],
-      "title": "IMC 国际大学生数学竞赛",
-      "publisher": "IMC 组委会",
-      "description": "面向大学阶段学生的数学竞赛，题目涉及代数、分析、几何与组合。",
-      "kind": "competition",
-      "tags": [
-        "理学"
-      ],
-      "url": "https://www.imc-math.org.uk/?page_id=7",
-      "source_url": "https://www.imc-math.org.uk/?page_id=7",
-      "verified_on": "2026-12-04"
-    },
-    {
       "id": "cupt",
       "categories": [
         "competitions"
@@ -574,40 +558,6 @@
       "verified_on": "2026-12-04"
     },
     {
-      "id": "ipt",
-      "categories": [
-        "competitions"
-      ],
-      "title": "IPT 国际大学生物理学术竞赛",
-      "publisher": "International Physicists’ Tournament",
-      "description": "大学生团队研究开放性物理问题，在 Physics Fights 中陈述和讨论实验与理论结果。",
-      "kind": "competition",
-      "tags": [
-        "理学",
-        "工学"
-      ],
-      "url": "https://ipt.science/current-edition/",
-      "source_url": "https://ipt.science/current-edition/",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "university-physics",
-      "categories": [
-        "competitions"
-      ],
-      "title": "UPC 国际大学生物理竞赛",
-      "publisher": "University Physics Competition",
-      "description": "本科生团队在 48 小时内分析实际物理情境并撰写论文。",
-      "kind": "competition",
-      "tags": [
-        "理学",
-        "工学"
-      ],
-      "url": "https://uphysicsc.com/",
-      "source_url": "https://uphysicsc.com/",
-      "verified_on": "2026-12-04"
-    },
-    {
       "id": "chemistry-experiment",
       "categories": [
         "competitions"
@@ -638,23 +588,6 @@
       ],
       "url": "https://iche.zju.edu.cn/index.php",
       "source_url": "https://iche.zju.edu.cn/index.php/a/sstz/1656.html",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "cheme-car",
-      "categories": [
-        "competitions"
-      ],
-      "title": "AIChE Chem-E-Car 化学工程车竞赛",
-      "publisher": "美国化学工程师学会 AIChE",
-      "description": "设计由化学反应驱动并按要求行驶、停止的小车，结合工程设计和安全评审。",
-      "kind": "competition",
-      "tags": [
-        "工学",
-        "理学"
-      ],
-      "url": "https://www.aiche.org/students/chem-e-car-competitionr",
-      "source_url": "https://www.aiche.org/students/chem-e-car-competitionr",
       "verified_on": "2026-12-04"
     },
     {
@@ -711,58 +644,6 @@
       ],
       "url": "https://medical.suda.edu.cn/89/3a/c10298a690490/page.htm",
       "source_url": "https://medical.suda.edu.cn/89/3a/c10298a690490/page.htm",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "biomedical-design",
-      "categories": [
-        "competitions"
-      ],
-      "title": "全国大学生生物医学工程创新设计竞赛",
-      "publisher": "中国生物医学工程学会",
-      "description": "围绕生物医学工程需求设计医疗仪器、检测方法和相关技术作品。",
-      "kind": "competition",
-      "tags": [
-        "工学",
-        "医学",
-        "交叉学科"
-      ],
-      "url": "https://slst.xjtu.edu.cn/info/1099/10081.htm",
-      "source_url": "https://slst.xjtu.edu.cn/info/1099/10081.htm",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "plant-protection",
-      "categories": [
-        "competitions"
-      ],
-      "title": "全国大学生植物保护专业能力大赛",
-      "publisher": "植物保护专业教学创新联盟、中国植物病理学会等",
-      "description": "考查植物病虫害识别、专业技能与综合实践能力。",
-      "kind": "competition",
-      "tags": [
-        "农学",
-        "理学"
-      ],
-      "url": "https://www.gzu.edu.cn/2026/1113/c22305a282165/page.htm",
-      "source_url": "https://www.fafu.edu.cn/_t22/2026/1116/c127a100248/page.htm",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "agricultural-environment",
-      "categories": [
-        "competitions"
-      ],
-      "title": "全国大学生农业建筑环境与能源工程相关专业创新创业竞赛",
-      "publisher": "中国农业工程学会",
-      "description": "围绕农业设施、农业环境与能源利用开展创新设计和创业实践。",
-      "kind": "competition",
-      "tags": [
-        "工学",
-        "农学"
-      ],
-      "url": "https://csaen.caas.cn/zt/scds/index.htm",
-      "source_url": "https://csaen.caas.cn/zt/scds/index.htm",
       "verified_on": "2026-12-04"
     },
     {
@@ -999,9 +880,9 @@
         "工学",
         "经济学"
       ],
-      "url": "https://jwc.cueb.edu.cn/docs/2025-04/37d94190d90b481fb97230de9404f064.pdf",
+      "url": "http://dspt.clppx.org.cn/pkIndex/wlsj/wlsjdshome",
       "source_url": "https://jwc.cueb.edu.cn/docs/2025-04/37d94190d90b481fb97230de9404f064.pdf",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-08"
     },
     {
       "id": "cfa-research",
@@ -1087,24 +968,6 @@
       ],
       "url": "https://www.ncda.org.cn/",
       "source_url": "https://www.ncda.org.cn/",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "ifla-student",
-      "categories": [
-        "competitions"
-      ],
-      "title": "IFLA 国际学生景观设计竞赛",
-      "publisher": "国际景观设计师联盟 IFLA",
-      "description": "面向景观设计相关专业学生，通过规划设计回应环境与公共空间议题。",
-      "kind": "competition",
-      "tags": [
-        "工学",
-        "农学",
-        "艺术学"
-      ],
-      "url": "https://www.iflaworld.com/competitions-1/ifla-student-design-competition",
-      "source_url": "https://www.iflaworld.com/competitions-1/ifla-student-design-competition",
       "verified_on": "2026-12-04"
     },
     {
