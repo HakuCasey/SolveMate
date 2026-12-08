@@ -69,6 +69,8 @@ npm run test:desktop -- --output=test-results/desktop-audit
 
 ### macOS 原生窗口回归
 
-macOS 构建需要 Xcode Command Line Tools。`prepare:assets` 先构建 Node-API 原生窗口模块；Windows 跳过此步骤。
+Electron 固定为 44.12.1，避开 Electron 45 丢弃跨屏拖动坐标的框架缺陷（[Electron #55518](https://github.com/electron/electron/issues/55518)）。macOS 使用嵌入式可拖动标题栏与系统窗口按钮；普通窗口的还原尺寸由原生模块保存，跨屏自动压缩与全屏不会覆盖它。macOS 构建需要 Xcode Command Line Tools，Windows 跳过原生模块。
 
-连接双屏并解锁系统后运行 `npm run test:window --workspace @solvemate/desktop`，使用独立临时用户目录测试两个启动屏幕、双向跨屏、放大/全屏/还原组合及窗口尺寸保存。原生标题栏双击、绿色按钮与鼠标跨屏拖拽仍需实机核对。
+连接双屏并解锁系统后运行 `npm run test:window --workspace @solvemate/desktop`。此命令需要 Xcode Command Line Tools，编译窗口模块及仅用于测试的原生回调驱动，在独立临时用户目录中检查 AppKit 移动回调、移动通知、双向跨屏还原、过大尺寸适配、全屏前后的尺寸保存、尺寸变化来源、普通尺寸保存重开及最小化。尺寸来源测试把构造的 NSEvent 作为控制器方法参数，不向系统派发鼠标事件。测试驱动不进入安装包。可通过 `SOLVEMATE_WINDOW_TEST_ELECTRON` 指定对照运行时，验证回归能在受影响版本中失败。
+
+实机验收须使用实际鼠标：从每块屏幕打开窗口，拖到另一块屏幕，双击标题栏及点绿色按钮；大屏放大后直接拖到小屏，检查拖动抓取点、放大/还原，再全屏退出后反向拖回。普通尺寸放得下时应准确恢复；放不下时等比缩小并保留边界，移回大屏后仍能恢复原大小。核对屏幕位置、鼠标跟踪和全屏状态。程序调用 `setPosition()` 或回调驱动不能代替这部分验收。

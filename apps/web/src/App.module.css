@@ -1,5 +1,5 @@
 .app {
-  height: 100dvh;
+  height: var(--sm-viewport-height, 100dvh);
   min-height: 600px;
   display: flex;
   flex-direction: column;
@@ -65,7 +65,7 @@
   flex: 1;
 }
 .loading {
-  min-height: 100dvh;
+  min-height: var(--sm-viewport-height, 100dvh);
   padding: 48px;
   display: flex;
   flex-direction: column;
@@ -94,10 +94,10 @@
 @media (max-width: 800px) {
   .app {
     height: auto;
-    min-height: 100dvh;
+    min-height: var(--sm-viewport-height, 100dvh);
   }
   .shell {
-    min-height: 100dvh;
+    min-height: var(--sm-viewport-height, 100dvh);
     --sidebar-width: 142px;
     overflow: clip;
   }
@@ -124,7 +124,7 @@
 
 .startup {
   display: grid;
-  min-height: 100dvh;
+  min-height: var(--sm-viewport-height, 100dvh);
   place-items: center;
   padding: 24px;
   background: var(--sm-paper);

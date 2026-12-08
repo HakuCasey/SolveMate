@@ -17,12 +17,13 @@ import {
 } from "electron";
 import { desktopHttpResponse } from "./http-response.mjs";
 import { desktopAppUpdate } from "./app-update.mjs";
-import { attachMacWindow } from "./mac-window.mjs";
 import { installerTarget } from "./installers.mjs";
+import { attachMacWindow } from "./mac-window.mjs";
 import {
   initialWindowBounds,
+  preferredWindowSize,
   readWindowSize,
-  saveWindowSize,
+  WindowSizeWriter,
 } from "./window-size.mjs";
 import {
   DESKTOP_PORT,
@@ -362,9 +363,10 @@ async function recoverLocalService(detail = "本机服务意外停止。") {
 
 async function createMainWindow() {
   const sizePath = join(app.getPath("userData"), "window-size.json");
+  const preferredSize = preferredWindowSize(readWindowSize(sizePath));
   const bounds = initialWindowBounds(
     screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
-    readWindowSize(sizePath),
+    preferredSize,
   );
   const window = new BrowserWindow({
     ...bounds,
@@ -379,16 +381,20 @@ async function createMainWindow() {
           )
         : join(resourcesDirectory(), "icon.png"),
     backgroundColor: "#f7f7fb",
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" } : {}),
     show: false,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      ...(updateTarget
-        ? { preload: join(desktopDirectory, "src", "preload.cjs") }
-        : {}),
+      preload: join(desktopDirectory, "src", "preload.cjs"),
+      additionalArguments: updateTarget ? ["--solvemate-app-update"] : [],
     },
   });
+  const normalSize =
+    process.platform === "darwin"
+      ? attachMacWindow(window, preferredSize)
+      : () => window.getNormalBounds();
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://"))
       void shell.openExternal(url);
@@ -401,18 +407,13 @@ async function createMainWindow() {
       void shell.openExternal(url);
   });
   window.once("ready-to-show", () => window.show());
-  const normalSize =
-    process.platform === "darwin"
-      ? attachMacWindow(window)
-      : () => window.getNormalBounds();
-  let lastSize = bounds;
+  const sizeWriter = new WindowSizeWriter(
+    sizePath,
+    process.platform === "darwin" ? preferredSize : bounds,
+  );
   window.on("close", (event) => {
-    const size = normalSize();
-    // 仅因小屏而缩小的窗口，不覆盖用户在大屏上选定的尺寸。
-    if (size.width !== lastSize.width || size.height !== lastSize.height) {
-      saveWindowSize(sizePath, size);
-      lastSize = size;
-    }
+    // 只保存普通窗口尺寸，不保存屏幕编号和全屏状态。
+    sizeWriter.save(normalSize());
     if (process.platform === "darwin" && !stopping) {
       event.preventDefault();
       window.hide();

@@ -1,19 +1,55 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+// 拖动区域交给 Electron/AppKit；不自行计算鼠标坐标或搬动窗口。
+// 启动页和业务页共用这一层桌面窗口外观，不影响 Web/PWA。
+if (process.platform === "darwin") {
+  window.addEventListener(
+    "DOMContentLoaded",
+    () => {
+      const style = document.createElement("style");
+      style.textContent = `
+      :root { --sm-viewport-height: calc(100dvh - 36px); }
+      body { padding-top: 36px; }
+      #solvemate-window-titlebar {
+        position: fixed; inset: 0 0 auto; height: 36px;
+        display: grid; place-items: center;
+        background: var(--sm-ground, #f7f7fb);
+        color: var(--sm-soft, #72768a);
+        font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+        user-select: none; -webkit-app-region: drag;
+      }
+      @media (prefers-color-scheme: dark) {
+        #solvemate-window-titlebar {
+          background: var(--sm-ground, #1b1d28);
+          color: var(--sm-soft, #a8acbd);
+        }
+      }
+    `;
+      const titlebar = document.createElement("header");
+      titlebar.id = "solvemate-window-titlebar";
+      titlebar.textContent = "SolveMate";
+      document.head.append(style);
+      document.body.prepend(titlebar);
+    },
+    { once: true },
+  );
+}
+
 contextBridge.exposeInMainWorld("solvemateUserData", {
   quit: () => ipcRenderer.invoke("user-data-cleanup:quit"),
 });
 
-contextBridge.exposeInMainWorld("solvemateAppUpdate", {
-  getState: () => ipcRenderer.invoke("app-update", "state"),
-  check: () => ipcRenderer.invoke("app-update", "check"),
-  download: () => ipcRenderer.invoke("app-update", "download"),
-  cancelDownload: () => ipcRenderer.invoke("app-update", "cancel-download"),
-  openInstaller: () => ipcRenderer.invoke("app-update", "open-installer"),
-  revealInstaller: () => ipcRenderer.invoke("app-update", "reveal-installer"),
-  subscribe: (listener) => {
-    const callback = (_event, state) => listener(state);
-    ipcRenderer.on("app-update:state", callback);
-    return () => ipcRenderer.removeListener("app-update:state", callback);
-  },
-});
+if (process.argv.includes("--solvemate-app-update"))
+  contextBridge.exposeInMainWorld("solvemateAppUpdate", {
+    getState: () => ipcRenderer.invoke("app-update", "state"),
+    check: () => ipcRenderer.invoke("app-update", "check"),
+    download: () => ipcRenderer.invoke("app-update", "download"),
+    cancelDownload: () => ipcRenderer.invoke("app-update", "cancel-download"),
+    openInstaller: () => ipcRenderer.invoke("app-update", "open-installer"),
+    revealInstaller: () => ipcRenderer.invoke("app-update", "reveal-installer"),
+    subscribe: (listener) => {
+      const callback = (_event, state) => listener(state);
+      ipcRenderer.on("app-update:state", callback);
+      return () => ipcRenderer.removeListener("app-update:state", callback);
+    },
+  });

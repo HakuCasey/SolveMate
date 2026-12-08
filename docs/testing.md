@@ -11,6 +11,7 @@
 | -------------------------------- | ---------------------------------------------------------- |
 | `apps/web/src/**/*.test.ts(x)`   | 前端状态、组件、存储与迁移单元测试（Vitest）               |
 | `apps/desktop/tests/*.test.mjs`   | 桌面窗口、进程与更新逻辑单元测试（Node test runner）           |
+| `apps/desktop/tests/window-regression.cjs` | macOS 双屏原生回调与窗口行为回归 |
 | `apps/local/tests/`              | 本机 AI 服务、SQLite 用户存储与 PDF 处理测试（pytest）     |
 | `apps/server/tests/`             | 社区内容服务与发布工具测试（pytest）                       |
 | `scripts/tests/*.test.mjs`       | 启动脚本与构建辅助脚本单元测试（Node test runner）         |
@@ -63,6 +64,19 @@ npm run test:desktop -- --output=test-results/desktop-run
 ```
 
 共用脚本通过 `e2e/desktop-fixture.ts` 兼容 Web 与桌面双端运行。隔离 Web 实例和桌面首窗均先完成初始数据准备，脚本无需预先手动打开应用；仅依赖 Electron 原生窗口、进程或安装包生命周期的用例集中在 `desktop-native.spec.ts` 中，网页运行时自动跳过。原生全屏用例要求 macOS 已解锁；锁屏时会明确跳过，不能视为已验收全屏。`DN-STUDY-01` 在网页模式下自动启动独立临时服务和空数据目录，不修改当前实例的用户数据。
+
+### macOS 窗口回归
+
+连接两块屏幕并解锁 macOS 后执行：
+
+```sh
+npm run test:window --workspace @solvemate/desktop
+npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-SYS-05
+```
+
+第一条使用独立临时目录，覆盖跨屏移动回调、各屏还原、全屏退出、尺寸变化来源及保存重开；边缘调整的事件作为控制器参数传入，不向系统派发鼠标事件。第二条检查实际安装包中的标题栏、内容区域、窗口还原和策略隔离。具体预期见 [DESK-07～DESK-10](testing/test-cases.md)。原生构建需要 Xcode Command Line Tools；受影响 Electron 版本的反例验证方法见[桌面说明](../apps/desktop/README.md#macos-原生窗口回归)。
+
+真实鼠标的跨屏抓取点、标题栏双击和绿色按钮按清单实机验证；程序移窗或构造事件不能替代这些操作。
 
 ### 真实 AI 与环境专项
 

@@ -434,8 +434,9 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     ).toBe(1);
   });
 
-  test("DN-SYS-05 原生全屏保留，跨屏放大和还原均在当前屏幕", async ({
+  test("DN-SYS-05 各屏放大、还原、全屏与窗口隔离", async ({
     desktopApp,
+    page,
   }) => {
     test.skip(
       process.platform === "darwin" &&
@@ -446,76 +447,120 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
         ),
       "系统已锁屏，macOS 不会完成原生全屏切换；请解锁后运行此用例。",
     );
-    const result = await desktopApp.evaluate(
-      async ({ BrowserWindow, screen }) => {
+    if (process.platform === "darwin") {
+      const titlebar = page.locator("#solvemate-window-titlebar");
+      await expect(titlebar).toBeVisible();
+      await expect(titlebar).toHaveCSS("-webkit-app-region", "drag");
+      // 嵌入式标题栏保留完整内容区，防止重新出现独立原生黑条和两套拖动入口。
+      const frame = await desktopApp.evaluate(({ BrowserWindow }) => {
         const win = BrowserWindow.getAllWindows()[0];
-        const displays = screen.getAllDisplays();
-        const settle = async () => {
-          let previous = "";
-          let stable = 0;
-          for (let i = 0; i < 150; i++) {
-            await new Promise((resolve) => setTimeout(resolve, 40));
-            const current = JSON.stringify(win.getBounds());
-            stable = current === previous ? stable + 1 : 0;
-            if (stable >= 3) return;
-            previous = current;
-          }
-          throw new Error("Native window did not settle.");
-        };
-        const first = displays[0];
-        win.setBounds({
-          x: first.workArea.x + 60,
-          y: first.workArea.y + 60,
-          width: 1100,
-          height: 700,
-        });
-        await settle();
-        win.maximize();
-        await settle();
+        return { outer: win.getBounds(), content: win.getContentBounds() };
+      });
+      expect(frame.content).toEqual(frame.outer);
+      expect(
+        await page.evaluate(() => {
+          const app = document.querySelector("main[data-view]");
+          return (
+            app &&
+            Math.abs(app.getBoundingClientRect().bottom - innerHeight) <= 1
+          );
+        }),
+      ).toBe(true);
+    }
+    // 此用例验证每块屏幕的窗口状态。真实跨屏拖动的回调另由 test:window 覆盖，
+    // 不把 setPosition() 代替鼠标拖动，也不以它证明拖动时的鼠标跟踪正确。
+    const checks = await desktopApp.evaluate(
+      async ({ app, BrowserWindow, screen }) => {
+        const nativePolicy =
+          process.platform === "darwin"
+            ? process
+                .getBuiltinModule("node:module")
+                .createRequire(`${app.getAppPath()}/package.json`)(
+                "./native/build/Release/window.node",
+              )
+            : null;
         const checks = [];
-        for (const display of [...displays.slice(1), first]) {
-          win.setPosition(display.workArea.x + 60, display.workArea.y + 60);
-          await settle();
-          win.maximize();
-          await settle();
-          const enlarged = win.getBounds();
-          win.unmaximize();
-          await settle();
-          checks.push({
-            expected: display.id,
-            actual: screen.getDisplayMatching(win.getBounds()).id,
-            enlarged,
-            workArea: display.workArea,
-            maximizedAfterRestore: win.isMaximized(),
-          });
-        }
-        const enter = new Promise<void>((resolve) =>
-          win.once("enter-full-screen", () => resolve()),
-        );
-        win.setFullScreen(true);
-        await enter;
-        const full = win.isFullScreen();
-        const leave = new Promise<void>((resolve) =>
-          win.once("leave-full-screen", () => resolve()),
-        );
-        win.setFullScreen(false);
-        await leave;
-        await settle();
-        return {
-          checks,
-          full,
-          fullScreenable: win.isFullScreenable(),
-          fullAfterExit: win.isFullScreen(),
-        };
+        for (const display of screen.getAllDisplays())
+          for (const managed of nativePolicy ? [true, false] : [false]) {
+            const win = new BrowserWindow({
+              x: display.workArea.x + 60,
+              y: display.workArea.y + 60,
+              width: 900,
+              height: 620,
+              ...(process.platform === "darwin"
+                ? { titleBarStyle: "hiddenInset" as const }
+                : {}),
+            });
+            if (managed)
+              nativePolicy.attach(win.getNativeWindowHandle(), {
+                width: 900,
+                height: 620,
+              });
+            try {
+              const settle = async () => {
+                let previous = "";
+                let stable = 0;
+                for (let i = 0; i < 150; i++) {
+                  await new Promise((resolve) => setTimeout(resolve, 40));
+                  const current = JSON.stringify(win.getBounds());
+                  stable = current === previous ? stable + 1 : 0;
+                  if (stable >= 3) return;
+                  previous = current;
+                }
+                throw new Error("Native window did not settle.");
+              };
+              await settle();
+              const normal = win.getBounds();
+              win.maximize();
+              await settle();
+              const enlarged = win.getBounds();
+              win.unmaximize();
+              await settle();
+              const restored = win.getBounds();
+              win.maximize();
+              await settle();
+              const enter = new Promise<void>((resolve) =>
+                win.once("enter-full-screen", () => resolve()),
+              );
+              win.setFullScreen(true);
+              await enter;
+              const full = win.isFullScreen();
+              const leave = new Promise<void>((resolve) =>
+                win.once("leave-full-screen", () => resolve()),
+              );
+              win.setFullScreen(false);
+              await leave;
+              await settle();
+              checks.push({
+                expected: display.id,
+                actual: screen.getDisplayMatching(win.getBounds()).id,
+                normal,
+                restored,
+                enlarged,
+                workArea: display.workArea,
+                full,
+                fullAfterExit: win.isFullScreen(),
+                afterFull: win.getBounds(),
+                managed,
+              });
+            } finally {
+              win.destroy();
+            }
+          }
+        return checks;
       },
     );
-    expect(result.fullScreenable).toBe(true);
-    expect(result.full).toBe(true);
-    expect(result.fullAfterExit).toBe(false);
-    for (const check of result.checks) {
+    for (const check of checks) {
       expect(check.actual).toBe(check.expected);
       expect(check.enlarged).toEqual(check.workArea);
-      expect(check.maximizedAfterRestore).toBe(false);
+      expect(check.restored).toEqual(check.normal);
+      expect(check.full).toBe(true);
+      expect(check.fullAfterExit).toBe(false);
+      // 仅应用自身挂载的窗口使用还原策略；其他窗口保持框架原有行为。
+      if (process.platform === "darwin")
+        expect(check.afterFull).toEqual(
+          check.managed ? check.normal : check.workArea,
+        );
     }
   });
 

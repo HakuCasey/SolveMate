@@ -43,4 +43,5 @@ playwright-report/
 /.debug-instances/
 apps/web/.debug-builds/
 
+apps/desktop/tests/fixtures/window-move/build/
 apps/desktop/native/build/

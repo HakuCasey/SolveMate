@@ -3,177 +3,217 @@
 #include <node_api.h>
 #include <cstring>
 
-static char controllerKey;
+static char policyKey;
 static IMP originalZoom;
 
-static bool sameSize(NSRect a, NSRect b) {
-  return fabs(a.size.width - b.size.width) < 1 &&
-         fabs(a.size.height - b.size.height) < 1;
-}
-
-static bool sameFrame(NSRect a, NSRect b) {
-  return fabs(a.origin.x - b.origin.x) < 1 &&
-         fabs(a.origin.y - b.origin.y) < 1 &&
-         sameSize(a, b);
-}
-
-static NSScreen *screenForWindow(NSWindow *window) {
+static NSScreen *currentScreen(NSWindow *window) {
   NSScreen *best = window.screen ?: NSScreen.mainScreen;
   CGFloat largest = -1;
   for (NSScreen *screen in NSScreen.screens) {
     NSRect overlap = NSIntersectionRect(window.frame, screen.frame);
-    CGFloat area = overlap.size.width * overlap.size.height;
-    if (area > largest) {
-      largest = area;
-      best = screen;
-    }
+    CGFloat area = NSWidth(overlap) * NSHeight(overlap);
+    if (area > largest) { largest = area; best = screen; }
   }
   return best;
 }
-
-static NSRect fitFrame(NSRect frame, NSRect area) {
-  frame.size.width = MIN(frame.size.width, area.size.width);
-  frame.size.height = MIN(frame.size.height, area.size.height);
-  frame.origin.x = MAX(area.origin.x, MIN(frame.origin.x, NSMaxX(area) - frame.size.width));
-  frame.origin.y = MAX(area.origin.y, MIN(frame.origin.y, NSMaxY(area) - frame.size.height));
-  return frame;
+static NSNumber *screenNumber(NSScreen *screen) {
+  return screen.deviceDescription[@"NSScreenNumber"];
 }
 
-// 只维护普通窗口的还原位置；全屏、最小化及系统按钮继续由 AppKit 处理。
-@interface SolveMateWindowController : NSObject
-@property NSRect normalFrame;
-@property NSRect zoomFrame;
+// preferredFrame 只保存用户的普通尺寸；跨屏自动压缩、放大和全屏不写入它。
+@interface SolveMateRestorePolicy : NSObject
+@property NSRect preferredFrame;
+@property (strong) NSNumber *normalScreen;
+@property NSSize minimumSize;
+@property BOOL enlarged;
 @property BOOL zooming;
-- (void)rememberNormalFrame:(NSNotification *)notification;
-- (void)rememberUserResize:(NSNotification *)notification;
+@property BOOL userResizing;
++ (instancetype)policyForWindow:(NSWindow *)window;
+- (NSRect)restoreFrameOnScreen:(NSScreen *)screen;
+- (void)applyFrame:(NSRect)frame toWindow:(NSWindow *)window enlarged:(BOOL)enlarged animate:(BOOL)animate;
+- (void)beginResizeForWindow:(NSWindow *)window event:(NSEvent *)event;
 @end
 
-@implementation SolveMateWindowController
-- (void)rememberNormalFrame:(NSNotification *)notification {
-  NSWindow *window = notification.object;
-  if (NSIsEmptyRect(self.zoomFrame)) self.normalFrame = window.frame;
+@implementation SolveMateRestorePolicy
++ (instancetype)policyForWindow:(NSWindow *)window {
+  return objc_getAssociatedObject(window, &policyKey);
 }
-- (void)rememberUserResize:(NSNotification *)notification {
+- (NSRect)restoreFrameOnScreen:(NSScreen *)screen {
+  // 留出边界，防止放不下的普通窗口被压成另一个满屏窗口。
+  NSRect area = NSInsetRect(screen.visibleFrame, 16, 16);
+  NSRect frame = self.preferredFrame;
+  if (NSWidth(frame) > NSWidth(area) || NSHeight(frame) > NSHeight(area)) {
+    // 超出当前屏幕时恢复成明显的普通窗口，避免只差一圈细边仍近似满屏。
+    area = NSInsetRect(screen.visibleFrame, NSWidth(screen.visibleFrame) * 0.075,
+                       NSHeight(screen.visibleFrame) * 0.075);
+  }
+  CGFloat scale = MIN(1, MIN(NSWidth(area) / NSWidth(frame), NSHeight(area) / NSHeight(frame)));
+  frame.size = NSMakeSize(floor(NSWidth(frame) * scale), floor(NSHeight(frame) * scale));
+  if (![self.normalScreen isEqual:screenNumber(screen)]) {
+    frame.origin = NSMakePoint(floor(NSMidX(area) - NSWidth(frame) / 2),
+                               floor(NSMidY(area) - NSHeight(frame) / 2));
+  }
+  frame.origin.x = MAX(NSMinX(area), MIN(frame.origin.x, NSMaxX(area) - NSWidth(frame)));
+  frame.origin.y = MAX(NSMinY(area), MIN(frame.origin.y, NSMaxY(area) - NSHeight(frame)));
+  return frame;
+}
+- (void)applyFrame:(NSRect)frame toWindow:(NSWindow *)window enlarged:(BOOL)enlarged animate:(BOOL)animate {
+  self.zooming = YES;
+  self.enlarged = enlarged;
+  self.userResizing = NO;
+  window.minSize = NSMakeSize(MIN(self.minimumSize.width, NSWidth(frame)),
+                              MIN(self.minimumSize.height, NSHeight(frame)));
+  [window setFrame:frame display:YES animate:animate];
+  if (!enlarged) {
+    NSRect preferred = self.preferredFrame;
+    preferred.origin = frame.origin;
+    self.preferredFrame = preferred;
+    self.normalScreen = screenNumber(currentScreen(window));
+  }
+  self.zooming = NO;
+}
+- (void)leftFullScreen:(NSNotification *)notification {
   NSWindow *window = notification.object;
-  // 用户手动调整宽高后结束放大状态；跨屏时系统自动缩小窗口不会触发此通知。
-  if (!self.zooming && !(window.styleMask & NSWindowStyleMaskFullScreen)) {
-    self.normalFrame = window.frame;
-    self.zoomFrame = NSZeroRect;
+  // 全屏结束后与普通还原共用目标尺寸，不再恢复成进入全屏前的满屏窗口。
+  [self applyFrame:[self restoreFrameOnScreen:currentScreen(window)]
+         toWindow:window enlarged:NO animate:NO];
+}
+- (void)moved:(NSNotification *)notification {
+  NSWindow *window = notification.object;
+  if (!self.enlarged && !self.zooming &&
+      !(window.styleMask & NSWindowStyleMaskFullScreen)) {
+    NSRect frame = self.preferredFrame;
+    frame.origin = window.frame.origin;
+    self.preferredFrame = frame;
+    self.normalScreen = screenNumber(currentScreen(window));
   }
 }
-- (void)dealloc {
-  [NSNotificationCenter.defaultCenter removeObserver:self];
+- (void)beginResize:(NSNotification *)notification {
+  [self beginResizeForWindow:notification.object event:NSApp.currentEvent];
 }
+- (void)beginResizeForWindow:(NSWindow *)window event:(NSEvent *)event {
+  // 全屏动画也会发送 live-resize 通知。只有从窗口边缘开始的鼠标操作
+  // 才代表用户调整普通尺寸；标题栏拖动造成的系统压缩不属于此操作。
+  NSPoint point = event ? event.locationInWindow : NSZeroPoint;
+  BOOL mouseResize = event.window == window &&
+      (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseDragged) &&
+      (point.x <= 8 || point.x >= NSWidth(window.frame) - 8 ||
+       point.y <= 8 || point.y >= NSHeight(window.frame) - 8);
+  self.userResizing = mouseResize && !self.zooming &&
+      !(window.styleMask & NSWindowStyleMaskFullScreen);
+}
+- (void)endResize:(NSNotification *)notification {
+  NSWindow *window = notification.object;
+  if (self.userResizing && !self.zooming &&
+      !(window.styleMask & NSWindowStyleMaskFullScreen)) {
+    self.preferredFrame = window.frame;
+    self.normalScreen = screenNumber(currentScreen(window));
+    self.enlarged = NO;
+  }
+  self.userResizing = NO;
+}
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 @end
 
 static void zoomWindow(id receiver, SEL selector, id sender) {
   NSWindow *window = receiver;
-  SolveMateWindowController *controller = objc_getAssociatedObject(window, &controllerKey);
-  if (!controller) {
+  SolveMateRestorePolicy *policy = [SolveMateRestorePolicy policyForWindow:window];
+  if (!policy) {
     ((void (*)(id, SEL, id))originalZoom)(receiver, selector, sender);
     return;
   }
-  if (controller.zooming || (window.styleMask & NSWindowStyleMaskFullScreen)) return;
-  NSRect area = screenForWindow(window).visibleFrame;
-  NSRect target;
-  if (sameFrame(window.frame, controller.zoomFrame) || sameFrame(window.frame, area)) {
-    target = fitFrame(controller.normalFrame, area);
-    // 初次打开就占满工作区时，系统没有普通窗口尺寸，使用应用的初始尺寸。
-    if (sameFrame(target, area)) {
-      target.size = NSMakeSize(MIN(1280, area.size.width), MIN(760, area.size.height));
-      target.origin = NSMakePoint(NSMidX(area) - target.size.width / 2,
-                                  NSMidY(area) - target.size.height / 2);
-    }
-  } else {
-    // 放大状态随窗口跨屏保留，系统因小屏调整尺寸不能覆盖普通窗口尺寸。
-    if (NSIsEmptyRect(controller.zoomFrame)) controller.normalFrame = window.frame;
-    target = area;
+  if (policy.zooming) return;
+  if (window.styleMask & NSWindowStyleMaskFullScreen) {
+    [window toggleFullScreen:sender];
+    return;
   }
+  NSScreen *screen = currentScreen(window);
+  BOOL restore = policy.enlarged || window.zoomed;
+  NSRect target = restore ? [policy restoreFrameOnScreen:screen] : screen.visibleFrame;
   if ([window.delegate respondsToSelector:@selector(windowShouldZoom:toFrame:)] &&
       ![window.delegate windowShouldZoom:window toFrame:target]) return;
-  controller.zooming = YES;
-  controller.zoomFrame = sameFrame(target, area) ? area : NSZeroRect;
-  // 不调用 AppKit 的 zoom:，避免它使用跨屏前缓存的 user frame；动画仍由 AppKit 执行。
-  [window setFrame:target display:YES animate:YES];
-  controller.zooming = NO;
+
+  [policy applyFrame:target toWindow:window enlarged:!restore animate:YES];
+  // 本次缩放由控制器发起并完成，让原有代理结束缩放并发送 Electron 窗口事件。
+  if ([window.delegate respondsToSelector:@selector(windowDidEndLiveResize:)]) {
+    [window.delegate windowDidEndLiveResize:[NSNotification
+        notificationWithName:NSWindowDidEndLiveResizeNotification object:window]];
+  }
 }
 
-static NSWindow *getWindow(napi_env env, napi_callback_info info) {
-  size_t count = 1;
-  napi_value argument;
-  void *data = nullptr;
-  size_t length = 0;
-  bool isBuffer = false;
-  napi_get_cb_info(env, info, &count, &argument, nullptr, nullptr);
-  if (count != 1 || napi_is_buffer(env, argument, &isBuffer) != napi_ok || !isBuffer ||
-      napi_get_buffer_info(env, argument, &data, &length) != napi_ok || length != sizeof(void *)) {
-    napi_throw_type_error(env, nullptr, "Expected a native window handle.");
-    return nil;
+static NSWindow *getWindow(napi_env env, napi_value argument) {
+  void *bytes = nullptr; size_t length = 0; bool buffer = false;
+  if (napi_is_buffer(env, argument, &buffer) != napi_ok || !buffer ||
+      napi_get_buffer_info(env, argument, &bytes, &length) != napi_ok || length != sizeof(void *)) {
+    napi_throw_type_error(env, nullptr, "Expected a native window handle."); return nil;
   }
   if (!NSThread.isMainThread) {
-    napi_throw_error(env, nullptr, "Native windows must be accessed on the main thread.");
-    return nil;
+    napi_throw_error(env, nullptr, "Native windows must be accessed on the main thread."); return nil;
   }
-  void *pointer;
-  std::memcpy(&pointer, data, sizeof(pointer));
-  NSView *view = (__bridge NSView *)pointer;
-  if (!view.window) napi_throw_error(env, nullptr, "The native window is unavailable.");
-  return view.window;
+  void *pointer; std::memcpy(&pointer, bytes, sizeof(pointer));
+  NSWindow *window = ((__bridge NSView *)pointer).window;
+  if (!window) napi_throw_error(env, nullptr, "The native window is unavailable.");
+  return window;
 }
-
 static napi_value attach(napi_env env, napi_callback_info info) {
-  NSWindow *window = getWindow(env, info);
+  size_t count = 2; napi_value args[2];
+  napi_get_cb_info(env, info, &count, args, nullptr, nullptr);
+  if (count != 2) { napi_throw_type_error(env, nullptr, "Expected a window and preferred size."); return nullptr; }
+  NSWindow *window = getWindow(env, args[0]);
   if (!window) return nullptr;
-  if (!objc_getAssociatedObject(window, &controllerKey)) {
-    // 在 Electron 的窗口类上安装一次入口，未挂载控制器的其他窗口沿用原实现。
-    // 保留窗口现有的 KVO 动态子类，不能用 object_setClass 替换实例类型。
+  double width, height; napi_value value;
+  if (napi_get_named_property(env, args[1], "width", &value) != napi_ok ||
+      napi_get_value_double(env, value, &width) != napi_ok ||
+      napi_get_named_property(env, args[1], "height", &value) != napi_ok ||
+      napi_get_value_double(env, value, &height) != napi_ok ||
+      !isfinite(width) || !isfinite(height) || width <= 0 || height <= 0) {
+    napi_throw_type_error(env, nullptr, "Expected a valid preferred size."); return nullptr;
+  }
+  if (![SolveMateRestorePolicy policyForWindow:window]) {
     Class type = NSClassFromString(@"ElectronNSWindow");
     if (!type || ![window isKindOfClass:type]) {
-      napi_throw_error(env, nullptr, "Unsupported native window class.");
-      return nullptr;
+      napi_throw_error(env, nullptr, "Unsupported native window class."); return nullptr;
     }
     if (!originalZoom) {
       Method method = class_getInstanceMethod(type, @selector(zoom:));
       originalZoom = method_getImplementation(method);
+      // 保留 Electron/KVO 的实例类型；仅挂载窗口使用本策略，其他窗口走原实现。
       class_replaceMethod(type, @selector(zoom:), (IMP)zoomWindow, method_getTypeEncoding(method));
     }
-    SolveMateWindowController *controller = [SolveMateWindowController new];
-    controller.normalFrame = window.frame;
-    objc_setAssociatedObject(window, &controllerKey, controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [NSNotificationCenter.defaultCenter addObserver:controller
-        selector:@selector(rememberNormalFrame:) name:NSWindowWillEnterFullScreenNotification object:window];
-    [NSNotificationCenter.defaultCenter addObserver:controller
-        selector:@selector(rememberNormalFrame:) name:NSWindowWillMiniaturizeNotification object:window];
-    [NSNotificationCenter.defaultCenter addObserver:controller
-        selector:@selector(rememberUserResize:) name:NSWindowDidEndLiveResizeNotification object:window];
+    SolveMateRestorePolicy *policy = [SolveMateRestorePolicy new];
+    policy.preferredFrame = NSMakeRect(window.frame.origin.x, window.frame.origin.y, width, height);
+    policy.normalScreen = screenNumber(currentScreen(window));
+    policy.minimumSize = window.minSize;
+    objc_setAssociatedObject(window, &policyKey, policy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:policy selector:@selector(moved:) name:NSWindowDidMoveNotification object:window];
+    [center addObserver:policy selector:@selector(beginResize:) name:NSWindowWillStartLiveResizeNotification object:window];
+    [center addObserver:policy selector:@selector(endResize:) name:NSWindowDidEndLiveResizeNotification object:window];
+    [center addObserver:policy selector:@selector(leftFullScreen:) name:NSWindowDidExitFullScreenNotification object:window];
+    // 首次显示也使用同一还原规则，旧屏的大尺寸不能让小屏启动时占满工作区。
+    [policy applyFrame:[policy restoreFrameOnScreen:currentScreen(window)]
+             toWindow:window enlarged:NO animate:NO];
   }
-  napi_value result;
-  napi_get_undefined(env, &result);
-  return result;
+  napi_value result; napi_get_undefined(env, &result); return result;
 }
-
 static napi_value normalSize(napi_env env, napi_callback_info info) {
-  NSWindow *window = getWindow(env, info);
+  size_t count = 1; napi_value argument;
+  napi_get_cb_info(env, info, &count, &argument, nullptr, nullptr);
+  if (count != 1) { napi_throw_type_error(env, nullptr, "Expected a window."); return nullptr; }
+  NSWindow *window = getWindow(env, argument);
   if (!window) return nullptr;
-  SolveMateWindowController *controller = objc_getAssociatedObject(window, &controllerKey);
-  NSRect frame = window.frame;
-  if (controller && (window.miniaturized || (window.styleMask & NSWindowStyleMaskFullScreen) ||
-                     !NSIsEmptyRect(controller.zoomFrame))) frame = controller.normalFrame;
-  napi_value result, width, height;
-  napi_create_object(env, &result);
-  napi_create_int32(env, (int32_t)round(frame.size.width), &width);
-  napi_create_int32(env, (int32_t)round(frame.size.height), &height);
-  napi_set_named_property(env, result, "width", width);
-  napi_set_named_property(env, result, "height", height);
+  SolveMateRestorePolicy *policy = [SolveMateRestorePolicy policyForWindow:window];
+  NSSize size = policy ? policy.preferredFrame.size : window.frame.size;
+  napi_value result, value; napi_create_object(env, &result);
+  napi_create_int32(env, (int32_t)round(size.width), &value); napi_set_named_property(env, result, "width", value);
+  napi_create_int32(env, (int32_t)round(size.height), &value); napi_set_named_property(env, result, "height", value);
   return result;
 }
-
 static napi_value initialize(napi_env env, napi_value exports) {
   napi_property_descriptor methods[] = {
     {"attach", nullptr, attach, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"normalSize", nullptr, normalSize, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
-  napi_define_properties(env, exports, 2, methods);
-  return exports;
+  napi_define_properties(env, exports, 2, methods); return exports;
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME, initialize)

@@ -19,12 +19,24 @@ if (
     "Unlock macOS before running the native fullscreen regression.",
   );
 const require = createRequire(import.meta.url);
+const build = spawnSync(
+  process.execPath,
+  [require.resolve("node-gyp/bin/node-gyp.js"), "rebuild"],
+  {
+    cwd: fileURLToPath(
+      new URL("../tests/fixtures/window-move/", import.meta.url),
+    ),
+    stdio: "inherit",
+  },
+);
+if (build.error) throw build.error;
+if (build.status !== 0) process.exit(build.status ?? 1);
 const profile = mkdtempSync(join(tmpdir(), "solvemate-window-regression-"));
 try {
   const result = spawnSync(
-    require("electron"),
+    process.env.SOLVEMATE_WINDOW_TEST_ELECTRON || require("electron"),
     [
-      fileURLToPath(new URL("../native/tests/window.cjs", import.meta.url)),
+      fileURLToPath(new URL("../tests/window-regression.cjs", import.meta.url)),
       `--user-data-dir=${profile}`,
     ],
     { stdio: "inherit", timeout: 240_000 },
