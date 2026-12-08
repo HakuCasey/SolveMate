@@ -413,7 +413,7 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     Origin: origin,
   };
 
-  test("DN-SYS-01 打包运行、沙箱、桥接与隔离数据目录", async ({
+  test("DN-SYS-01 打包运行、沙箱、桥接、窗口标题与隔离数据目录", async ({
     page,
     desktopApp,
   }) => {
@@ -444,6 +444,49 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     expect(paths.workspace).toBe(
       join(identity.dataRoot!, "data", "ai", "workspace"),
     );
+    const checkTitle = async (title: string) => {
+      await expect(page).toHaveTitle(title);
+      await expect
+        .poll(() =>
+          desktopApp.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0].getTitle(),
+          ),
+        )
+        .toBe(title);
+      if (process.platform === "darwin")
+        await expect(page.locator("#solvemate-window-titlebar")).toHaveText(
+          title,
+        );
+    };
+    await checkTitle("对话");
+    for (const title of ["学科", "笔记", "教研室", "机器人", "发现", "对话"]) {
+      await page
+        .getByRole("navigation", { name: "功能菜单" })
+        .getByRole("button", { name: title, exact: true })
+        .click();
+      await checkTitle(title);
+      if (title === "学科") {
+        await page
+          .getByRole("navigation", { name: "学科", exact: true })
+          .getByRole("button", { name: "C 语言", exact: true })
+          .click();
+        await page
+          .getByRole("region", { name: "学习资料列表" })
+          .getByRole("button", { name: /^C 语言示例教材/ })
+          .click();
+        await expect(page.locator('main[data-view="materials"]')).toBeVisible();
+        await checkTitle("学科");
+      }
+      if (title === "机器人") {
+        await page
+          .getByRole("group", { name: "机器人页面" })
+          .getByRole("button", { name: "技能", exact: true })
+          .click();
+        await checkTitle("机器人");
+      }
+    }
+    await page.reload();
+    await checkTitle("对话");
   });
 
   test("DN-SYS-02 macOS 关闭隐藏、激活恢复、最小化恢复不丢草稿", async ({

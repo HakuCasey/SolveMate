@@ -6,7 +6,13 @@ import { PetPanel } from "./PetPanel";
 import badgeStyles from "./StudyOverview.module.css";
 import { useSidebarLayout } from "./SidebarLayout";
 import { PopoverPanel } from "./PopoverPanel";
-import { useRef, useState, type ReactNode, type CSSProperties } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import { Popover } from "radix-ui";
 import {
   ArchiveRestore,
@@ -186,6 +192,19 @@ export function Sidebar({
   ai,
 }: SidebarProps) {
   const { collapsed } = useSidebarLayout();
+  const activeView =
+    view === "materials" || view === "reading" ? "library" : view;
+  const pageTitle = navigationItems.find(
+    (item) => item.view === activeView,
+  )!.label;
+  useEffect(() => {
+    if (import.meta.env.VITE_DESKTOP !== "1") return;
+    const previous = document.title;
+    document.title = pageTitle;
+    return () => {
+      document.title = previous;
+    };
+  }, [pageTitle]);
   const [petOpen, setPetOpen] = useState(false);
   const [generalSettingsOpen, setGeneralSettingsOpen] = useState(false);
   const petName = settings.petName === undefined ? "小黑" : settings.petName;
@@ -266,11 +285,7 @@ export function Sidebar({
           type="button"
           aria-label={label}
           title={collapsed ? label : undefined}
-          aria-pressed={
-            view === target ||
-            (target === "library" &&
-              (view === "materials" || view === "reading"))
-          }
+          aria-pressed={activeView === target}
           disabled={disabled}
           onClick={() => navigate(target)}
         >

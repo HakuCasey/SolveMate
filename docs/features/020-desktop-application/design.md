@@ -63,6 +63,8 @@ Hermes 的 ACP、原生目录和推理适配脚本由 Hermes 自身的 Python �
 
 ### macOS 窗口缩放与跨屏
 
+桌面页面根据左侧导航的选中项更新 `document.title`，复用导航名称，不单独维护标题名称。系统窗口沿用 Electron 的页面标题更新；macOS preload 观察 HTML 标题变化，同步顶部文字。启动页保留 SolveMate，阅读资料归入「学科」，技能归入「机器人」；Web/PWA 保留原有标题。
+
 普通窗口、放大窗口与系统全屏分别处理。绿色按钮继续使用 AppKit 全屏；标题栏双击遵循系统设置。启动时只恢复普通窗口的宽高，不恢复上次屏幕编号。
 
 Electron 固定为 44.12.1。Electron 45 的 Chromium 窗口实现在 `_setFrameAfterMove:` 与 `_setFrame:fromAdjustmentToScreen:anchorIfNeeded:animate:` 共用重入标记，实际跨屏拖动时合法的嵌套调用被丢弃，窗口坐标仍留在原屏，随后放大跳回原屏。独立窗口与回调回归在 45.6.1 失败、44.12.1 通过；问题跟踪见 [Electron #55518](https://github.com/electron/electron/issues/55518)。程序调用 `setPosition()` 不经过同一路径，不能用于证明鼠标拖动已修复。

@@ -33,9 +33,18 @@ if (process.platform === "darwin") {
     `;
       const titlebar = document.createElement("header");
       titlebar.id = "solvemate-window-titlebar";
-      titlebar.textContent = "SolveMate";
+      // 与系统窗口标题共用页面标题，导航切换只更新文字，不触碰窗口布局。
+      const updateTitle = () => {
+        titlebar.textContent = document.title;
+      };
+      updateTitle();
       document.head.append(style);
       document.body.prepend(titlebar);
+      new MutationObserver(updateTitle).observe(document.head, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
     },
     { once: true },
   );
