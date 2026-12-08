@@ -875,7 +875,7 @@ def test_multiple_reference_fragments_keep_text_and_page_in_prompt(tmp_path):
         assert f"【用户消息】\n{body['text']}" in prompt
         for reference in body["references"]:
             assert prompt.count(reference["content"]) == 1
-            assert f"资料页码：第 {reference['material']['pageNumber']} 页" in prompt
+            assert f"关注页码：第 {reference['material']['pageNumber']} 页" in prompt
         from copy import deepcopy
 
         bad = deepcopy(body)
