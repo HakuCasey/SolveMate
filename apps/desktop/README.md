@@ -72,6 +72,14 @@ Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后�
 5. 本机安装使用该 Release 下载的 DMG。退出正在运行的应用，将完整 `SolveMate.app` 替换到 `/Applications/`，再从该位置启动，确认版本及已有用户数据；保留 `~/Library/Application Support/SolveMate/`。同版本重发不触发版本号升级提示，需手动覆盖安装。
 
 
+### Windows 发布与同版本重发
+
+1. 确认 `vX.Y.Z` 标签及对应 Release 已存在，标签中的桌面版本与目标版本一致。Windows 与 Mac 使用同一版本标签的源码。
+2. 打开 [Publish Windows installer](https://github.com/HakuCasey/SolveMate/actions/workflows/win-release.yml)，点击「Run workflow」，在「Use workflow from」切到「Tags」，选择目标标签，再点击「Run workflow」。使用已登录的 GitHub 页面即可运行，无需本机发布凭证。
+3. 等待任务成功。任务在 Windows 上构建 NSIS 安装程序，并将 `SolveMate-X.Y.Z-x64-Setup.exe` 上传到对应 Release；重发时覆盖同名 Windows 包，保留 Mac 包。
+4. 在 Release 核对安装包可下载及 SHA-256，再将 `docs/website/downloads.json` 和 `docs/website/website-downloads.json` 的 `win32-x64` 更新为已发布版本，提交并推送 `main`。等待 `Publish website` 成功，确认官网 Windows 按钮和公网更新清单已更新。
+
+
 ## 当前限制
 
 - Mac 安装包适用于搭载 Apple 芯片的 Mac。
