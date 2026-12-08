@@ -54,39 +54,11 @@ def pdf(pages):
     return out
 
 
-robot = {
-    "aiDefaults": None,
-    "courseMemory": True,
-    "description": "用于导入测试的机器人",
-    "icon": "graduation-cap",
-    "id": "fixture-robot",
-    "memoryEnabled": True,
-    "name": "导入样本教师",
-    "prompt": "你是一位耐心的教师。",
-    "revision": 1,
-    "schemaVersion": 3,
-    "skills": ["textbooks", "notes"],
-    "specialty": "测试",
-    "temperature": 0.4,
-}
-
-
-def robot_file(**changes):
-    file = {"format": "solvemate.robot", "version": 1, "robot": robot}
-    file.update(changes)
-    return json.dumps(file, ensure_ascii=False, indent=2) + "\n"
-
-
 write("pages-5.pdf", pdf([f"Fixture page {n} keyword-{n}" for n in range(1, 6)]))
 write("corrupt.pdf", "%PDF-1.4\nthis is not a real pdf body\n")
 write("empty.pdf", b"")
 write("not-material.txt", "这不是 PDF 或 PPTX。\n")
 write("fake.pptx", "plain text renamed to pptx\n")
-write("robot-valid.json", robot_file())
-write("robot-invalid.json", "{不是 JSON\n")
-write("robot-foreign.json", json.dumps({"hello": "world"}) + "\n")
-write("robot-future-version.json", robot_file(version=2))
-write("robot-incomplete.json", robot_file(robot={**robot, "prompt": "   "}))
 write("backup-invalid.zip", "not a zip archive\n")
 with zipfile.ZipFile(root / "backup-foreign.zip", "w") as archive:
     archive.writestr("readme.txt", "不是 SolveMate 备份")

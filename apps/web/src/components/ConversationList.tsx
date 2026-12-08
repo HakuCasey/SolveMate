@@ -108,9 +108,7 @@ export function ConversationList({
           data-active={conversation.id === activeId}
           {...reorder.rowProps(conversation.id, scope)}
         >
-          {(isActive ? active : archived).length > 1 && (
-            <ReorderGrip name={conversation.title} reorder={reorder} />
-          )}
+          <ReorderGrip name={conversation.title} reorder={reorder} />
           <button
             className={listRow.control}
             aria-label={conversation.title}

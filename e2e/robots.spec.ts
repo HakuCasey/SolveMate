@@ -11,8 +11,6 @@ import {
 import type { AppData } from "@solvemate/contracts";
 import { aiSettings } from "../apps/web/src/ai/fixtures.test-support";
 import { mockSameServicePlan } from "./helpers/conversation";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   recordChanges,
   applyRecords,
@@ -27,6 +25,61 @@ import { writeFile } from "node:fs/promises";
 import { archiveCreatedConversations } from "./helpers/conversation-slots";
 
 test.describe("聊天栏机器人切换与专属模型配置", () => {
+  archiveCreatedConversations(origin, !desktop);
+  const headers = { "X-SolveMate-Client": "web", Origin: origin };
+  let originalRobots: AppData["robots"];
+  let originalDefault: string;
+
+  test.beforeEach(async ({ page }) => {
+    const snapshot = await fetchInitializedState(page, headers);
+    originalRobots = snapshot.value.robots;
+    originalDefault = snapshot.value.defaultRobotId;
+    const general = originalRobots.find((robot) => robot.name === "通用机器人");
+    expect(general).toBeDefined();
+    // 模型切换从明确的全局配置开始，不能依赖上次运行留下的机器人选择。
+    const prepared = {
+      ...snapshot.value,
+      defaultRobotId: general!.id,
+      robots: originalRobots.map((robot) =>
+        ["通用机器人", "高数教师"].includes(robot.name)
+          ? { ...robot, aiDefaults: null }
+          : robot,
+      ),
+    };
+    const response = await page.request.put("/local-api/v1/user/records", {
+      headers,
+      data: {
+        storeId: snapshot.storeId,
+        changes: recordChanges(snapshot.value, prepared),
+      },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  });
+
+  test.afterEach(async ({ page }) => {
+    if (!originalRobots) return;
+    const response = await page.request.get("/local-api/v1/user/state", {
+      headers,
+    });
+    expect(response.ok()).toBe(true);
+    const snapshot = await response.json();
+    const restored = {
+      ...snapshot.value,
+      defaultRobotId: originalDefault,
+      robots: snapshot.value.robots.map((robot: AppData["robots"][number]) => {
+        const original = originalRobots.find((item) => item.id === robot.id);
+        return original ? { ...robot, aiDefaults: original.aiDefaults } : robot;
+      }),
+    };
+    const saved = await page.request.put("/local-api/v1/user/records", {
+      headers,
+      data: {
+        storeId: snapshot.storeId,
+        changes: recordChanges(snapshot.value, restored),
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  });
   test("从机器人名称选用并配置，设置图标只修改该机器人的默认模型", async ({
     page,
   }) => {
@@ -168,7 +221,7 @@ test.describe("聊天栏机器人切换与专属模型配置", () => {
   });
 });
 
-test.describe("机器人重名拦截、取消恢复与无效导入提示", () => {
+test.describe("机器人重名拦截与取消恢复", () => {
   // 隔离实例的数据跨次保留，测试数据统一使用带时间戳的唯一名称并在结束时清理。
 
   async function openFeature(page: Page, name: string) {
@@ -216,130 +269,6 @@ test.describe("机器人重名拦截、取消恢复与无效导入提示", () =>
     await expect(
       list.getByRole("button", { name: created, exact: true }),
     ).toHaveCount(0);
-  });
-
-  test("机器人导入无效配置文件时提示且列表不变（BOT-10~11）", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await openFeature(page, "机器人");
-    const pane = page.getByRole("region", { name: "机器人配置" });
-    const input = pane.locator('input[type="file"][accept*=".json"]');
-    const rows = pane.getByLabel("机器人列表").getByRole("button");
-    const before = await rows.count();
-
-    await input.setInputFiles({
-      name: "坏文件.json",
-      mimeType: "application/json",
-      buffer: Buffer.from("{不是 JSON"),
-    });
-    await expect(pane.getByRole("alert")).toHaveText(
-      "文件不是有效的 JSON，请重新选择导出的配置文件。",
-    );
-    await input.setInputFiles({
-      name: "其他.json",
-      mimeType: "application/json",
-      buffer: Buffer.from('{"hello":"world"}'),
-    });
-    await expect(pane.getByRole("alert")).toHaveText(
-      "请选择通过“导出配置”生成的 JSON 文件。",
-    );
-    await expect(rows).toHaveCount(before);
-  });
-});
-
-test.describe("机器人配置文件导入校验与重名自动编号", () => {
-  // 对应 docs/testing/test-cases.md 中标记为 robustness-2.spec.ts 的用例。
-  // 样本位于 e2e/fixtures，由 e2e/fixtures/generate.py 生成。
-
-  const fixture = (name: string) =>
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", name);
-
-  async function openFeature(page: Page, name: string) {
-    await page
-      .getByRole("navigation", { name: "功能菜单" })
-      .getByRole("button", { name, exact: true })
-      .click();
-  }
-
-  test("机器人导入拒绝无效配置，同名导入自动改名（BOT-12、BOT-13）", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await openFeature(page, "机器人");
-    const region = page.getByRole("region", { name: "机器人配置" });
-    const rows = region
-      .getByLabel("机器人列表")
-      .locator("button[aria-pressed]");
-    const input = region.locator('input[type="file"]');
-    const error = region.getByRole("alert");
-    await expect(rows.first()).toBeVisible();
-    const before = await rows.count();
-    test.skip(before > 7, "需要至少 2 个空位用于导入");
-
-    const rejected: [string | { name: string; buffer: Buffer }, string][] = [
-      [
-        fixture("robot-future-version.json"),
-        "此配置文件的版本暂不支持，请更新应用后重试。",
-      ],
-      [
-        fixture("robot-incomplete.json"),
-        "配置不完整或字段无效，原有配置未更改。",
-      ],
-      [
-        {
-          name: "robot-large.json",
-          buffer: Buffer.from(" ".repeat(1024 * 1024 + 1)),
-        },
-        "配置文件不能超过 1 MB。",
-      ],
-    ];
-    for (const [file, message] of rejected) {
-      await input.setInputFiles(
-        typeof file === "string"
-          ? file
-          : { ...file, mimeType: "application/json" },
-      );
-      await expect(error).toHaveText(message);
-      await expect(rows).toHaveCount(before);
-    }
-
-    const imported = (name: string) =>
-      region.getByRole("button", { name: new RegExp(`^${name}`) });
-    const existing = await imported("导入样本教师").count();
-    const created: string[] = [];
-    await input.setInputFiles(fixture("robot-valid.json"));
-    await expect(rows).toHaveCount(before + 1);
-    created.push(
-      (await region
-        .getByLabel("机器人列表")
-        .locator('button[aria-pressed="true"]')
-        .getAttribute("aria-label"))!,
-    );
-    await input.setInputFiles(fixture("robot-valid.json"));
-    await expect(rows).toHaveCount(before + 2);
-    created.push(
-      (await region
-        .getByLabel("机器人列表")
-        .locator('button[aria-pressed="true"]')
-        .getAttribute("aria-label"))!,
-    );
-    await expect(imported("导入样本教师（导入）").first()).toBeVisible();
-    await expect(error).toHaveCount(0);
-
-    // 清理本次导入的两个机器人
-    for (const name of created) {
-      await region
-        .getByLabel("机器人列表")
-        .getByRole("button", { name, exact: true })
-        .click({ button: "right" });
-      await page.getByRole("menuitem", { name: "删除" }).click();
-      const confirm = page.getByRole("alertdialog", { name: "删除机器人" });
-      await confirm.getByRole("button", { name: "删除机器人" }).click();
-      await expect(confirm).toHaveCount(0);
-    }
-    await expect(rows).toHaveCount(before);
-    await expect(imported("导入样本教师")).toHaveCount(existing);
   });
 });
 
@@ -696,7 +625,7 @@ test.describe("机器人满额限制、排序、导出与长指令编辑", () =>
       .click();
   }
 
-  test("DN-EXTRA-02 机器人满额后新建、复制和导入不可用", async ({ page }) => {
+  test("DN-EXTRA-02 机器人满额后新建和复制不可用", async ({ page }) => {
     // 按当前数量补足到上限，结束后删除本例补充的机器人。
     const before = await seed(page, () => {});
     const added: string[] = Array.from(
@@ -729,9 +658,6 @@ test.describe("机器人满额限制、排序、导出与长指令编辑", () =>
     await expect(
       pane.getByRole("button", { name: "新建机器人", exact: true }),
     ).toBeDisabled();
-    await expect(
-      pane.getByRole("button", { name: "导入机器人配置", exact: true }),
-    ).toBeDisabled();
     await pane
       .getByLabel("机器人列表")
       .getByRole("button", { name, exact: true })
@@ -740,6 +666,42 @@ test.describe("机器人满额限制、排序、导出与长指令编辑", () =>
       page.getByRole("menuitem", { name: "复制", exact: true }),
     ).toHaveAttribute("aria-disabled", "true");
   }
+
+  test("单个机器人保留排序标记，配置页不再接收上传文件", async ({ page }) => {
+    const original = await seed(page, () => {});
+    try {
+      await seed(page, (data) => {
+        data.robots = [data.robots[0]];
+        data.defaultRobotId = data.robots[0].id;
+      });
+      await page.goto("/");
+      await nav(page, "机器人");
+      const pane = page.getByRole("region", {
+        name: "机器人配置",
+        exact: true,
+      });
+      const list = pane.getByLabel("机器人列表");
+      await expect(
+        list.getByRole("button", {
+          name: `调整顺序：${original.robots[0].name}`,
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(pane.locator('input[type="file"]')).toHaveCount(0);
+      await expect(pane.getByRole("button", { name: /导入/ })).toHaveCount(0);
+      await list
+        .getByRole("button", { name: original.robots[0].name, exact: true })
+        .click();
+      await expect(
+        pane.getByRole("textbox", { name: "名称", exact: true }),
+      ).toHaveValue(original.robots[0].name);
+    } finally {
+      await seed(page, (data) => {
+        data.robots = original.robots;
+        data.defaultRobotId = original.defaultRobotId;
+      });
+    }
+  });
 
   test("DN-EXTRA-11 机器人拖动排序后重开顺序不变", async ({ page }) => {
     await page.goto("/");
@@ -781,6 +743,9 @@ test.describe("机器人满额限制、排序、导出与长指令编辑", () =>
     });
     await page.goto("/");
     await nav(page, "机器人");
+    const pane = page.getByRole("region", { name: "机器人配置", exact: true });
+    await expect(pane.locator('input[type="file"]')).toHaveCount(0);
+    await expect(pane.getByRole("button", { name: /导入/ })).toHaveCount(0);
     await page
       .getByLabel("机器人列表")
       .getByRole("button", { name: "通用机器人", exact: true })

@@ -15,9 +15,7 @@ import { useTextFieldSizes } from "../components/useTextFieldSizes";
 import pane from "../components/RobotsPage.module.css";
 import { readSkillText, skillDraftConflicts } from "./state";
 import { SkillSaveConflictDialog } from "./SkillSaveConflictDialog";
-import { CommunityIcon } from "../components/CommunityIcon";
 import { SkillGroups } from "./SkillGroups";
-import { SkillReadOnly } from "./SkillReadOnly";
 import { TeachingSkillActions } from "./TeachingSkillActions";
 import type { TeachingSkills } from "./useTeachingSkills";
 import type { SkillWorkspace } from "./useSkillWorkspace";
@@ -27,13 +25,11 @@ export function SkillEditor({
   workspace,
   workspaceSwitch,
   skills,
-  onCommunity,
   onTest,
 }: {
   workspace: SkillWorkspace;
   workspaceSwitch: ReactNode;
   skills: TeachingSkills;
-  onCommunity: () => void;
   onTest: () => Promise<void>;
 }) {
   const reorder = useListReorder(async (_scope, move) => {
@@ -124,15 +120,6 @@ export function SkillEditor({
             <button
               type="button"
               className={pane.addButton}
-              aria-label="社区技能库"
-              title="社区技能库"
-              onClick={onCommunity}
-            >
-              <CommunityIcon aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={pane.addButton}
               aria-label="新建技能"
               title="新建技能"
               disabled={inactive}
@@ -151,7 +138,7 @@ export function SkillEditor({
               source: item.skill?.source ?? ("user" as const),
             }))}
           >
-            {(item, count) => (
+            {(item) => (
               <TeachingSkillActions
                 key={item.id}
                 skill={item.skill}
@@ -165,13 +152,11 @@ export function SkillEditor({
                   data-active={item.id === id}
                   {...(item.skill ? reorder.rowProps(item.id) : {})}
                 >
-                  {item.skill && count > 1 && (
-                    <ReorderGrip
-                      name={item.title}
-                      reorder={reorder}
-                      disabled={inactive}
-                    />
-                  )}
+                  <ReorderGrip
+                    name={item.title}
+                    reorder={reorder}
+                    disabled={inactive || !item.skill}
+                  />
                   <button
                     type="button"
                     className={pane.robotCard}
@@ -202,11 +187,8 @@ export function SkillEditor({
                   {draft.title.trim() || "未命名技能"}
                 </h1>
               </div>
-              {official ? (
-                <span className={styles.readOnlyLabel}>只读</span>
-              ) : (
-                <ResetTextFieldHeights layout={textFieldLayout} />
-              )}
+              {official && <span className={styles.readOnlyLabel}>只读</span>}
+              <ResetTextFieldHeights layout={textFieldLayout} />
               <button
                 type="button"
                 className={pane.startChatButton}
@@ -236,104 +218,92 @@ export function SkillEditor({
                   {activeError}
                 </p>
               )}
-              {official && (
-                <p className={styles.hint}>社区技能。可复制后编辑。</p>
-              )}
               {conflicting && (
                 <p role="status" className={styles.hint}>
                   已保存的技能发生变化。点击保存可选择覆盖或另存为新技能。
                 </p>
               )}
-              {official ? (
-                <SkillReadOnly
-                  instructions={draft.instructions}
-                  template={draft.template}
+              <label className={styles.field}>
+                技能名称
+                <input
+                  value={draft.title}
+                  readOnly={!canEdit || inactive}
+                  maxLength={80}
+                  onChange={(event) =>
+                    workspace.edit({ title: event.target.value })
+                  }
+                  onBlur={workspace.flush}
                 />
-              ) : (
-                <>
-                  <label className={styles.field}>
-                    技能名称
-                    <input
-                      value={draft.title}
-                      readOnly={!canEdit || inactive}
-                      maxLength={80}
-                      onChange={(event) =>
-                        workspace.edit({ title: event.target.value })
-                      }
-                      onBlur={workspace.flush}
-                    />
-                  </label>
-                  <input
-                    type="file"
-                    accept=".txt,.md"
-                    hidden
-                    ref={fileInput}
-                    onChange={async (event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (!file) return;
-                      const target = importTarget.current;
-                      try {
-                        const text = await readSkillText(file);
-                        const current = activeEditor.current;
-                        if (
-                          current.id !== id ||
-                          current.draft?.[target] !== draft[target]
-                        ) {
-                          setError({
-                            id,
-                            message: "技能草稿已变化，请重新导入。",
-                          });
-                          return;
-                        }
-                        current.edit({ [target]: text });
-                      } catch (cause) {
-                        setError({
-                          id,
-                          message:
-                            cause instanceof Error
-                              ? cause.message
-                              : "读取文件失败。",
-                        });
-                      }
-                    }}
-                  />
-                  <ResizableTextFields
-                    layout={textFieldLayout}
-                    fields={(
-                      [
-                        { field: "instructions", label: "技能指令" },
-                        { field: "template", label: "输出模板" },
-                      ] as const
-                    ).map(({ field, label }) => ({
-                      id: `skill-${field}`,
-                      label,
-                      actions: canEdit && (
-                        <button
-                          type="button"
-                          className={styles.import}
-                          disabled={inactive}
-                          aria-label={`导入${label}`}
-                          onClick={() => {
-                            importTarget.current = field;
-                            fileInput.current?.click();
-                          }}
-                        >
-                          <FileUp aria-hidden="true" /> 导入
-                        </button>
-                      ),
-                      input: {
-                        value: draft[field],
-                        maxLength: 20000,
-                        readOnly: !canEdit || inactive,
-                        onChange: (event) =>
-                          workspace.edit({ [field]: event.target.value }),
-                        onBlur: workspace.flush,
-                      },
-                    }))}
-                  />
-                </>
-              )}
+              </label>
+              <input
+                type="file"
+                accept=".txt,.md"
+                hidden
+                ref={fileInput}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  const target = importTarget.current;
+                  try {
+                    const text = await readSkillText(file);
+                    const current = activeEditor.current;
+                    if (
+                      current.id !== id ||
+                      current.draft?.[target] !== draft[target]
+                    ) {
+                      setError({
+                        id,
+                        message: "技能草稿已变化，请重新导入。",
+                      });
+                      return;
+                    }
+                    current.edit({ [target]: text });
+                  } catch (cause) {
+                    setError({
+                      id,
+                      message:
+                        cause instanceof Error
+                          ? cause.message
+                          : "读取文件失败。",
+                    });
+                  }
+                }}
+              />
+              <ResizableTextFields
+                layout={textFieldLayout}
+                fields={(
+                  [
+                    { field: "instructions", label: "技能指令" },
+                    { field: "template", label: "输出模板" },
+                  ] as const
+                ).map(({ field, label }) => ({
+                  id: `skill-${field}`,
+                  label,
+                  actions: canEdit && (
+                    <button
+                      type="button"
+                      className={styles.import}
+                      disabled={inactive}
+                      aria-label={`导入${label}`}
+                      onClick={() => {
+                        importTarget.current = field;
+                        fileInput.current?.click();
+                      }}
+                    >
+                      <FileUp aria-hidden="true" /> 导入
+                    </button>
+                  ),
+                  input: {
+                    value: draft[field],
+                    maxLength: 20000,
+                    readOnly: !canEdit || inactive,
+                    onChange: (event) =>
+                      workspace.edit({ [field]: event.target.value }),
+                    onBlur: workspace.flush,
+                  },
+                }))}
+              />
             </div>
             {canEdit && (
               <EditorSaveBar

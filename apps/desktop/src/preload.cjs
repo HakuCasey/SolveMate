@@ -9,9 +9,15 @@ if (process.platform === "darwin") {
       const style = document.createElement("style");
       style.textContent = `
       :root { --sm-viewport-height: calc(100dvh - 36px); }
-      body { padding-top: 36px; }
+      /* 标题栏在文档流中独立占位，菜单的 body 滚动锁不参与窗口布局。 */
+      body {
+        height: 100dvh; display: flex; flex-direction: column;
+        align-items: stretch; justify-content: flex-start;
+      }
+      #root, body > main { flex: 1; min-height: 0; }
+      body > main { align-content: center; }
       #solvemate-window-titlebar {
-        position: fixed; inset: 0 0 auto; height: 36px;
+        flex: 0 0 36px; height: 36px;
         display: grid; place-items: center;
         background: var(--sm-ground, #f7f7fb);
         color: var(--sm-soft, #72768a);

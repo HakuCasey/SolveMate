@@ -12,7 +12,7 @@ export function SkillGroups<
 }: {
   items: T[];
   selectedId?: string | null;
-  children: (item: T, count: number) => ReactNode;
+  children: (item: T) => ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState<
     Record<"user" | "official", string | null>
@@ -47,7 +47,7 @@ export function SkillGroups<
         </button>
         {!hidden && (
           <div>
-            {group.map((item) => children(item, group.length))}
+            {group.map((item) => children(item))}
             {!group.length && <p className={styles.groupEmpty}>暂无技能</p>}
           </div>
         )}

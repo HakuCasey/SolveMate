@@ -1,14 +1,27 @@
-import { test, expect, type Page } from "../desktop-fixture";
+import {
+  test,
+  expect,
+  fetchInitializedState,
+  type Page,
+} from "../desktop-fixture";
 import type { AppData } from "@solvemate/contracts";
-import { recordChanges } from "../../apps/web/src/storage/application-records";
+import {
+  recordChanges,
+  type RecordChange,
+} from "../../apps/web/src/storage/application-records";
 
 type RecordWrite = {
-  changes?: Array<{ collection?: string; id?: string; deleted?: boolean }>;
+  changes?: RecordChange[];
 };
 
 function collectIds(body: RecordWrite | null | undefined, target: Set<string>) {
   for (const change of body?.changes ?? [])
-    if (change.collection === "conversations" && change.id && !change.deleted)
+    if (
+      change.kind === "conversations" &&
+      change.owner === "" &&
+      change.before === null &&
+      change.after !== null
+    )
       target.add(change.id);
 }
 
@@ -21,11 +34,10 @@ export function archiveCreatedConversations(origin: string, enabled: boolean) {
   const headers = { "X-SolveMate-Client": "web", Origin: origin };
   const owned = new WeakMap<Page, Set<string>>();
   async function read(page: Page) {
-    const response = await page.request.get("/local-api/v1/user/state", {
-      headers,
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-    return response.json() as Promise<{ storeId: string; value: AppData }>;
+    return fetchInitializedState(page, headers) as Promise<{
+      storeId: string;
+      value: AppData;
+    }>;
   }
   test.beforeEach(async ({ page }) => {
     const { value } = await read(page);

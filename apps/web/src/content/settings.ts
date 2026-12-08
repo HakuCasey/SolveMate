@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
 
+export const PUBLIC_CONTENT_SERVICE_URL =
+  "https://hakucasey.github.io/SolveMate/community";
+
 /** 桌面安装包默认读取公开目录，源码启动仍可使用本地发布目录。 */
 export const DEFAULT_CONTENT_SERVICE_URL =
   import.meta.env.VITE_CONTENT_API_URL ||
   (import.meta.env.VITE_DESKTOP === "1"
-    ? "https://hakucasey.github.io/SolveMate/community"
+    ? PUBLIC_CONTENT_SERVICE_URL
     : "http://127.0.0.1:8000/api/v1");
 
 function trimTrailingSlashes(value: string) {
@@ -49,6 +52,14 @@ export function normalizeContentServiceUrl(
 export function contentApiBase(configured?: string): string {
   const normalized = normalizeContentServiceUrl(configured);
   return normalized || DEFAULT_CONTENT_SERVICE_URL;
+}
+
+/** 预置地址包括公开服务和当前构建指定的服务，显式填写及末尾斜杠不改变归属。 */
+export function isPresetContentServiceUrl(configured?: string): boolean {
+  const actual = normalizeContentServiceUrl(contentApiBase(configured));
+  return [DEFAULT_CONTENT_SERVICE_URL, PUBLIC_CONTENT_SERVICE_URL].some(
+    (url) => normalizeContentServiceUrl(url) === actual,
+  );
 }
 
 /**

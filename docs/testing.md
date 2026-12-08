@@ -78,6 +78,10 @@ npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-SYS-05
 
 真实鼠标的跨屏抓取点、标题栏双击和绿色按钮按清单实机验证；程序移窗或构造事件不能替代这些操作。
 
+`DN-LIFE-07` 在安装包中覆盖首条草稿写入后重启，以及旧容器缺失数据的启动升级和重复启动；数据库事务、失败回滚及原库备份由 `apps/local/tests/test_user_data.py` 同时验证。
+
+桌面共用夹具每次执行为每个用例创建新的独立目录，目录路径包含测试编号摘要，并写入运行身份附件；同一用例内的应用操作仍使用这份目录。旧运行留下的数据库不作为下一次运行的隐式输入，升级、故障恢复和重启场景由对应测试显式准备数据。
+
 ### 真实 AI 与环境专项
 
 - `real-ai.spec.ts` 中的真实模型调用默认跳过，需显式设置 `SOLVEMATE_E2E_REAL_AI=1` 并通过 `SOLVEMATE_E2E_AI_CONFIG`（桌面为 `SOLVEMATE_DESKTOP_TEST_AI_CONFIG`）传入专用测试连接配置；不调用 Codex 真实模型。
@@ -101,11 +105,11 @@ npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-SYS-05
 | [conversations.spec.ts](../e2e/conversations.spec.ts)                 | 会话新建/重命名/归档/排序、页签草稿与横向滚动条、路径链接与普通对话 |
 | [conversation-queue.spec.ts](../e2e/conversation-queue.spec.ts)       | 待发送消息队列、附件副本、取回草稿、失败重试与旧版队列迁移         |
 | [notes.spec.ts](../e2e/notes.spec.ts)                                 | 笔记本与笔记管理、富文本/公式/图片光标、Markdown/ZIP/PDF 导入导出  |
-| [robots.spec.ts](../e2e/robots.spec.ts)                               | 机器人配置增删改排序、JSON 导入导出校验、多窗口冲突与默认切换      |
+| [robots.spec.ts](../e2e/robots.spec.ts)                               | 机器人配置增删改排序、JSON 导出、多窗口冲突与默认切换      |
 | [skills-research.spec.ts](../e2e/skills-research.spec.ts)             | 技能分组与草稿冲突、当前对话挂载技能、教研室资料与技能选择及恢复   |
 | [discovery-community.spec.ts](../e2e/discovery-community.spec.ts)     | 发现分类/搜索/收藏/本地条目、社区资料与技能下载更新及断网重试      |
 | [settings-backup-data.spec.ts](../e2e/settings-backup-data.spec.ts)   | 系统设置、ZIP 备份恢复、数据目录切换与删除、诊断日志、学习统计与更新 |
-| [desktop-native.spec.ts](../e2e/desktop-native.spec.ts)               | 桌面安装版冷启动、单实例、异常数据库提示、原生文件打开与安装包更新 |
+| [desktop-native.spec.ts](../e2e/desktop-native.spec.ts)               | 桌面安装版冷启动、单实例、窗口与浮层布局、异常数据库提示、原生文件打开与安装包更新 |
 | [real-ai.spec.ts](../e2e/real-ai.spec.ts)                             | 真实 DSH/Hermes 对话、指定页码提问、停止/排队/续聊与服务切换确认   |
 
 ## 维护规范

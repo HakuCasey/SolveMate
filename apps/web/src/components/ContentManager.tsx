@@ -19,7 +19,14 @@ import { AlertDialog } from "radix-ui";
 import { RefreshCw, X } from "lucide-react";
 import type { OfficialContent } from "../content/useOfficialContent";
 import type { OfficialLibrary } from "../content/library";
-import { contentApiBase, useContentServiceUrl } from "../content/settings";
+import {
+  contentApiBase,
+  useContentServiceUrl,
+  isPresetContentServiceUrl,
+  normalizeContentServiceUrl,
+  DEFAULT_CONTENT_SERVICE_URL,
+  PUBLIC_CONTENT_SERVICE_URL,
+} from "../content/settings";
 import { OfficialContentActions } from "./OfficialContentActions";
 import type { MaterialNavigation } from "../materials/MaterialActions";
 import styles from "./ContentManager.module.css";
@@ -95,6 +102,10 @@ export function ContentManager({
   >("idle");
   const checkButton = useRef<HTMLButtonElement>(null);
   const configuredServiceUrl = useContentServiceUrl();
+  const serviceUrl = contentApiBase(configuredServiceUrl);
+  const preset = isPresetContentServiceUrl(configuredServiceUrl);
+  const [restoringAddress, setRestoringAddress] = useState(false);
+  const [addressError, setAddressError] = useState("");
   const refreshSkills = skills.refresh;
   const skillUpdates = skills.remote.filter((release) =>
     skills.items.some(
@@ -126,7 +137,7 @@ export function ContentManager({
   const busy =
     !!transfer &&
     ["downloading", "verifying", "saving"].includes(transfer.phase);
-  const checkError = connectionError || skills.error;
+  const checkError = connectionError || skills.connectionError;
   const result = checkError
     ? "未能检查全部社区内容，请重试。"
     : !checkedAt
@@ -141,6 +152,26 @@ export function ContentManager({
                 skills.items.some((tool) => tool.source === "official")
               ? "已下载的社区内容均为最新版本。"
               : "暂无已下载的社区内容。";
+
+  async function applyPublicAddress() {
+    setRestoringAddress(true);
+    setAddressError("");
+    try {
+      // 保存后由现有地址订阅触发重新读取，不能再调用闭包中的旧地址接口。
+      await onSaveContentService(
+        normalizeContentServiceUrl(DEFAULT_CONTENT_SERVICE_URL) ===
+          PUBLIC_CONTENT_SERVICE_URL
+          ? undefined
+          : PUBLIC_CONTENT_SERVICE_URL,
+      );
+    } catch (error) {
+      setAddressError(
+        error instanceof Error ? error.message : "社区地址未保存，请重试。",
+      );
+    } finally {
+      setRestoringAddress(false);
+    }
+  }
 
   async function updateAvailable() {
     setActivity("updating");
@@ -258,32 +289,53 @@ export function ContentManager({
             {linkError}
           </p>
         )}
-        {configuredServiceUrl && (
-          <p className={styles.notice} role="status">
-            当前内容服务：<code>{contentApiBase(configuredServiceUrl)}</code>
-            （点击右上角「社区设置」修改）
-          </p>
-        )}
-        {connectionError && (
-          <p className={styles.notice} role="alert">
-            {connectionError}
-          </p>
+        {checkError && (
+          <div className={styles.serviceNotice} role="alert">
+            <p>
+              {preset ? (
+                <>当前网络无法访问 {serviceUrl}，请检查网络后重试。</>
+              ) : (
+                <>
+                  当前地址 {serviceUrl}{" "}
+                  无法获取社区内容，请点击右上角「社区设置」， 将服务地址改为{" "}
+                  {PUBLIC_CONTENT_SERVICE_URL} 后重试。
+                </>
+              )}
+            </p>
+            <button
+              type="button"
+              disabled={checking || skills.checking || restoringAddress || busy}
+              onClick={() => {
+                if (preset) void Promise.all([refresh(), refreshSkills()]);
+                else void applyPublicAddress();
+              }}
+            >
+              {restoringAddress
+                ? "正在保存…"
+                : checking || skills.checking
+                  ? "正在重试…"
+                  : preset
+                    ? "重试"
+                    : "使用此地址并重试"}
+            </button>
+            {addressError && <p>{addressError}</p>}
+          </div>
         )}
         {operation.error && (
           <p className={styles.notice} role="alert">
             {operation.error}
           </p>
         )}
-        {skills.error && (
+        {skills.operationError && (
           <p className={styles.notice} role="alert">
-            {skills.error}
+            {skills.operationError}
           </p>
         )}
-        {!materialEntries.length && !skillEntries.length && (
-          <p className={styles.notice}>
+        {!materialEntries.length && !skillEntries.length && !checkError && (
+          <p className={styles.empty}>
             {checking || skills.checking
               ? "正在读取社区目录…"
-              : "没有找到匹配的内容。"}
+              : "没有找到相关内容"}
           </p>
         )}
         <div className={`${cardStyles.grid} ${styles.list}`}>

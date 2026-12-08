@@ -7,6 +7,7 @@ import {
 } from "./desktop-fixture";
 import catalogSource from "../data/discovery.json" with { type: "json" };
 import { verifyCommunityUpdate } from "./helpers/community-update";
+import { startIsolatedWebServer } from "./helpers/study";
 
 test.describe("发现目录浏览、标签筛选、搜索与刷新策略", () => {
   const competitions = catalogSource.entries.filter((entry) =>
@@ -1103,5 +1104,124 @@ test.describe("社区资料离线重开与版本更新校验恢复", () => {
     if (!desktop && (!baseURL || new URL(baseURL).port === "4173"))
       throw new Error("不能使用日常验收实例运行更新测试");
     await verifyCommunityUpdate(page);
+  });
+});
+
+test.describe("社区提示与地址恢复", () => {
+  test.skip(desktop, "在独立网页实例验证共用界面，不启动桌面窗口");
+  test("社区反馈按预置地址分支，恢复地址失败保留原值，重试后恢复正常内容", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const publicContentService =
+      "https://hakucasey.github.io/SolveMate/community";
+    const server = await startIsolatedWebServer("http://127.0.0.1:4173");
+    let unavailable = false;
+    let refuseSave = false;
+    const requests: string[] = [];
+    await page.route("**/catalog.json", async (route) => {
+      requests.push(route.request().url());
+      if (unavailable) return route.abort("failed");
+      return route.fulfill({
+        json: { schema_version: 1, courses: [], tools: [] },
+      });
+    });
+    await page.route("**/local-api/v1/user/records", async (route) => {
+      if (refuseSave && route.request().method() === "PUT") {
+        return route.fulfill({
+          status: 503,
+          json: { detail: "地址保存失败，请重试。" },
+        });
+      }
+      await route.continue();
+    });
+    try {
+      await page.goto(server.origin);
+      await page
+        .getByRole("navigation", { name: "功能菜单" })
+        .getByRole("button", { name: "发现", exact: true })
+        .click();
+      const community = page.getByRole("region", {
+        name: "社区内容",
+        exact: true,
+      });
+      const search = community.getByRole("textbox", { name: "搜索社区内容" });
+      await search.fill("不存在的内容xyz");
+      await community
+        .getByRole("button", { name: "搜索", exact: true })
+        .click();
+      const empty = community.getByText("没有找到相关内容", { exact: true });
+      await expect(empty).toBeVisible();
+      await expect(community.getByRole("alert")).toHaveCount(0);
+      await expect(community.getByText(/当前内容服务/)).toHaveCount(0);
+      expect(
+        await empty.evaluate((node) => {
+          const probe = document.createElement("span");
+          probe.style.color = "var(--sm-soft)";
+          node.append(probe);
+          const sameColor =
+            getComputedStyle(node).color === getComputedStyle(probe).color;
+          probe.remove();
+          return sameColor;
+        }),
+      ).toBe(true);
+
+      await community
+        .getByRole("button", { name: "社区设置", exact: true })
+        .click();
+      const settings = page.getByRole("dialog", {
+        name: "社区内容",
+        exact: true,
+      });
+      const custom = "https://unavailable.example/community";
+      await settings.getByRole("textbox", { name: "服务地址" }).fill(custom);
+      await settings.getByRole("button", { name: "保存", exact: true }).click();
+      await settings
+        .getByRole("button", { name: "关闭社区内容", exact: true })
+        .click();
+      await expect(community.getByRole("alert")).toHaveCount(0);
+      unavailable = true;
+      await page
+        .getByRole("button", { name: "刷新发现内容", exact: true })
+        .click();
+      const feedback = community.getByRole("alert");
+      await expect(feedback).toHaveCount(1);
+      await expect(feedback).toContainText(custom);
+      await expect(feedback).toContainText("右上角「社区设置」");
+      await expect(feedback).toContainText(publicContentService);
+      await expect(empty).toHaveCount(0);
+
+      refuseSave = true;
+      await feedback.getByRole("button", { name: "使用此地址并重试" }).click();
+      await expect(feedback).toContainText("地址保存失败");
+      await expect(feedback).toContainText(custom);
+      refuseSave = false;
+      await feedback.getByRole("button", { name: "使用此地址并重试" }).click();
+      await expect(feedback).toContainText(
+        `当前网络无法访问 ${publicContentService}`,
+      );
+      await expect(
+        feedback.getByRole("button", { name: "使用此地址并重试" }),
+      ).toHaveCount(0);
+      expect(requests.some((url) => url.startsWith(publicContentService))).toBe(
+        true,
+      );
+      const state = await page.request.get(
+        `${server.origin}/local-api/v1/user/state`,
+        {
+          headers: { "X-SolveMate-Client": "web", Origin: server.origin },
+        },
+      );
+      expect(state.ok()).toBe(true);
+      expect((await state.json()).value.settings.contentServiceUrl).toBe(
+        publicContentService,
+      );
+      unavailable = false;
+      await feedback.getByRole("button", { name: "重试", exact: true }).click();
+      await expect(community.getByRole("alert")).toHaveCount(0);
+      await expect(empty).toBeVisible();
+    } finally {
+      await server.stop();
+    }
   });
 });

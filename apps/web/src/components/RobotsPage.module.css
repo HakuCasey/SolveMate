@@ -445,19 +445,6 @@
   align-items: center;
   gap: 2px;
 }
-.importFeedback,
-.importError {
-  margin: 12px 6px 0;
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.importFeedback {
-  color: var(--sm-soft);
-}
-.importError {
-  color: var(--sm-danger);
-}
 
 .nameLabel {
   display: flex;

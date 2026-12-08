@@ -179,9 +179,7 @@ export function NotebookList({
           {...reorder.rowProps(notebook.id)}
           {...reorder.destinationProps(notebook.id)}
         >
-          {notebooks.length > 1 && (
-            <ReorderGrip name={notebook.title} reorder={reorder} />
-          )}
+          <ReorderGrip name={notebook.title} reorder={reorder} />
           <ContextMenu.Trigger asChild>
             <button
               className={listRow.control}

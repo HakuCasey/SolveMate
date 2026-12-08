@@ -361,6 +361,9 @@ class UserData:
                 version in LEGACY_RECORD_FORMATS
                 or upgraded is not value
                 or json.loads(row["value"]) != RECORD_MARKER
+                or ApplicationRecords(
+                    connection if connection is not None else self.db
+                ).collection_root_changes()
             ):
                 raise UserDataError(
                     "用户数据需要更新。", "record_upgrade_required", 409
@@ -399,6 +402,7 @@ class UserData:
             return (
                 saved.get("schemaVersion") != RECORD_FORMAT
                 or upgrade_records(saved) is not saved
+                or bool(self.records.collection_root_changes())
             )
 
     def upgrade(self, report=lambda _: None, ai_path=None):
@@ -451,7 +455,10 @@ class UserData:
             upgrades_records = (
                 row is not None
                 and not upgrade_app
-                and upgrade_records(value) is not value
+                and (
+                    upgrade_records(value) is not value
+                    or bool(self.records.collection_root_changes())
+                )
             )
             if not (upgrade_app or upgrades_records or ai_pending):
                 finish_file_retirement(self.root, self.db)
@@ -703,6 +710,30 @@ class UserData:
                 group, moved = self._apply_record_order(order, added, seen)
                 order_groups.add(group)
                 changed = changed or moved
+            # 调用方只需提交条目；空集合容器与条目在同一事务中落盘并返回。
+            try:
+                repairs = self.records.collection_root_changes()
+            except ValueError as error:
+                raise UserDataError("工作区记录格式不正确，原数据已保留。") from error
+            for repair in repairs:
+                key = ("root", "", repair["id"])
+                requested = next(
+                    (
+                        item
+                        for item in applied
+                        if (item["kind"], item["owner"], item["id"]) == key
+                    ),
+                    None,
+                )
+                if requested and requested["after"] is None:
+                    raise UserDataError("集合仍有条目，不能单独移除所属集合。")
+                self.records.put(key, repair["after"])
+                if requested:
+                    requested["after"] = repair["after"]
+                else:
+                    applied.append(repair)
+                other_changes.append(repair)
+                changed = True
             self._check_workspace_changes(other_changes)
             if stage:
                 stage()

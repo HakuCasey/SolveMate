@@ -9,11 +9,9 @@ import styles from "./QuestionResearchPanel.module.css";
 export function ResearchSkillPicker({
   selectedSkillId,
   skills,
-  onOfficial,
 }: {
   selectedSkillId: string | null;
   skills: TeachingSkills;
-  onOfficial: () => void;
 }) {
   const [choice, setChoice] = useState<{ original?: TeachingSkill } | null>(
     null,
@@ -42,10 +40,6 @@ export function ResearchSkillPicker({
           original={choice.original}
           skills={skills}
           onClose={() => setChoice(null)}
-          onOfficial={() => {
-            setChoice(null);
-            onOfficial();
-          }}
         />
       )}
     </>

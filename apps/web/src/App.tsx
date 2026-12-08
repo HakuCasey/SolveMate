@@ -146,7 +146,6 @@ import {
   ConversationSwitchDialog,
   type ConversationSwitch,
 } from "./components/ConversationSwitchDialog";
-import { addImportedRobot } from "./state/robot-transfer";
 import { RobotsPage } from "./components/RobotsPage";
 import { PwaControls } from "./components/PwaControls";
 import { useMaterials } from "./materials/useMaterials";
@@ -2431,7 +2430,6 @@ function Workspace({ content }: { content: OfficialContent }) {
           return result;
         },
       }}
-      onOfficial={() => setView("content")}
     />
   );
   const materialTabEntries = materialTabs.items.map((location) => ({
@@ -2876,7 +2874,6 @@ function Workspace({ content }: { content: OfficialContent }) {
                       onTest={startSkillTrial}
                       workspaceSwitch={robotWorkspaceSwitch}
                       skills={teachingSkills}
-                      onCommunity={() => setView("content")}
                     />
                   ) : (
                     <RobotsPage
@@ -2891,14 +2888,6 @@ function Workspace({ content }: { content: OfficialContent }) {
                           ...previous,
                           robots: moveEntries(previous.robots, move),
                         }));
-                      }}
-                      onImport={async (robot) => {
-                        const id = crypto.randomUUID();
-                        const saved = await saveChanges(
-                          (previous) =>
-                            addImportedRobot(previous, robot, id).data,
-                        );
-                        return saved.robots.find((item) => item.id === id)!;
                       }}
                       onUse={async (robot) => {
                         skillEditor.flush();

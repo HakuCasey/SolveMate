@@ -12,7 +12,6 @@ import {
   Bot,
   Copy,
   FileDown,
-  FileUp,
   GraduationCap,
   MessageSquarePlus,
   Plus,
@@ -43,11 +42,7 @@ import {
 } from "../state/robots";
 import { DataRequestError } from "../refresh/errors";
 import { ExportDialog } from "./ExportDialog";
-import {
-  maxRobotImportBytes,
-  parseRobotConfiguration,
-  robotConfigurationBlob,
-} from "../state/robot-transfer";
+import { robotConfigurationBlob } from "../state/robot-transfer";
 import paneHeader from "../components/PaneHeader.module.css";
 import listRow from "./ListRow.module.css";
 import {
@@ -72,7 +67,6 @@ interface RobotsPageProps {
   ) => Promise<Robot[]>;
   onReorder: (move: EntryMove) => Promise<void>;
   onUse: (robot: Robot) => Promise<void>;
-  onImport: (robot: Robot) => Promise<Robot>;
   disabled?: boolean;
   aiSettings: AiSettings | null;
   drafts: Record<string, Robot>;
@@ -109,7 +103,6 @@ export function RobotsPage({
   onChange,
   onReorder,
   onUse,
-  onImport,
   disabled = false,
   aiSettings,
   drafts,
@@ -119,13 +112,9 @@ export function RobotsPage({
   const atRobotLimit = robots.length >= maxRobots;
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState("");
   const [deletingRobot, setDeletingRobot] = useState<Robot | null>(null);
   const [exportedRobot, setExportedRobot] = useState<Robot | null>(null);
-  const importInput = useRef<HTMLInputElement>(null),
-    importPending = useRef(false);
-  disabled ||= saving || importing;
+  disabled ||= saving;
   const [invalidField, setInvalidField] = useState<
     "name" | "duplicate-name" | "prompt" | "model" | null
   >(null);
@@ -202,34 +191,6 @@ export function RobotsPage({
     setDraft({ ...draft, [field]: value });
   }
 
-  async function importFile(file: File) {
-    if (importPending.current) return;
-    if (atRobotLimit) {
-      setImportError(robotLimitMessage);
-      return;
-    }
-    importPending.current = true;
-    setImporting(true);
-    setImportError("");
-    try {
-      if (file.size > maxRobotImportBytes)
-        throw new Error("配置文件不能超过 1 MB。");
-      const robot = await onImport(parseRobotConfiguration(await file.text()));
-      setSelectedId(robot.id);
-      setTab("persona");
-      setInvalidField(null);
-      setStatus("");
-      showSaved("配置已导入");
-    } catch (error) {
-      setImportError(
-        error instanceof Error ? error.message : "导入失败，请重试。",
-      );
-    } finally {
-      importPending.current = false;
-      setImporting(false);
-    }
-  }
-
   async function createAndSelectRobot(robot: Robot, message: string) {
     // 创建提交与表单归属切换是同一操作，完成前不允许编辑旧对象。
     setSaving(true);
@@ -249,7 +210,7 @@ export function RobotsPage({
 
   async function addRobot() {
     if (atRobotLimit) {
-      setImportError(robotLimitMessage);
+      setStatus(robotLimitMessage);
       return;
     }
     await createAndSelectRobot(
@@ -336,7 +297,7 @@ export function RobotsPage({
 
   async function copyRobot(robot: Robot) {
     if (atRobotLimit) {
-      setImportError(robotLimitMessage);
+      setStatus(robotLimitMessage);
       return;
     }
     const base = robot.name.slice(0, 16);
@@ -401,27 +362,6 @@ export function RobotsPage({
         <header className={styles.listHeading}>
           <div className={styles.listTitle}>{workspaceSwitch}</div>
           <div className={styles.listActions}>
-            <input
-              ref={importInput}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void importFile(file);
-              }}
-            />
-            <button
-              type="button"
-              className={styles.addButton}
-              aria-label="导入机器人配置"
-              title={atRobotLimit ? robotLimitMessage : "导入配置"}
-              disabled={disabled || atRobotLimit}
-              onClick={() => importInput.current?.click()}
-            >
-              <FileUp aria-hidden="true" />
-            </button>
             <button
               type="button"
               className={styles.addButton}
@@ -434,16 +374,6 @@ export function RobotsPage({
             </button>
           </div>
         </header>
-        {importing && (
-          <p className={styles.importFeedback} role="status">
-            正在导入配置…
-          </p>
-        )}
-        {importError && (
-          <p className={styles.importError} role="alert">
-            {importError}
-          </p>
-        )}
         <div
           className={styles.list}
           aria-label="机器人列表"
@@ -461,13 +391,11 @@ export function RobotsPage({
                   data-active={robot.id === selected?.id}
                   {...reorder.rowProps(robot.id)}
                 >
-                  {robots.length > 1 && (
-                    <ReorderGrip
-                      name={robot.name}
-                      reorder={reorder}
-                      disabled={disabled}
-                    />
-                  )}
+                  <ReorderGrip
+                    name={robot.name}
+                    reorder={reorder}
+                    disabled={disabled}
+                  />
                   <ContextMenu.Trigger asChild disabled={disabled}>
                     <button
                       type="button"

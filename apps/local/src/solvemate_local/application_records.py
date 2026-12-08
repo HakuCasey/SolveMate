@@ -2,6 +2,7 @@
 
 import json
 import time
+from copy import deepcopy
 
 DATABASE_VERSION = 4
 # 已打开的旧版进程也会按记录格式拒绝写入。
@@ -214,6 +215,62 @@ class ApplicationRecords:
             for kind, owner, ident, position, value in rows
         ]
 
+    def collection_root_changes(self, collections=None):
+        """集合结构由存储层维护；只根据现存条目补齐空容器，不推测业务元数据。"""
+        collections = (
+            collections
+            if collections is not None
+            else LISTS | MAPS | {"conversations": ("conversations",)}
+        )
+        kinds = set(collections)
+        present = {
+            row[0]
+            for row in self.db.execute(
+                "SELECT DISTINCT kind FROM application_records WHERE kind IN ("
+                + ",".join("?" for _ in kinds)
+                + ")",
+                tuple(kinds),
+            )
+        }
+        roots = {}
+        for kind in sorted(present):
+            path = collections[kind]
+            ident = path[0]
+            if ident in roots:
+                continue
+            before = self.entry(("root", "", ident))
+            value = deepcopy(before["value"]) if before else None
+            nested = [(k, p) for k, p in collections.items() if p[0] == ident]
+            if len(path) == 1:
+                empty = {} if kind in MAPS else []
+                if before and not isinstance(value, type(empty)):
+                    raise ValueError(f"Invalid collection root: {ident}")
+                after = value if before else empty
+            else:
+                if before and not isinstance(value, dict):
+                    raise ValueError(f"Invalid collection root: {ident}")
+                after = value if before else {}
+                for child_kind, child in nested:
+                    empty = {} if child_kind in MAPS else []
+                    if child[1] in after and not isinstance(
+                        after[child[1]], type(empty)
+                    ):
+                        raise ValueError(f"Invalid collection root: {ident}.{child[1]}")
+                    after.setdefault(child[1], empty)
+            roots[ident] = {
+                "kind": "root",
+                "owner": "",
+                "id": ident,
+                "before": before,
+                "after": {
+                    "position": before["position"] if before else 0,
+                    "value": after,
+                },
+            }
+        return [
+            change for change in roots.values() if change["before"] != change["after"]
+        ]
+
     def read(self, *, legacy=False):
         lists = (
             {key: path for key, path in LISTS.items() if key != "skills"}
@@ -221,7 +278,14 @@ class ApplicationRecords:
             if legacy
             else LISTS
         )
-        value = {}
+        # 先重建可确定的结构，才能进入现有升级校验；读取本身不修改数据库。
+        repaired = {
+            change["id"]: change["after"]["value"]
+            for change in self.collection_root_changes(
+                lists | MAPS | {"conversations": ("conversations",)}
+            )
+        }
+        value = dict(repaired)
         conversations = {}
         for kind, owner, ident, content in self.db.execute("""
             SELECT kind, owner, id, value FROM application_records
@@ -230,15 +294,21 @@ class ApplicationRecords:
         """):
             item = json.loads(content)
             if kind == "root":
-                value[ident] = item
+                value[ident] = repaired.get(ident, item)
             elif kind == "conversations":
                 conversation = {**item, "messages": [], "turns": []}
                 conversations[ident] = conversation
                 value["conversations"].append(conversation)
             elif kind in ("messages", "turns"):
+                if owner not in conversations:
+                    raise ValueError(
+                        f"Missing conversation for application record: {owner}"
+                    )
                 conversations[owner][kind].append(item)
             else:
-                path = (lists | MAPS)[kind]
+                path = (lists | MAPS).get(kind)
+                if path is None:
+                    raise ValueError(f"Unknown application record kind: {kind}")
                 parent = value if len(path) == 1 else value[path[0]]
                 if kind in lists:
                     parent[path[-1]].append(item)

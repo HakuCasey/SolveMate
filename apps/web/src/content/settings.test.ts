@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CONTENT_SERVICE_URL,
+  PUBLIC_CONTENT_SERVICE_URL,
+  isPresetContentServiceUrl,
   contentApiBase,
   contentServiceUrlError,
   getContentServiceUrl,
@@ -53,6 +55,20 @@ describe("content service address", () => {
     expect(contentApiBase("")).toBe(DEFAULT_CONTENT_SERVICE_URL);
     expect(contentApiBase("https://content.example.com/api/v1")).toBe(
       "https://content.example.com/api/v1",
+    );
+  });
+
+  it("recognizes explicit preset addresses and trailing slashes without trusting other paths", () => {
+    expect(isPresetContentServiceUrl()).toBe(true);
+    expect(isPresetContentServiceUrl(DEFAULT_CONTENT_SERVICE_URL + "/")).toBe(
+      true,
+    );
+    expect(isPresetContentServiceUrl(PUBLIC_CONTENT_SERVICE_URL)).toBe(true);
+    expect(
+      isPresetContentServiceUrl(PUBLIC_CONTENT_SERVICE_URL + "/wrong"),
+    ).toBe(false);
+    expect(isPresetContentServiceUrl("https://custom.example/community")).toBe(
+      false,
     );
   });
 

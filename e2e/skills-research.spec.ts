@@ -35,6 +35,11 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width: 1440, height: 1000 });
+    // 首次打开由应用创建初始数据，独立空目录也能直接运行本用例。
+    await page.goto("/");
+    await expect(
+      page.getByRole("navigation", { name: "功能菜单" }),
+    ).toBeVisible();
     // 固定技能目录及空对话，全部写入留在内存，不依赖个人历史或社区安装状态。
     const response = await page.request.get("/local-api/v1/user/state", {
       headers: { "X-SolveMate-Client": "web" },
@@ -100,7 +105,17 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
     await page.getByRole("button", { name: "技能", exact: true }).click();
     const workspace = page.getByRole("region", { name: "技能管理" });
     const roster = workspace.locator("aside");
+    await expect(
+      roster.getByRole("button", { name: "社区技能库" }),
+    ).toHaveCount(0);
     const title = workspace.getByLabel("技能名称", { exact: true });
+    await roster.getByRole("button", { name: "PPT 生成", exact: true }).click();
+    await expect(
+      roster.getByRole("button", { name: "调整顺序：PPT 生成", exact: true }),
+    ).toBeVisible();
+    const editableFieldClass = await workspace
+      .getByLabel("技能指令", { exact: true })
+      .getAttribute("class");
     await expect(
       roster.getByRole("button", { name: "自定义", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
@@ -111,6 +126,12 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
       .getByRole("button", { name: "新建技能", exact: true })
       .click();
     await expect(title).toHaveValue(/^技能 \d+$/);
+    await expect(
+      roster.getByRole("button", {
+        name: `调整顺序：${await title.inputValue()}`,
+        exact: true,
+      }),
+    ).toBeDisabled();
     const name = `技能交互验收 ${Date.now()}`;
     await title.fill(name);
     await workspace
@@ -237,10 +258,44 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
     await expect(
       roster.getByRole("button").filter({ hasText: disposable }),
     ).toHaveCount(0);
-    // 收起组不改变当前编辑对象。社区正文为可选文本，不能看起来可编辑。
+    // 社区正文复用自定义输入框；只读仍可聚焦、选择及调整高度。
     await roster.getByRole("button", { name: "试题研发", exact: true }).click();
     await expect(workspace.getByText("只读", { exact: true })).toBeVisible();
-    await expect(workspace.locator("textarea")).toHaveCount(0);
+    const readonlyInstructions = workspace.getByLabel("技能指令", {
+      exact: true,
+    });
+    await expect(workspace.locator("textarea")).toHaveCount(2);
+    await expect(readonlyInstructions).toHaveAttribute("readonly", "");
+    await expect(readonlyInstructions).not.toBeDisabled();
+    expect(await readonlyInstructions.getAttribute("class")).toBe(
+      editableFieldClass,
+    );
+    await expect(title).toHaveAttribute("readonly", "");
+    await expect(workspace.getByRole("button", { name: /^导入/ })).toHaveCount(
+      0,
+    );
+    const originalText = await readonlyInstructions.inputValue();
+    await readonlyInstructions.focus();
+    await readonlyInstructions.press("ControlOrMeta+A");
+    expect(
+      await readonlyInstructions.evaluate(
+        (element: HTMLTextAreaElement) =>
+          element.selectionEnd - element.selectionStart,
+      ),
+    ).toBe(originalText.length);
+    await page.keyboard.insertText("不能写入社区技能");
+    await expect(readonlyInstructions).toHaveValue(originalText);
+    const heightHandle = workspace.getByRole("separator", {
+      name: "调整技能指令高度",
+    });
+    const initialHeight = Number(
+      await heightHandle.getAttribute("aria-valuenow"),
+    );
+    await heightHandle.press("ArrowDown");
+    await expect(heightHandle).toHaveAttribute(
+      "aria-valuenow",
+      String(initialHeight + 16),
+    );
     await roster.getByRole("button", { name: "社区", exact: true }).click();
     await expect(
       workspace.getByRole("heading", { name: "试题研发", exact: true }),
@@ -260,7 +315,19 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
     });
     await picker.click();
     let dialog = page.getByRole("dialog", { name: "技能选择", exact: true });
+    await expect(
+      dialog.getByRole("button", { name: "社区技能库" }),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", { name: "PPT 生成", exact: true }).click();
+    const dialogField = dialog.getByRole("textbox", { name: "技能指令内容" });
+    const dialogEditableClass = await dialogField.getAttribute("class");
     await dialog.getByRole("button", { name: "试题研发", exact: true }).click();
+    await expect(dialogField).toHaveAttribute("readonly", "");
+    expect(await dialogField.getAttribute("class")).toBe(dialogEditableClass);
+    await expect(dialog.getByRole("button", { name: /^导入/ })).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "调整顺序：试题研发", exact: true }),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "使用技能", exact: true }).click();
     await expect(chat.getByText("试题研发", { exact: true })).toBeVisible();
     await chat.getByRole("button", { name: "不使用技能", exact: true }).click();
@@ -281,6 +348,9 @@ test.describe("技能草稿、分组、只读与保存冲突处理", () => {
     await dialog
       .getByRole("button", { name: "关闭技能选择", exact: true })
       .click();
+    await nav.getByRole("button", { name: "发现", exact: true }).click();
+    await page.getByRole("button", { name: "社区内容", exact: true }).click();
+    await expect(page.getByRole("region", { name: "社区内容" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 

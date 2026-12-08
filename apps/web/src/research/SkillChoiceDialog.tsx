@@ -5,9 +5,7 @@ import type { TeachingSkill } from "@solvemate/contracts";
 import { useUnsavedForm } from "../refresh/drafts";
 import { useSaveFeedback } from "../components/SaveFeedback";
 import { PickerDialogHeader } from "../components/ContentPickerDialog";
-import { CommunityIcon } from "../components/CommunityIcon";
 import { SkillGroups } from "./SkillGroups";
-import { SkillReadOnly } from "./SkillReadOnly";
 import { TeachingSkillActions } from "./TeachingSkillActions";
 import { customSkill, readSkillText, skillTitle } from "./state";
 import type { TeachingSkills } from "./useTeachingSkills";
@@ -25,13 +23,11 @@ export function SkillChoiceDialog({
   original: initialOriginal,
   skills,
   onClose,
-  onOfficial,
   onUsed,
 }: {
   original?: TeachingSkill;
   skills: TeachingSkills;
   onClose: () => void;
-  onOfficial?: () => void;
   onUsed?: () => void;
 }) {
   const [none, setNone] = useState(!initialOriginal);
@@ -190,7 +186,7 @@ export function SkillChoiceDialog({
                     </button>
                   </div>
                   <SkillGroups items={skills.items} selectedId={original?.id}>
-                    {(skill, count) => (
+                    {(skill) => (
                       <TeachingSkillActions
                         key={skill.id}
                         skill={skill}
@@ -210,13 +206,11 @@ export function SkillChoiceDialog({
                           data-active={original?.id === skill.id}
                           {...reorder.rowProps(skill.id)}
                         >
-                          {count > 1 && (
-                            <ReorderGrip
-                              name={skillTitle(skill)}
-                              reorder={reorder}
-                              disabled={busy}
-                            />
-                          )}
+                          <ReorderGrip
+                            name={skillTitle(skill)}
+                            reorder={reorder}
+                            disabled={busy}
+                          />
                           <button
                             className={`${row.control} ${styles.skillSelect}`}
                             aria-current={
@@ -238,103 +232,88 @@ export function SkillChoiceDialog({
                     <p className={styles.skillEmpty}>还没有技能</p>
                   )}
                 </div>
-                {onOfficial && (
-                  <div className={list.toolbar}>
-                    <button
-                      className={list.action}
-                      type="button"
-                      disabled={busy}
-                      onClick={onOfficial}
-                      aria-label="社区技能库"
-                      title="社区技能库"
-                    >
-                      <CommunityIcon aria-hidden="true" />
-                      <span>社区技能库</span>
-                    </button>
-                  </div>
-                )}
               </aside>
               <div className={styles.skillEditor}>
                 {none ? (
                   <p className={styles.skillEmpty}>
                     直接与机器人对话，不附加技能指令。
                   </p>
-                ) : original?.source === "official" ? (
-                  <>
-                    <header className={list.toolbar}>
-                      <h3 className={list.heading}>
-                        {skillTitle(original)} · 只读
-                      </h3>
-                      <button
-                        type="button"
-                        className={list.action}
-                        disabled={busy}
-                        onClick={() => {
-                          setOriginal(undefined);
-                          setDraft((value) => ({
-                            ...value,
-                            title: `${skillTitle(original).slice(0, 76)}（副本）`,
-                          }));
-                        }}
-                      >
-                        复制后编辑
-                      </button>
-                    </header>
-                    <SkillReadOnly
-                      instructions={original.instructions.content}
-                      template={original.template.content}
-                    />
-                  </>
                 ) : (
                   <>
-                    <input
-                      ref={input}
-                      type="file"
-                      hidden
-                      accept=".md,.txt"
-                      aria-label="导入技能内容"
-                      onChange={async (event) => {
-                        const file = event.target.files?.[0];
-                        event.target.value = "";
-                        if (!file) return;
-                        const target = importTarget.current;
-                        setImporting(true);
-                        setError("");
-                        try {
-                          const content = await readSkillText(file);
-                          setDraft((current) => ({
-                            ...current,
-                            [target]: { ...current[target], content },
-                          }));
-                        } catch (failure) {
-                          setError(
-                            failure instanceof Error
-                              ? failure.message
-                              : "文件读取失败。",
-                          );
-                        } finally {
-                          setImporting(false);
-                        }
-                      }}
-                    />
-                    <section className={styles.skillSection}>
+                    {original?.source === "official" && (
                       <header className={list.toolbar}>
-                        <h3 className={list.heading}>技能指令</h3>
+                        <h3 className={list.heading}>
+                          {skillTitle(original)} · 只读
+                        </h3>
                         <button
                           type="button"
                           className={list.action}
-                          aria-label="导入技能指令"
-                          title="导入技能指令"
                           disabled={busy}
-                          onClick={() => startImport("instructions")}
+                          onClick={() => {
+                            setOriginal(undefined);
+                            setDraft((value) => ({
+                              ...value,
+                              title: `${skillTitle(original).slice(0, 76)}（副本）`,
+                            }));
+                          }}
                         >
-                          <FileUp aria-hidden="true" />
-                          <span>导入</span>
+                          复制后编辑
                         </button>
+                      </header>
+                    )}
+                    {original?.source !== "official" && (
+                      <input
+                        ref={input}
+                        type="file"
+                        hidden
+                        accept=".md,.txt"
+                        aria-label="导入技能内容"
+                        onChange={async (event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!file) return;
+                          const target = importTarget.current;
+                          setImporting(true);
+                          setError("");
+                          try {
+                            const content = await readSkillText(file);
+                            setDraft((current) => ({
+                              ...current,
+                              [target]: { ...current[target], content },
+                            }));
+                          } catch (failure) {
+                            setError(
+                              failure instanceof Error
+                                ? failure.message
+                                : "文件读取失败。",
+                            );
+                          } finally {
+                            setImporting(false);
+                          }
+                        }}
+                      />
+                    )}
+                    <section className={styles.skillSection}>
+                      <header className={list.toolbar}>
+                        <h3 className={list.heading}>技能指令</h3>
+                        {original?.source !== "official" && (
+                          <button
+                            type="button"
+                            className={list.action}
+                            aria-label="导入技能指令"
+                            title="导入技能指令"
+                            disabled={busy}
+                            onClick={() => startImport("instructions")}
+                          >
+                            <FileUp aria-hidden="true" />
+                            <span>导入</span>
+                          </button>
+                        )}
                       </header>
                       <textarea
                         aria-label="技能指令内容"
                         maxLength={20000}
+                        readOnly={original?.source === "official"}
                         disabled={busy}
                         value={draft.instructions.content}
                         onChange={(event) => {
@@ -352,21 +331,24 @@ export function SkillChoiceDialog({
                     <section className={styles.skillSection}>
                       <header className={list.toolbar}>
                         <h3 className={list.heading}>输出模板</h3>
-                        <button
-                          type="button"
-                          className={list.action}
-                          aria-label="导入输出模板"
-                          title="导入输出模板"
-                          disabled={busy}
-                          onClick={() => startImport("template")}
-                        >
-                          <FileUp aria-hidden="true" />
-                          <span>导入</span>
-                        </button>
+                        {original?.source !== "official" && (
+                          <button
+                            type="button"
+                            className={list.action}
+                            aria-label="导入输出模板"
+                            title="导入输出模板"
+                            disabled={busy}
+                            onClick={() => startImport("template")}
+                          >
+                            <FileUp aria-hidden="true" />
+                            <span>导入</span>
+                          </button>
+                        )}
                       </header>
                       <textarea
                         aria-label="输出模板内容"
                         maxLength={20000}
+                        readOnly={original?.source === "official"}
                         disabled={busy}
                         value={draft.template.content}
                         onChange={(event) => {
@@ -381,7 +363,7 @@ export function SkillChoiceDialog({
                         }}
                       />
                     </section>
-                    {changed && (
+                    {changed && original?.source !== "official" && (
                       <label className={styles.skillName}>
                         {original ? "另存为名称" : "技能名称"}
                         <input

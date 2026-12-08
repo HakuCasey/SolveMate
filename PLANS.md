@@ -15,7 +15,7 @@
 
 ### 发版与跨平台验收
 
-- [ ] **桌面安装包正式发布与验收**：完成 macOS/Windows 代码签名与公证，在干净系统上完成首次安装、覆盖升级、用户数据恢复及卸载验收，并补充 Windows 实机更新与原生文件打开验证（见 [020](docs/features/020-desktop-application/spec.md)）。
+- [ ] **桌面安装包正式发布与验收**：完成 macOS/Windows 代码签名与公证，在干净系统上完成首次安装、覆盖升级、用户数据恢复及卸载验收，并补充 Windows 实机更新、原生文件打开及双屏拖动后的最大化／还原验证（见 [020](docs/features/020-desktop-application/spec.md)）。
 - [ ] **无 LibreOffice 及多浏览器兼容验收**：补充未安装 LibreOffice 环境下的 PPTX 提示验收，以及 Safari/Firefox 与 PWA 离线重开验收。
 
 ### 教研室

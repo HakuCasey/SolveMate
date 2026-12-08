@@ -34,6 +34,7 @@ export function useTeachingSkills(
     }>({ serviceUrl: "", items: [] }),
     [checking, setChecking] = useState(false),
     [error, setError] = useState(""),
+    [connectionError, setConnectionError] = useState(""),
     [busy, setBusy] = useState<string | null>(null);
   const remote =
     remoteCatalog.serviceUrl === apiBase ? remoteCatalog.items : [];
@@ -57,7 +58,7 @@ export function useTeachingSkills(
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     setChecking(true);
-    setError("");
+    setConnectionError("");
     try {
       const skills = await api.skills();
       if (request !== generation.current) return;
@@ -66,8 +67,12 @@ export function useTeachingSkills(
         .put(catalogCacheKey, { tools: skills })
         .catch((e) => logError("Failed to cache skill catalog.", e));
     } catch (e) {
-      if (request === generation.current)
-        setError(e instanceof Error ? e.message : "技能目录读取失败，请重试。");
+      if (request === generation.current) {
+        logError("Failed to read community skill catalog.", e);
+        setConnectionError(
+          e instanceof Error ? e.message : "技能目录读取失败，请重试。",
+        );
+      }
     } finally {
       if (request === generation.current) setChecking(false);
     }
@@ -103,7 +108,9 @@ export function useTeachingSkills(
     items: data ? researchWorkspace(data).skills : [],
     remote,
     checking,
-    error,
+    error: error || connectionError,
+    connectionError,
+    operationError: error,
     busy,
     refresh,
     reorder: (move: EntryMove) =>

@@ -4,7 +4,9 @@ import { materialFixtures } from "../content/library.test-support";
 import { createInitialData } from "../data/catalog";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as contentSettings from "../content/settings";
+afterEach(() => vi.restoreAllMocks());
 import { OfficialLibrary } from "../content/library";
 import { ContentManager } from "./ContentManager";
 import { makeSnapshot } from "../content/storage";
@@ -19,7 +21,17 @@ function render(
   hasLocalFiles = true,
   remote: RemoteCourse[] = [],
   transfer: OfficialContent["transfer"] = null,
+  feedback: {
+    url?: string;
+    connectionError?: string;
+    skillConnectionError?: string;
+    skillOperationError?: string;
+    query?: string;
+  } = {},
 ) {
+  vi.spyOn(contentSettings, "useContentServiceUrl").mockReturnValue(
+    feedback.url,
+  );
   const content: OfficialContent = {
     snapshot,
     readSnapshot: () => snapshot,
@@ -30,7 +42,7 @@ function render(
     updates,
     checking: false,
     checkedAt: 1,
-    connectionError: "",
+    connectionError: feedback.connectionError ?? "",
     transfer,
     refresh: async () => undefined,
     install: async () => null,
@@ -46,7 +58,7 @@ function render(
           error: "",
           refresh: async () => {},
         },
-        query: "",
+        query: feedback.query ?? "",
         onQuery: () => {},
         onSaveContentService: async () => {},
         content,
@@ -54,7 +66,10 @@ function render(
           items: [],
           remote: [],
           checking: false,
-          error: "",
+          error:
+            feedback.skillOperationError || feedback.skillConnectionError || "",
+          connectionError: feedback.skillConnectionError ?? "",
+          operationError: feedback.skillOperationError ?? "",
           busy: null,
           copy: async () => crypto.randomUUID(),
           refresh: async () => {},
@@ -228,5 +243,53 @@ describe("official material cards", () => {
     expect(html.match(/aria-label="打开资料"/g)).toHaveLength(2);
     expect(html).not.toContain(manifest.version.slice(0, 8));
     expect(html).not.toContain(manifest.course.release);
+  });
+});
+
+describe("community feedback", () => {
+  it("does not show address instructions for a working custom service or empty search", () => {
+    const html = render(makeSnapshot(), {}, true, [], null, {
+      url: "https://custom.example/community",
+      query: "不存在的内容xyz",
+    });
+    expect(html).toContain("没有找到相关内容");
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain("当前内容服务");
+    expect(html).not.toContain("custom.example");
+  });
+  it("offers retry for preset failures while retaining the existing cards", () => {
+    const html = render(makeSnapshot(), {}, true, [], null, {
+      url: contentSettings.PUBLIC_CONTENT_SERVICE_URL + "/",
+      connectionError: "HTTP 503 details",
+      skillConnectionError: "Failed to fetch",
+    });
+    expect(html).toContain("当前网络无法访问");
+    expect(html).toContain(contentSettings.PUBLIC_CONTENT_SERVICE_URL);
+    expect(html).toContain("请检查网络后重试");
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="高等数学示例教材"');
+    expect(html).not.toContain("没有找到相关内容");
+    expect(html).not.toContain("HTTP 503 details");
+    expect(html).not.toContain("使用此地址并重试");
+  });
+  it("states both where to change an unavailable custom address and the exact replacement", () => {
+    const html = render(makeSnapshot(), {}, true, [], null, {
+      url: "https://custom.example/community",
+      skillConnectionError: "invalid catalog",
+      query: "不存在的内容xyz",
+    });
+    expect(html).toContain("https://custom.example/community");
+    expect(html).toContain("右上角「社区设置」");
+    expect(html).toContain(contentSettings.PUBLIC_CONTENT_SERVICE_URL);
+    expect(html).toContain("使用此地址并重试");
+    expect(html).not.toContain("没有找到相关内容");
+  });
+  it("keeps skill operation failures separate from catalog access failures", () => {
+    const html = render(makeSnapshot(), {}, true, [], null, {
+      skillOperationError: "技能文件校验失败，请重试。",
+    });
+    expect(html).toContain("技能文件校验失败，请重试。");
+    expect(html).not.toContain("当前网络无法访问");
+    expect(html).not.toContain("使用此地址并重试");
   });
 });

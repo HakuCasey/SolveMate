@@ -3,15 +3,19 @@ import {
   expect,
   _electron,
   type ElectronApplication,
+  type Locator,
+  resizeWindow,
   desktop,
   origin,
   writableInstance,
+  createDesktopTestDirectory,
 } from "./desktop-fixture";
+import { mockAiSettings } from "./helpers/conversation";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 declare global {
@@ -58,11 +62,7 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
   for (const [index, kind] of ["future", "corrupt"].entries()) {
     test(`DN-LIFE-0${index + 1} ${kind} 数据启动失败保留原件，恢复文件后重新启动`, async ({}, info) => {
       test.setTimeout(120_000);
-      const root = resolve(
-        process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
-          ".debug-instances/desktop-lifecycle",
-        createHash("sha256").update(info.testId).digest("hex").slice(0, 16),
-      );
+      const root = await createDesktopTestDirectory(info);
       const profile = join(root, "profile");
       const application = join(root, "application");
       await mkdir(join(profile, "desktop-session"), { recursive: true });
@@ -84,7 +84,7 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
             headers: { "X-SolveMate-Client": "web" },
           })
         ).json();
-        expect(directory.current).toContain(".debug-instances/");
+        expect(directory.current).toBe(join(application, "data"));
         const db = join(directory.current, "app.sqlite3");
         await stop(app);
         const original = await readFile(db);
@@ -143,11 +143,7 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
       server.once("error", reject);
       server.listen(43127, "127.0.0.1", accept);
     });
-    const root = resolve(
-      process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
-        ".debug-instances/desktop-lifecycle",
-      "port-conflict",
-    );
+    const root = await createDesktopTestDirectory(info);
     const profile = join(root, "profile");
     await mkdir(join(profile, "desktop-session"), { recursive: true });
     const child = spawn(executable, [`--user-data-dir=${profile}`], {
@@ -199,11 +195,7 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
 
   test("DN-LIFE-05 旧格式桌面启动升级、保留 SVM 笔记并在第二次启动保持幂等", async ({}, info) => {
     test.setTimeout(120_000);
-    const root = resolve(
-      process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
-        ".debug-instances/desktop-lifecycle",
-      "old-format",
-    );
+    const root = await createDesktopTestDirectory(info);
     const profile = join(root, "profile");
     await mkdir(join(profile, "desktop-session"), { recursive: true });
     const launch = () =>
@@ -281,11 +273,7 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
 
   test("DN-LIFE-06 输入普通草稿后立即退出安装版，再次启动保留草稿", async ({}, info) => {
     test.setTimeout(180000);
-    const root = resolve(
-      process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
-        ".debug-instances/desktop-lifecycle",
-      createHash("sha256").update(info.testId).digest("hex").slice(0, 16),
-    );
+    const root = await createDesktopTestDirectory(info);
     const profile = join(root, "profile");
     await mkdir(join(profile, "desktop-session"), { recursive: true });
     const launch = () =>
@@ -321,6 +309,97 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
       }
     } finally {
       await stop(app);
+    }
+  });
+  test("DN-LIFE-07 首条草稿保存、缺失容器修复和重复启动保留内容", async ({}, info) => {
+    test.setTimeout(120_000);
+    const directory = await createDesktopTestDirectory(info);
+    const profile = join(directory, "profile");
+    await mkdir(join(profile, "desktop-session"), { recursive: true });
+    const launch = async () => {
+      const app = await _electron.launch({
+        executablePath: executable,
+        args: [`--user-data-dir=${profile}`],
+        env: {
+          ...process.env,
+          SOLVEMATE_DESKTOP_USER_DIR: join(directory, "application"),
+        },
+        timeout: 90_000,
+      });
+      const page = await app.firstWindow();
+      await expect(
+        page.getByRole("navigation", { name: "功能菜单" }),
+      ).toBeVisible({ timeout: 60_000 });
+      return { app, page };
+    };
+    const headers = { "X-SolveMate-Client": "web", Origin: origin };
+    const endpoint = `${origin}/local-api/v1/user/state`;
+    const draft = { text: "首条草稿重启后保留", references: [] };
+    let current = await launch();
+    try {
+      const response = await current.page.request.get(endpoint, { headers });
+      const initial = await response.json();
+      delete initial.value.drafts;
+      const reset = await current.page.request.put(endpoint, {
+        headers,
+        data: { value: initial.value, expectedRevision: initial.revision },
+      });
+      expect(reset.ok(), await reset.text()).toBe(true);
+      const saved = await current.page.request.put(
+        `${origin}/local-api/v1/user/records`,
+        {
+          headers,
+          data: {
+            storeId: initial.storeId,
+            draftWriteId: "desktop-first-draft",
+            changes: [
+              {
+                kind: "drafts",
+                owner: "",
+                id: "question-research",
+                before: null,
+                after: { position: 0, value: draft },
+              },
+            ],
+          },
+        },
+      );
+      expect(saved.ok(), await saved.text()).toBe(true);
+      const location = await (
+        await current.page.request.get(
+          `${origin}/local-api/v1/user/directory`,
+          { headers },
+        )
+      ).json();
+      await stop(current.app);
+      current = await launch();
+      expect(
+        (await (await current.page.request.get(endpoint, { headers })).json())
+          .value.drafts["question-research"],
+      ).toEqual(draft);
+      await stop(current.app);
+      // 模拟已发布旧版本留下的精确结构；不修改正文或其他条目。
+      const database = new DatabaseSync(join(location.current, "app.sqlite3"));
+      database
+        .prepare(
+          "DELETE FROM application_records WHERE kind='root' AND id='drafts'",
+        )
+        .run();
+      database.close();
+      current = await launch();
+      const repaired = await (
+        await current.page.request.get(endpoint, { headers })
+      ).json();
+      expect(repaired.value.drafts["question-research"]).toEqual(draft);
+      await stop(current.app);
+      current = await launch();
+      const repeated = await (
+        await current.page.request.get(endpoint, { headers })
+      ).json();
+      expect(repeated.value.drafts["question-research"]).toEqual(draft);
+      expect(repeated.revision).toBe(repaired.revision);
+    } finally {
+      await stop(current.app);
     }
   });
 });
@@ -561,6 +640,238 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
         expect(check.afterFull).toEqual(
           check.managed ? check.normal : check.workArea,
         );
+    }
+  });
+
+  test("DN-SYS-06 浮层开关不移动页面，鼠标打开菜单不误触操作", async ({
+    page,
+    desktopApp,
+  }) => {
+    test.setTimeout(120_000);
+    if (process.platform === "darwin") {
+      const startup = await desktopApp.evaluate(
+        async ({ app, BrowserWindow }) => {
+          const path = process.getBuiltinModule("node:path");
+          const window = new BrowserWindow({
+            show: false,
+            width: 1024,
+            height: 680,
+            titleBarStyle: "hiddenInset",
+            webPreferences: {
+              preload: path.join(app.getAppPath(), "src/preload.cjs"),
+            },
+          });
+          try {
+            await window.loadFile(
+              path.join(process.resourcesPath, "startup.html"),
+            );
+            return await window.webContents.executeJavaScript(`(() => {
+            const main = document.querySelector('body > main').getBoundingClientRect();
+            const bar = document.querySelector('#solvemate-window-titlebar').getBoundingClientRect();
+            return {top: main.top, bottom: main.bottom, barBottom: bar.bottom, height: innerHeight};
+          })()`);
+          } finally {
+            window.destroy();
+          }
+        },
+      );
+      expect(startup.top).toBe(startup.barBottom);
+      expect(startup.bottom).toBe(startup.height);
+    }
+    await mockAiSettings(page);
+    await page.route("**/local-api/v1/user/discovery", (route) =>
+      route.fulfill({
+        json: {
+          storeId: "desktop-overlay-layout",
+          entries: [
+            {
+              schemaVersion: 1,
+              id: "desktop-overlay-course",
+              revision: 1,
+              category: "courses",
+              title: "浮层布局验证课程",
+              url: "https://example.org/course",
+              publisher: "测试作者",
+              description: "用于验证菜单定位",
+              tags: [],
+              registrationDeadline: null,
+              startsAt: null,
+              endsAt: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      }),
+    );
+    await page.reload();
+    const nav = page.getByRole("navigation", { name: "功能菜单" });
+    const geometry = () =>
+      page.evaluate(() => {
+        const root = document.querySelector("main[data-view]")!;
+        const elements = [root, root.querySelector("header")!];
+        return elements.map((element) => {
+          const r = element.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height].map(Math.round);
+        });
+      });
+    const frame = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+    async function openStable(open: () => Promise<unknown>, overlay: Locator) {
+      const before = await geometry();
+      await open();
+      await expect(overlay).toBeVisible();
+      await frame();
+      expect(await geometry()).toEqual(before);
+      const boundary = await page.evaluate(() => ({
+        top: document.querySelector("main[data-view]")!.getBoundingClientRect()
+          .top,
+        bottom: document
+          .querySelector("main[data-view]")!
+          .getBoundingClientRect().bottom,
+        titlebarBottom:
+          document
+            .querySelector("#solvemate-window-titlebar")
+            ?.getBoundingClientRect().bottom ?? 0,
+        viewport: innerHeight,
+      }));
+      expect(boundary.top).toBe(boundary.titlebarBottom);
+      expect(Math.abs(boundary.bottom - boundary.viewport)).toBeLessThanOrEqual(
+        1,
+      );
+      return before;
+    }
+    async function closeStable(overlay: Locator, before: number[][]) {
+      await page.keyboard.press("Escape");
+      await expect(overlay).toBeHidden();
+      await frame();
+      expect(await geometry()).toEqual(before);
+    }
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 1024, height: 680 },
+    ]) {
+      await resizeWindow(page, desktopApp, size.width, size.height);
+      await nav.getByRole("button", { name: "机器人", exact: true }).click();
+      const pane = page.getByRole("region", {
+        name: "机器人配置",
+        exact: true,
+      });
+      const robot = pane
+        .getByLabel("机器人列表")
+        .getByRole("button", { name: "通用机器人", exact: true });
+      const menu = page.getByRole("menu");
+      for (let repeat = 0; repeat < 2; repeat++) {
+        const before = await openStable(
+          () => robot.click({ button: "right" }),
+          menu,
+        );
+        await closeStable(menu, before);
+      }
+      const beforeConfirm = await geometry();
+      await robot.click({ button: "right" });
+      const confirm = page.getByRole("alertdialog", {
+        name: "删除机器人",
+        exact: true,
+      });
+      await openStable(
+        () => menu.getByRole("menuitem", { name: "删除", exact: true }).click(),
+        confirm,
+      );
+      await closeStable(confirm, beforeConfirm);
+      await pane.getByRole("tab", { name: "AI 选择", exact: true }).click();
+      const options = page.getByRole("listbox");
+      const beforeSelect = await openStable(
+        () => pane.getByRole("combobox", { name: "模型", exact: true }).click(),
+        options,
+      );
+      await closeStable(options, beforeSelect);
+
+      const settings = page.getByRole("dialog", {
+        name: "系统设置选项",
+        exact: true,
+      });
+      const beforeSettings = await openStable(
+        () =>
+          page.getByRole("button", { name: "系统设置", exact: true }).click(),
+        settings,
+      );
+      const general = page.getByRole("dialog", {
+        name: "通用设置",
+        exact: true,
+      });
+      await openStable(
+        () =>
+          settings
+            .getByRole("button", { name: "通用设置", exact: true })
+            .click(),
+        general,
+      );
+      await closeStable(general, beforeSettings);
+      if (await settings.isVisible())
+        await closeStable(settings, beforeSettings);
+
+      const robots = page.getByRole("dialog", {
+        name: "机器人列表",
+        exact: true,
+      });
+      const beforeRobots = await openStable(
+        () =>
+          page.getByRole("button", { name: "选择机器人", exact: true }).click(),
+        robots,
+      );
+      const ai = page.getByRole("dialog", {
+        name: "通用机器人 · AI 选择",
+        exact: true,
+      });
+      await openStable(
+        () =>
+          robots
+            .getByRole("button", { name: "配置通用机器人的 AI", exact: true })
+            .click(),
+        ai,
+      );
+      const beforeNested = await openStable(
+        () => ai.getByRole("combobox", { name: "模型", exact: true }).click(),
+        options,
+      );
+      await closeStable(options, beforeNested);
+      await expect(ai).toBeVisible();
+      await closeStable(ai, beforeRobots);
+      if (await robots.isVisible()) await closeStable(robots, beforeRobots);
+
+      await nav.getByRole("button", { name: "发现", exact: true }).click();
+      const discovery = page.getByRole("region", { name: "发现", exact: true });
+      await discovery
+        .getByRole("button", { name: "课程", exact: true })
+        .click();
+      const card = discovery.getByRole("article", {
+        name: "浮层布局验证课程",
+        exact: true,
+      });
+      const beforeMenu = await openStable(
+        () => card.getByRole("button", { name: "更多操作" }).click(),
+        menu,
+      );
+      // 必须由用户第二次点击才进入编辑，不能在松开“更多操作”按钮时误触。
+      const editor = page.getByRole("dialog", {
+        name: "编辑课程",
+        exact: true,
+      });
+      await expect(editor).toHaveCount(0);
+      await openStable(
+        () => menu.getByRole("menuitem", { name: "编辑", exact: true }).click(),
+        editor,
+      );
+      await closeStable(editor, beforeMenu);
+      await expect
+        .poll(() => page.locator("body").getAttribute("data-scroll-locked"))
+        .toBeNull();
     }
   });
 

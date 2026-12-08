@@ -1,4 +1,3 @@
-import { addImportedRobot } from "./robot-transfer";
 import { describe, expect, it } from "vitest";
 import { maxRobots, type AppData } from "@solvemate/contracts";
 import { createInitialData } from "../data/catalog";
@@ -280,7 +279,7 @@ describe("robot name uniqueness", () => {
   });
 });
 
-it("enforces the same nine-robot limit for creation, copying and import", () => {
+it("enforces the same nine-robot limit for creation and copying", () => {
   const data = createStudyFixture();
   data.robots = Array.from({ length: maxRobots }, (_, i) => ({
     ...createRobot(`robot-${i}`),
@@ -291,7 +290,6 @@ it("enforces the same nine-robot limit for creation, copying and import", () => 
   expect(() =>
     replaceRobots(data, [...data.robots, extra], data.defaultRobotId),
   ).toThrow("最多支持 9 个机器人。");
-  expect(() => addImportedRobot(data, extra)).toThrow("最多支持 9 个机器人。");
   const changed = data.robots.map((robot, i) =>
     i ? robot : { ...robot, name: "新名称" },
   );

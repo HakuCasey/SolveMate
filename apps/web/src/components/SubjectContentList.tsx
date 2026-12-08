@@ -261,9 +261,7 @@ export function SubjectContentList({
                     {...reorder.rowProps(item.id, subjectOrderScope)}
                     {...reorder.destinationProps(item.id)}
                   >
-                    {subjectEntries.length > 1 && (
-                      <ReorderGrip name={item.title} reorder={reorder} />
-                    )}
+                    <ReorderGrip name={item.title} reorder={reorder} />
                     <ContextMenu.Trigger
                       asChild
                       disabled={!subjectPicker.onSubjectAction}
@@ -322,9 +320,7 @@ export function SubjectContentList({
                   {...reorder.rowProps(id, subjectOrderScope)}
                   {...reorder.destinationProps(id)}
                 >
-                  {subjectEntries.length > 1 && (
-                    <ReorderGrip name="未分类" reorder={reorder} />
-                  )}
+                  <ReorderGrip name="未分类" reorder={reorder} />
                   <button
                     className={styles.subjectSelect}
                     aria-current={scope.courseId === null ? "true" : undefined}

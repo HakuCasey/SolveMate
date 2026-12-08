@@ -5,8 +5,9 @@ import {
   request as requests,
   type ElectronApplication,
   type Page,
+  type TestInfo,
 } from "@playwright/test";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
@@ -46,6 +47,24 @@ export function isOfficialWebOrigin(raw: string): boolean {
 export const writableInstance =
   desktop ||
   (process.env.SOLVEMATE_E2E_ISOLATED === "1" && !isOfficialWebOrigin(origin));
+
+/** 每次执行使用新的目录；用例内部的重启复用返回路径。 */
+export async function createDesktopTestDirectory(info: TestInfo) {
+  const root = resolve(
+    process.env.SOLVEMATE_DESKTOP_TEST_DIR ?? ".debug-instances/desktop-suite",
+  );
+  await mkdir(root, { recursive: true });
+  const prefix = createHash("sha256")
+    .update(`${info.testId}:${info.repeatEachIndex}`)
+    .digest("hex")
+    .slice(0, 16);
+  const directory = await mkdtemp(resolve(root, `${prefix}-`));
+  await info.attach("desktop-test-directory", {
+    body: directory,
+    contentType: "text/plain",
+  });
+  return directory;
+}
 
 /** 读取已初始化的用户状态；全新数据目录尚未生成初始状态时先打开应用完成初始化。 */
 export async function fetchInitializedState(
@@ -97,14 +116,7 @@ export const test = base.extend<{
               await use(undefined as never);
               return;
             }
-            const directory = resolve(
-              process.env.SOLVEMATE_DESKTOP_TEST_DIR ??
-                ".debug-instances/desktop-suite",
-              createHash("sha256")
-                .update(`${testInfo.testId}:${testInfo.repeatEachIndex}`)
-                .digest("hex")
-                .slice(0, 16),
-            );
+            const directory = await createDesktopTestDirectory(testInfo);
             const profile = resolve(directory, "profile");
             await mkdir(resolve(profile, "desktop-session"), {
               recursive: true,

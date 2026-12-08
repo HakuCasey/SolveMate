@@ -23,6 +23,7 @@ import { uniqueFixture } from "./helpers/files";
 import { archiveCreatedConversations } from "./helpers/conversation-slots";
 
 test.describe("阅读进度保存、恢复与翻页方式", () => {
+  archiveCreatedConversations(origin, !desktop);
   function mixedSizePdf() {
     const sizes = ["600 1000", "600 1000", "720 240"];
     const objects = [
@@ -50,7 +51,7 @@ test.describe("阅读进度保存、恢复与翻页方式", () => {
     const body = mixedSizePdf();
     const version = "a".repeat(64);
     const material: Material = {
-      id: "11111111-1111-4111-8111-111111111111",
+      id: randomUUID(),
       title: "混合尺寸测试资料",
       subjectId: "c-language",
       source: "personal",
@@ -175,7 +176,12 @@ test.describe("阅读进度保存、恢复与翻页方式", () => {
     await expect(list).toBeVisible();
     await expect(picker).toHaveCount(0);
     await expect(draft).toBeVisible();
-    await expect(draft).toHaveValue("");
+    // 本场景从无对话页签的工作区开始，明确清空隔离实例已有的草稿。
+    await expect(chat.getByRole("tab")).toHaveCount(0);
+    await draft.fill("");
+    const removeReferences = chat.getByRole("button", { name: /^删除引用：/ });
+    while (await removeReferences.count())
+      await removeReferences.first().click();
     await draft.fill("保留在学科的草稿");
     await list.getByRole("button", { name: "C 语言", exact: true }).click();
     await list.getByRole("button", { name: new RegExp(cBook) }).click();

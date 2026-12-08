@@ -1050,3 +1050,232 @@ def test_merged_note_origins_roundtrip_and_invalid_origin_preserves_data(tmp_pat
             store.save(invalid, 1)
         assert store.state()["value"] == value
     store.close()
+
+
+def test_first_draft_write_creates_its_collection_atomically(tmp_path):
+    store = UserData(tmp_path)
+    store.save(data(), 0)
+    assert store.records.entry(("root", "", "drafts")) is None
+    draft = {"text": "保留未发送内容", "references": [], "research": None}
+    change = {
+        "kind": "drafts",
+        "owner": "",
+        "id": "question-research",
+        "before": None,
+        "after": {"position": 0, "value": draft},
+    }
+    saved = store.save_records(store.store_id, [change], draft_write_id="first-draft")
+    assert saved["revision"] == 2
+    assert {item["kind"] for item in saved["changes"]} == {"drafts", "root"}
+    assert store.state()["value"]["drafts"] == {"question-research": draft}
+    store.close()
+    reopened = UserData(tmp_path)
+    assert not reopened.needs_upgrade()
+    assert reopened.state()["value"]["drafts"] == {"question-research": draft}
+    reopened.close()
+
+
+def test_invalid_first_draft_does_not_create_a_collection(tmp_path):
+    store = UserData(tmp_path)
+    store.save(data(), 0)
+    with pytest.raises(UserDataError):
+        store.save_records(
+            store.store_id,
+            [
+                {
+                    "kind": "drafts",
+                    "owner": "",
+                    "id": "invalid",
+                    "before": None,
+                    "after": {"position": 0, "value": {"text": "缺少引用字段"}},
+                }
+            ],
+        )
+    assert store.records.entry(("root", "", "drafts")) is None
+    assert store.state()["revision"] == 1
+    store.close()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_missing_draft_root_upgrade_preserves_entries_and_retries(
+    tmp_path, monkeypatch, fail
+):
+    store = UserData(tmp_path)
+    original = data()
+    original["drafts"] = {
+        "question-research": {"text": "旧库里的草稿", "references": []}
+    }
+    store.save(original, 0)
+    with store.db:
+        # 精确重现旧写入漏洞：条目已存在，但根容器从未建立。
+        store.db.execute(
+            "DELETE FROM application_records WHERE kind='root' AND id='drafts'"
+        )
+    before = store.db.execute(
+        "SELECT * FROM application_records ORDER BY kind,owner,id"
+    ).fetchall()
+    assert store.needs_upgrade()
+    with pytest.raises(UserDataError) as error:
+        store.state()
+    assert error.value.code == "record_upgrade_required"
+    if fail:
+        replace = store.records.replace
+
+        def interrupted(*args, **kwargs):
+            replace(*args, **kwargs)
+            raise OSError("Simulated upgrade interruption")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store.records, "replace", interrupted)
+            with pytest.raises(OSError):
+                store.upgrade()
+        assert (
+            store.db.execute(
+                "SELECT * FROM application_records ORDER BY kind,owner,id"
+            ).fetchall()
+            == before
+        )
+        assert store.needs_upgrade()
+    store.upgrade()
+    saved = store.state()
+    assert saved["value"] == original
+    assert saved["revision"] == 2
+    assert not store.needs_upgrade()
+    store.upgrade()
+    assert store.state() == saved
+    backup = tmp_path / "backups/before-question-retirement/app.sqlite3"
+    with sqlite3.connect(backup) as old:
+        assert (
+            old.execute(
+                "SELECT value FROM application_records WHERE kind='root' AND id='drafts'"
+            ).fetchone()
+            is None
+        )
+        assert old.execute(
+            "SELECT value FROM application_records WHERE kind='drafts'"
+        ).fetchone()
+    store.close()
+    reopened = UserData(tmp_path)
+    assert reopened.state()["value"] == original
+    reopened.close()
+
+
+def test_cannot_remove_a_collection_while_its_entries_remain(tmp_path):
+    store = UserData(tmp_path)
+    original = data()
+    original["drafts"] = {"kept": {"text": "不得丢失", "references": []}}
+    store.save(original, 0)
+    with pytest.raises(UserDataError, match="集合仍有条目"):
+        store.save_records(
+            store.store_id,
+            [
+                {
+                    "kind": "root",
+                    "owner": "",
+                    "id": "drafts",
+                    "before": {"position": 0, "value": {}},
+                    "after": None,
+                }
+            ],
+        )
+    assert store.state()["value"] == original
+    assert store.state()["revision"] == 1
+    store.close()
+
+
+def test_missing_draft_root_starts_service_and_uses_normal_upgrade(tmp_path):
+    original = data()
+    original["drafts"] = {"question-research": {"text": "重启保留", "references": []}}
+    store = UserData(tmp_path)
+    store.save(original, 0)
+    with store.db:
+        store.db.execute(
+            "DELETE FROM application_records WHERE kind='root' AND id='drafts'"
+        )
+    with store.db:
+        # 与出错原库一致：资料目录已完成统一，不由另一次资料迁移改写应用记录。
+        store.db.execute(
+            "INSERT OR REPLACE INTO metadata VALUES ('unifiedMaterials', '1')"
+        )
+    store.close()
+    endpoint = "/local-api/v1/user/state"
+    failures = []
+    with TestClient(
+        create_app(
+            tmp_path / "ai", startup_failure=lambda *args: failures.append(args)
+        ),
+        headers=HEADERS,
+    ) as client:
+        assert client.get("/healthz").status_code == 200
+        response = client.get(endpoint)
+        assert response.status_code == 409
+        assert response.json()["code"] == "record_upgrade_required"
+        upgraded = client.post(f"{endpoint}/upgrade", json={})
+        assert upgraded.status_code == 200, upgraded.text
+        saved = client.get(endpoint).json()
+        assert saved["value"]["drafts"] == original["drafts"]
+    assert failures == []
+    with TestClient(create_app(tmp_path / "ai"), headers=HEADERS) as reopened:
+        assert reopened.get(endpoint).json()["value"]["drafts"] == original["drafts"]
+
+
+def test_bad_collection_type_is_rejected_without_losing_drafts(tmp_path):
+    store = UserData(tmp_path)
+    original = data()
+    original["drafts"] = {"kept": {"text": "保留", "references": []}}
+    store.save(original, 0)
+    with pytest.raises(UserDataError):
+        store.save_records(
+            store.store_id,
+            [
+                {
+                    "kind": "root",
+                    "owner": "",
+                    "id": "drafts",
+                    "before": {"position": 0, "value": {}},
+                    "after": {"position": 0, "value": []},
+                }
+            ],
+        )
+    assert store.state()["value"] == original
+    store.close()
+
+
+@pytest.mark.parametrize("repair_old_data", [False, True])
+def test_reading_progress_collections_preserve_both_maps(tmp_path, repair_old_data):
+    store = UserData(tmp_path)
+    store.save(data(), 0)
+    position = {"scroll": {"top": 120, "left": 8}}
+    document = {"zoom": 1.25, "continuous": False}
+    saved = store.save_records(
+        store.store_id,
+        [
+            {
+                "kind": kind,
+                "owner": "",
+                "id": "reading-document",
+                "before": None,
+                "after": {"position": 0, "value": value},
+            }
+            for kind, value in (("positions", position), ("documents", document))
+        ],
+    )
+    expected = {
+        "positions": {"reading-document": position},
+        "documents": {"reading-document": document},
+    }
+    assert store.state()["value"]["readingProgress"] == expected
+    assert any(item["id"] == "readingProgress" for item in saved["changes"])
+    if repair_old_data:
+        with store.db:
+            store.db.execute(
+                "DELETE FROM application_records WHERE kind='root' AND id='readingProgress'"
+            )
+    store.close()
+    reopened = UserData(tmp_path)
+    assert reopened.needs_upgrade() is repair_old_data
+    if repair_old_data:
+        reopened.upgrade()
+    assert reopened.state()["value"]["readingProgress"] == expected
+    assert not reopened.needs_upgrade()
+    reopened.close()

@@ -37,6 +37,14 @@ test.describe("页面导航与布局结构", () => {
     for (const name of ["学科", "教研室"]) {
       await entry(name).click();
       await entry(name).click();
+      // 其他用例可能打开同名资料的旧版本；本场景只验证本次打开的页签。
+      const opened = page.getByRole("group", {
+        name: "已打开的资料",
+        exact: true,
+      });
+      const closeTabs = opened.getByRole("button", { name: /^关闭资料：/ });
+      while (await closeTabs.count()) await closeTabs.first().click();
+      await expect(opened.getByRole("button")).toHaveCount(0);
       await materials
         .getByRole("navigation", { name: "学科", exact: true })
         .getByRole("button", { name: "高等数学", exact: true })
@@ -45,6 +53,9 @@ test.describe("页面导航与布局结构", () => {
         .getByRole("region", { name: "学习资料列表" })
         .getByRole("button", { name: new RegExp(book) })
         .click();
+      await expect(
+        opened.getByRole("button", { name: book, exact: true }),
+      ).toHaveCount(1);
       await pageNumber.fill("3");
       await pageNumber.press("Enter");
       await chat.getByRole("button", { name: "在聊天栏新建对话" }).click();
