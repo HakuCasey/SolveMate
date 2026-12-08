@@ -44,6 +44,34 @@ Windows 用 `Publish Windows installer` 为对应版本上传 Setup.exe。安装
 
 Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后由用户打开安装包并覆盖安装。
 
+### Mac 发布与同版本重发
+
+在仓库根目录执行。发布权限由 GitHub Actions 的 `GITHUB_TOKEN` 提供，本机只需已有的 Git 推送权限，无需另外配置 GitHub CLI 凭证。
+
+1. 新版本先修改 `apps/desktop/package.json` 的 `version` 并同步锁文件；同版本重发保持版本号不变。按[测试说明](../../docs/testing.md)完成提交前检查，提交代码并推送 `main`，在 [Check](https://github.com/HakuCasey/SolveMate/actions/workflows/check.yml) 确认检查结果。
+2. 新版本创建、推送匹配的标签：
+
+   ```bash
+   release_version=$(node -p 'require("./apps/desktop/package.json").version')
+   git tag -a "v$release_version" -m "SolveMate v$release_version"
+   git push origin "refs/tags/v$release_version"
+   ```
+
+   已发布版本需要重发时，保持版本号不变，改为执行：
+
+   ```bash
+   release_version=$(node -p 'require("./apps/desktop/package.json").version')
+   release_old_tag=$(git ls-remote origin "refs/tags/v$release_version" | cut -f1)
+   test -n "$release_old_tag" &&
+     git tag -fa "v$release_version" -m "SolveMate v$release_version" &&
+     git push --force-with-lease="refs/tags/v$release_version:$release_old_tag" origin "refs/tags/v$release_version"
+   ```
+
+3. 在 [Publish macOS installer](https://github.com/HakuCasey/SolveMate/actions/workflows/mac-release.yml) 等待成功。任务核对标签与软件版本，构建 ARM64 DMG，验证架构、代码签名及磁盘映像；全部通过后才替换同版本旧 Release 并上传新包。构建或校验失败时，旧 Release 保留。
+4. 在 [Releases](https://github.com/HakuCasey/SolveMate/releases) 核对版本、提交与 DMG 下载链接，并校验下载文件的 SHA-256。新版本按上文更新官网与应用内清单；同版本重发沿用现有下载地址。
+5. 本机安装使用该 Release 下载的 DMG。退出正在运行的应用，将完整 `SolveMate.app` 替换到 `/Applications/`，再从该位置启动，确认版本及已有用户数据；保留 `~/Library/Application Support/SolveMate/`。同版本重发不触发版本号升级提示，需手动覆盖安装。
+
+
 ## 当前限制
 
 - Mac 安装包适用于搭载 Apple 芯片的 Mac。
