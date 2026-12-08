@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_on": "2026-12-04",
+  "updated_on": "2026-12-08",
   "categories": [
     {
       "id": "competitions",
@@ -182,68 +182,42 @@
       "verified_on": "2026-12-03"
     },
     {
-      "id": "anthropic-pptx",
+      "id": "anthropics-skills",
+      "title": "Anthropic Skills",
+      "publisher": "Anthropic",
+      "description": "Anthropic 官方技能项目，包含 PPT、Word、PDF、电子表格处理及技能开发等用途。",
+      "tags": [
+        "PPT制作",
+        "文档处理",
+        "电子表格",
+        "技能开发"
+      ],
       "categories": [
         "ai-tools"
       ],
-      "title": "pptx",
-      "publisher": "Anthropic",
-      "description": "用于创建、编辑和分析 PowerPoint。查看原项目中的技能说明、脚本与运行要求，再按所用 Harness 安装。",
       "kind": "skill",
-      "tags": [
-        "PPT 制作"
-      ],
-      "url": "https://github.com/anthropics/skills/tree/main/skills/pptx",
+      "url": "https://github.com/anthropics/skills",
       "source_url": "https://github.com/anthropics/skills",
-      "verified_on": "2026-12-03"
+      "verified_on": "2026-12-08"
     },
     {
-      "id": "scientific-writing",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "scientific-writing",
+      "id": "k-dense-ai-scientific-agent-skills",
+      "title": "Scientific Agent Skills",
       "publisher": "K-Dense-AI",
-      "description": "围绕证据和引用组织科研写作，辅助论文结构与表达；需按项目说明配置依赖并核实生成内容。",
-      "kind": "skill",
+      "description": "覆盖生物、化学、物理、地理、统计分析、科研绘图与论文写作的科学研究技能包。",
       "tags": [
+        "科学研究",
+        "数据分析",
+        "科研绘图",
         "论文写作"
       ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-writing",
+      "categories": [
+        "ai-tools"
+      ],
+      "kind": "skill",
+      "url": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "verified_on": "2026-12-03"
-    },
-    {
-      "id": "anthropic-docx",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "docx",
-      "publisher": "Anthropic",
-      "description": "创建、编辑和分析 Word 文档，处理格式、批注和修订。",
-      "kind": "skill",
-      "tags": [
-        "文档处理"
-      ],
-      "url": "https://github.com/anthropics/skills/tree/main/skills/docx",
-      "source_url": "https://github.com/anthropics/skills/tree/main/skills/docx",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "anthropic-pdf",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "pdf",
-      "publisher": "Anthropic",
-      "description": "提取 PDF 文本与表格，创建、合并、拆分文件及处理表单。",
-      "kind": "skill",
-      "tags": [
-        "文档处理"
-      ],
-      "url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
-      "source_url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-08"
     },
     {
       "id": "arxiv",
@@ -1239,730 +1213,6 @@
       "verified_on": "2026-12-04"
     },
     {
-      "id": "k-dense-ai-geomaster",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "GeoMaster · 地理空间研究",
-      "publisher": "K-Dense-AI",
-      "description": "处理遥感影像、栅格和矢量数据，开展空间统计、地形与地理空间机器学习分析。",
-      "kind": "skill",
-      "tags": [
-        "地理学",
-        "遥感"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/geomaster",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/geomaster/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-geopandas",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "GeoPandas · 地理数据分析",
-      "publisher": "K-Dense-AI",
-      "description": "读取地理矢量数据，处理坐标系、空间连接、叠加分析与地图输出。",
-      "kind": "skill",
-      "tags": [
-        "地理学",
-        "GIS"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/geopandas",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/geopandas/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-marine-carbonate-chemistry",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Marine Carbonate Chemistry · 海洋碳酸盐化学",
-      "publisher": "K-Dense-AI",
-      "description": "使用 PyCO2SYS 分析海水碳酸盐体系、海洋酸化与碳循环相关测量数据。",
-      "kind": "skill",
-      "tags": [
-        "海洋科学",
-        "化学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/marine-carbonate-chemistry",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/marine-carbonate-chemistry/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-astropy",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Astropy · 天文数据分析",
-      "publisher": "K-Dense-AI",
-      "description": "处理天文坐标、物理单位、FITS 文件、时间系统与宇宙学计算。",
-      "kind": "skill",
-      "tags": [
-        "天文学",
-        "物理学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/astropy",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/astropy/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-qutip",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "QuTiP · 量子动力学",
-      "publisher": "K-Dense-AI",
-      "description": "模拟开放与封闭量子系统，分析演化、稳态、能谱及数值收敛性。",
-      "kind": "skill",
-      "tags": [
-        "物理学",
-        "量子计算"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/qutip",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/qutip/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-qiskit",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Qiskit · 量子电路",
-      "publisher": "K-Dense-AI",
-      "description": "构建和模拟量子电路，处理编译、噪声模拟与 IBM Quantum 执行流程。",
-      "kind": "skill",
-      "tags": [
-        "物理学",
-        "量子计算"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/qiskit",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/qiskit/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-fluidsim",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "FluidSim · 流体数值模拟",
-      "publisher": "K-Dense-AI",
-      "description": "配置、运行和分析流体动力学模拟，检查求解器、参数与数值有效性。",
-      "kind": "skill",
-      "tags": [
-        "物理学",
-        "力学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/fluidsim",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/fluidsim/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-openpiv",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "OpenPIV · 粒子图像测速",
-      "publisher": "K-Dense-AI",
-      "description": "从实验图像对提取速度场，进行矢量验证、异常值处理与流动分析。",
-      "kind": "skill",
-      "tags": [
-        "物理学",
-        "力学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/openpiv",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/openpiv/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-uncertainty-and-units",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Uncertainty & Units · 单位与不确定度",
-      "publisher": "K-Dense-AI",
-      "description": "检查量纲和单位换算，计算测量不确定度与误差传播。",
-      "kind": "skill",
-      "tags": [
-        "物理学",
-        "实验分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/uncertainty-and-units",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/uncertainty-and-units/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-sympy",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "SymPy · 符号数学",
-      "publisher": "K-Dense-AI",
-      "description": "完成代数、微积分、方程求解与符号线性代数计算。",
-      "kind": "skill",
-      "tags": [
-        "数学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/sympy",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/sympy/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-matlab",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "MATLAB / Octave · 数值计算",
-      "publisher": "K-Dense-AI",
-      "description": "编写和检查 MATLAB、GNU Octave 工作流，处理数组、绘图与数据文件。",
-      "kind": "skill",
-      "tags": [
-        "数学",
-        "工程计算"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/matlab",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/matlab/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-statistical-analysis",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Statistical Analysis · 统计分析",
-      "publisher": "K-Dense-AI",
-      "description": "选择统计检验，检查模型假设，计算效应量并组织统计结果。",
-      "kind": "skill",
-      "tags": [
-        "统计学",
-        "数据分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/statistical-analysis",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/statistical-analysis/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-statsmodels",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Statsmodels · 统计建模",
-      "publisher": "K-Dense-AI",
-      "description": "拟合回归、广义线性模型、混合模型与时间序列，检查模型和推断结果。",
-      "kind": "skill",
-      "tags": [
-        "统计学",
-        "经济学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/statsmodels",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/statsmodels/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pymc",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "PyMC · 贝叶斯建模",
-      "publisher": "K-Dense-AI",
-      "description": "构建层次贝叶斯模型，进行采样、后验预测检查与模型比较。",
-      "kind": "skill",
-      "tags": [
-        "统计学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pymc",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pymc/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-experimental-design",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Experimental Design · 实验设计",
-      "publisher": "K-Dense-AI",
-      "description": "安排随机化、分组、区组和因子组合，减少混杂并明确实验比较。",
-      "kind": "skill",
-      "tags": [
-        "实验设计"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/experimental-design",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/experimental-design/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scientific-visualization",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scientific Visualization · 科研绘图",
-      "publisher": "K-Dense-AI",
-      "description": "设计和检查科研图表，处理多面板布局、不确定度与期刊导出。",
-      "kind": "skill",
-      "tags": [
-        "科研绘图",
-        "数据分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-visualization",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-visualization/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scikit-learn",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scikit-learn · 机器学习",
-      "publisher": "K-Dense-AI",
-      "description": "组织预处理、分类、回归、聚类、交叉验证和模型选择流程。",
-      "kind": "skill",
-      "tags": [
-        "机器学习",
-        "数据分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scikit-learn",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scikit-learn/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-rdkit",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "RDKit · 化学信息学",
-      "publisher": "K-Dense-AI",
-      "description": "处理分子结构、描述符、指纹、子结构检索与二维、三维构象。",
-      "kind": "skill",
-      "tags": [
-        "化学",
-        "药学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/rdkit",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/rdkit/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-nmrglue",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Nmrglue · 核磁数据处理",
-      "publisher": "K-Dense-AI",
-      "description": "处理一维核磁共振数据，完成傅里叶变换、相位校正和谱峰积分。",
-      "kind": "skill",
-      "tags": [
-        "化学",
-        "实验分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/nmrglue",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/nmrglue/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pymatgen",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Pymatgen · 材料结构分析",
-      "publisher": "K-Dense-AI",
-      "description": "分析晶体结构、对称性、相图及电子结构计算输出。",
-      "kind": "skill",
-      "tags": [
-        "材料科学",
-        "化学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pymatgen",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pymatgen/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pycalphad",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Pycalphad · 热力学相图",
-      "publisher": "K-Dense-AI",
-      "description": "使用热力学数据库计算多组元体系平衡、相组成与相分数。",
-      "kind": "skill",
-      "tags": [
-        "材料科学",
-        "化学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pycalphad",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pycalphad/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-cantera",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Cantera · 化学反应动力学",
-      "publisher": "K-Dense-AI",
-      "description": "建立均相反应器模型，分析燃烧动力学、点火延迟与数值收敛性。",
-      "kind": "skill",
-      "tags": [
-        "化学",
-        "能源"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cantera",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cantera/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pybamm",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "PyBaMM · 电池建模",
-      "publisher": "K-Dense-AI",
-      "description": "模拟锂离子电池充放电，检查参数、网格和求解器并对比实验曲线。",
-      "kind": "skill",
-      "tags": [
-        "能源",
-        "材料科学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pybamm",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pybamm/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-biopython",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Biopython · 生物序列分析",
-      "publisher": "K-Dense-AI",
-      "description": "处理序列和结构文件，开展比对、系统发育与生物数据库查询。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/biopython",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/biopython/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scanpy",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scanpy · 单细胞分析",
-      "publisher": "K-Dense-AI",
-      "description": "处理单细胞 RNA-seq 质控、归一化、降维、聚类与标记基因分析。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scanpy",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scanpy/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pydeseq2",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "PyDESeq2 · 差异表达分析",
-      "publisher": "K-Dense-AI",
-      "description": "从计数矩阵开展 RNA-seq 差异表达分析、统计检验与结果可视化。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pydeseq2",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pydeseq2/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-bulk-rnaseq",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Bulk RNA-seq · 转录组流程",
-      "publisher": "K-Dense-AI",
-      "description": "从测序数据或定量结果整理基因计数，检查样本与参考信息并准备差异分析。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/bulk-rnaseq",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/bulk-rnaseq/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scikit-bio",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scikit-bio · 微生物数据分析",
-      "publisher": "K-Dense-AI",
-      "description": "处理生物序列、系统发育、多样性指标与微生物群落统计分析。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scikit-bio",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scikit-bio/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-phylogenetics",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Phylogenetics · 系统发育分析",
-      "publisher": "K-Dense-AI",
-      "description": "组织多序列比对、进化树推断、分支支持度分析和树形可视化。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物信息"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/phylogenetics",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/phylogenetics/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-esm",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "ESM · 蛋白质模型",
-      "publisher": "K-Dense-AI",
-      "description": "使用 ESM 系列模型处理蛋白质表征、序列生成与结构预测工作流。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "蛋白质"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/esm",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/esm/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-molecular-dynamics",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Molecular Dynamics · 分子动力学",
-      "publisher": "K-Dense-AI",
-      "description": "使用 OpenMM 和 MDAnalysis 设置分子系统、运行模拟并分析轨迹。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "化学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/molecular-dynamics",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/molecular-dynamics/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-cellprofiler",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "CellProfiler · 细胞图像分析",
-      "publisher": "K-Dense-AI",
-      "description": "建立显微图像处理流程，进行细胞分割、计数和荧光测量。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "图像分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cellprofiler",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cellprofiler/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-pydicom",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Pydicom · 医学影像数据",
-      "publisher": "K-Dense-AI",
-      "description": "读取和检查 DICOM 文件、元数据与像素，处理格式转换和去标识化检查。",
-      "kind": "skill",
-      "tags": [
-        "医学",
-        "图像分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/pydicom",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/pydicom/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-neurokit2",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "NeuroKit2 · 生理信号分析",
-      "publisher": "K-Dense-AI",
-      "description": "处理生理时间序列的预处理、事件分析、变异性与复杂性指标。",
-      "kind": "skill",
-      "tags": [
-        "医学",
-        "神经科学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/neurokit2",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/neurokit2/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-cobrapy",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "COBRApy · 代谢网络建模",
-      "publisher": "K-Dense-AI",
-      "description": "进行通量平衡分析、基因敲除模拟与代谢网络模型检查。",
-      "kind": "skill",
-      "tags": [
-        "生物学",
-        "生物工程"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/cobrapy",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/cobrapy/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-literature-review",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Literature Review · 文献综述",
-      "publisher": "K-Dense-AI",
-      "description": "制定检索和筛选流程，核对引用并组织系统性、范围性或叙述性综述。",
-      "kind": "skill",
-      "tags": [
-        "文献综述"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/literature-review",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/literature-review/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-peer-review",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Peer Review · 论文评阅",
-      "publisher": "K-Dense-AI",
-      "description": "围绕证据、方法、统计和可复现性检查论文，起草结构化评阅意见。",
-      "kind": "skill",
-      "tags": [
-        "论文写作"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/peer-review",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/peer-review/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-citation-management",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Citation Management · 引用管理",
-      "publisher": "K-Dense-AI",
-      "description": "检索论文、核对书目信息并生成 BibTeX 引用条目。",
-      "kind": "skill",
-      "tags": [
-        "文献检索",
-        "引用管理"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/citation-management",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/citation-management/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scientific-slides",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scientific Slides · 学术演示",
-      "publisher": "K-Dense-AI",
-      "description": "设计科研报告、组会与答辩幻灯片，组织结构、版式和讲解节奏。",
-      "kind": "skill",
-      "tags": [
-        "PPT制作",
-        "学术汇报"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-slides",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-slides/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-scientific-schematics",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Scientific Schematics · 科研示意图",
-      "publisher": "K-Dense-AI",
-      "description": "生成并迭代检查科研示意图草稿，适用于模型结构与工作流程说明。",
-      "kind": "skill",
-      "tags": [
-        "科研绘图"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-schematics",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/scientific-schematics/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-research-grants",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Research Grants · 研究计划",
-      "publisher": "K-Dense-AI",
-      "description": "针对指定资助项目整理研究目标、评审要求、预算和申请文本。",
-      "kind": "skill",
-      "tags": [
-        "研究计划"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/research-grants",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/research-grants/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-market-research-reports",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Market Research Reports · 市场研究",
-      "publisher": "K-Dense-AI",
-      "description": "整理市场、客户和竞争证据，构建规模估算及预测情景。",
-      "kind": "skill",
-      "tags": [
-        "管理学",
-        "经济学"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/market-research-reports",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/market-research-reports/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "k-dense-ai-usfiscaldata",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "U.S. Treasury Fiscal Data · 财政数据",
-      "publisher": "K-Dense-AI",
-      "description": "通过美国财政部接口查询债务、财政收支和国债拍卖等公开数据。",
-      "kind": "skill",
-      "tags": [
-        "经济学",
-        "数据分析"
-      ],
-      "url": "https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/usfiscaldata",
-      "source_url": "https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/main/skills/usfiscaldata/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
       "id": "hugohe3-ppt-master",
       "categories": [
         "ai-tools"
@@ -1974,7 +1224,7 @@
       "tags": [
         "PPT制作"
       ],
-      "url": "https://github.com/hugohe3/ppt-master/tree/main/skills/ppt-master",
+      "url": "https://github.com/hugohe3/ppt-master",
       "source_url": "https://raw.githubusercontent.com/hugohe3/ppt-master/main/skills/ppt-master/SKILL.md",
       "verified_on": "2026-12-04"
     },
@@ -1990,78 +1240,28 @@
       "tags": [
         "PPT制作"
       ],
-      "url": "https://github.com/ningzimu/codex-ppt-skill/tree/main/skills/codex-ppt",
+      "url": "https://github.com/ningzimu/codex-ppt-skill",
       "source_url": "https://raw.githubusercontent.com/ningzimu/codex-ppt-skill/main/skills/codex-ppt/SKILL.md",
       "verified_on": "2026-12-04"
     },
     {
-      "id": "yuan1z0825-nature-paper2ppt",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Nature Paper2PPT",
+      "id": "yuan1z0825-nature-skills",
+      "title": "Nature Skills",
       "publisher": "Yuan1z0825",
-      "description": "将论文或阅读笔记制作成中文学术 PPTX，结合原文图表和演讲备注。",
-      "kind": "skill",
+      "description": "面向科研写作与展示的技能项目，包含论文转 PPT、社会科学研究和岩石力学写作等技能。",
       "tags": [
+        "论文写作",
         "PPT制作",
-        "学术汇报"
-      ],
-      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-paper2ppt",
-      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-paper2ppt/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "yuan1z0825-nature-social-science",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "Nature Social Science · 社科研究",
-      "publisher": "Yuan1z0825",
-      "description": "协助选题、文献梳理、论证组织和学术表达，检查证据与主张边界。",
-      "kind": "skill",
-      "tags": [
         "社会科学",
-        "论文写作"
+        "岩石力学"
       ],
-      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-social-science",
-      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-social-science/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "yuan1z0825-nature-rockmech",
       "categories": [
         "ai-tools"
       ],
-      "title": "Nature Rockmech · 岩石力学写作",
-      "publisher": "Yuan1z0825",
-      "description": "针对岩石力学与采矿工程期刊检查和改写实验、数值模拟论文。",
       "kind": "skill",
-      "tags": [
-        "地质学",
-        "力学",
-        "论文写作"
-      ],
-      "url": "https://github.com/Yuan1z0825/nature-skills/tree/main/skills/nature-rockmech",
-      "source_url": "https://raw.githubusercontent.com/Yuan1z0825/nature-skills/main/skills/nature-rockmech/SKILL.md",
-      "verified_on": "2026-12-04"
-    },
-    {
-      "id": "anthropics-xlsx",
-      "categories": [
-        "ai-tools"
-      ],
-      "title": "XLSX · 电子表格",
-      "publisher": "anthropics",
-      "description": "创建、编辑和分析电子表格，处理公式、数据整理与格式。",
-      "kind": "skill",
-      "tags": [
-        "文档处理",
-        "数据分析"
-      ],
-      "url": "https://github.com/anthropics/skills/tree/main/skills/xlsx",
-      "source_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/xlsx/SKILL.md",
-      "verified_on": "2026-12-04"
+      "url": "https://github.com/Yuan1z0825/nature-skills",
+      "source_url": "https://github.com/Yuan1z0825/nature-skills",
+      "verified_on": "2026-12-08"
     }
   ]
 }
