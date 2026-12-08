@@ -46,5 +46,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
+          # 新包通过校验后，重新推送同版本标签即可替换旧发布。
+          release_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .id')
+          if [ -n "$release_id" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
+          fi
           gh release create "$GITHUB_REF_NAME" "apps/desktop/out/SolveMate-${version}-arm64.dmg" \
             --verify-tag --latest --title "SolveMate v${version}" --generate-notes
