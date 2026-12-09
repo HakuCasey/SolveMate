@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from test_user_data import data
+from test_user_data import sparse_data as data
 
 from solvemate_local.metadata import MAX_NOTE_TITLE_LENGTH
 from solvemate_local.note_metadata import migrate_note_metadata
@@ -250,7 +250,9 @@ def test_restore_old_backup_keeps_note_content_and_source_ids(tmp_path):
         token = inspected(client, rewrite(archive, replace))
         restored = client.post(f"{BASE}/{token}/restore", json={})
         assert restored.status_code == 200, restored.text
-        assert client.get(STATE).json()["value"] == upgrade_records(old)
+        assert_preserved_with_new_defaults(
+            client.get(STATE).json()["value"], upgrade_records(old)
+        )
 
 
 def test_note_update_time_cannot_precede_creation_time(tmp_path):

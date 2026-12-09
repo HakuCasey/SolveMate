@@ -575,8 +575,6 @@ class UserData:
             self._validate_transition(current["value"] or {}, value)
             if current["value"] is None:
                 self.builtins.adopt_initial(value)
-            else:
-                self.builtins.track_state_deletions(current["value"], value)
             self.records.replace(value, expected + 1)
             return {"storeId": self.store_id, "revision": expected + 1, "value": value}
 
@@ -768,7 +766,6 @@ class UserData:
                 other_changes.append(repair)
                 changed = True
             self._check_workspace_changes(other_changes)
-            self.builtins.track_deletions(applied)
             if stage:
                 stage()
             if changed:

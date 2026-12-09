@@ -70,8 +70,8 @@ Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后�
    ```
 
 3. 在 [Publish macOS installer](https://github.com/HakuCasey/SolveMate/actions/workflows/mac-release.yml) 等待成功。任务核对标签与软件版本，构建 ARM64 DMG，验证架构、代码签名及磁盘映像；全部通过后才替换同版本旧 Release 并上传新包。构建或校验失败时，旧 Release 保留。
-4. 在 [Releases](https://github.com/HakuCasey/SolveMate/releases) 核对版本、提交与 DMG 下载链接，并校验下载文件的 SHA-256。新版本按上文更新官网与应用内清单；同版本重发沿用现有下载地址。
-5. 本机安装使用该 Release 下载的 DMG。退出正在运行的应用，将完整 `SolveMate.app` 替换到 `/Applications/`，再从该位置启动，确认版本及已有用户数据；保留 `~/Library/Application Support/SolveMate/`。同版本重发不触发版本号升级提示，需手动覆盖安装。
+4. 在 [Releases](https://github.com/HakuCasey/SolveMate/releases) 核对版本、提交、DMG 下载链接和资产 SHA-256。新版本按上文更新官网与应用内清单；同版本重发沿用现有下载地址。
+5. 本机已有同一提交构建的 `apps/desktop/out/mac-arm64/SolveMate.app` 时直接安装，无需重复下载安装包；没有本机构建时再使用 Release 的 DMG。退出正在运行的应用，将完整 `SolveMate.app` 替换到 `/Applications/`，再从该位置启动，确认版本及已有用户数据；保留 `~/Library/Application Support/SolveMate/`。同版本重发不触发版本号升级提示，需手动覆盖安装。
 
 
 ### Windows 发布与同版本重发

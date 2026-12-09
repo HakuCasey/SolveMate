@@ -36,12 +36,11 @@ def test_invalid_records_keep_the_service_available_and_refuse_overwrite(tmp_pat
         assert client.post(f"{STATE}/upgrade", json={}).status_code == 200
         recovered = client.get(STATE).json()["value"]
         assert recovered["noteLibrary"]["notes"][-1]["id"] == "builtin-note-svm"
-        assert [s["id"] for s in recovered.pop("questionResearch")["skills"]] == [
+        assert [s["id"] for s in recovered["questionResearch"]["skills"]] == [
             "builtin-custom-ppt-generation",
             "question-development",
             "question-explanation",
         ]
-        recovered["noteLibrary"]["notes"] = recovered["noteLibrary"]["notes"][:-1]
         assert recovered == data()
 
 

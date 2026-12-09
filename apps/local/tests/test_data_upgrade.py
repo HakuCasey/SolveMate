@@ -215,7 +215,11 @@ def test_upgrade_preserves_custom_skill_history_and_queue(
         response = client.post(UPGRADE, json={})
         assert response.status_code == 200, response.text
         result = response.json()["value"]
-        assert result["questionResearch"]["skills"] == [PPT_SKILL, SKILL]
+        assert result["questionResearch"]["skills"] == [
+            PPT_SKILL,
+            SKILL,
+            *data()["questionResearch"]["skills"][1:],
+        ]
         assert result["questionResearch"]["selectedSkillId"] == SKILL["id"]
         assert result["conversations"][0]["messages"][0]["research"] == CONTEXT
         assert client.get(turn_url).json()["research"] == CONTEXT
@@ -259,4 +263,5 @@ def test_restores_legacy_skill_backup(tmp_path, monkeypatch):
         assert client.get(STATE).json()["value"]["questionResearch"]["skills"] == [
             PPT_SKILL,
             SKILL,
+            *data()["questionResearch"]["skills"][1:],
         ]

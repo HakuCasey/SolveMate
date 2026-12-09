@@ -33,7 +33,7 @@ npm test                # 前端、桌面、启动脚本与补丁单元测试
 
 Python 服务的检查与单元测试见 [本机 AI 服务](../apps/local/README.md#检查) 与 [社区内容服务](../apps/server/README.md#检查)。
 
-内置内容安装与升级的定向回归使用 `apps/local/tests/test_builtin_content.py`，覆盖保留用户目录的升级、原内容与草稿保留、新版副本命名、模板路径、主动删除、失败重试及 ZIP 恢复；它不代替 Windows 安装程序实机验收。
+内置内容安装与升级的定向回归使用 `apps/local/tests/test_builtin_content.py`，覆盖保留用户目录的升级、用户修改与草稿保留、未修改项原位更新、固定编号、模板路径、删除后补回、失败重试及 ZIP 恢复；它不代替 Windows 安装程序实机验收。
 
 ### Web 端到端测试
 

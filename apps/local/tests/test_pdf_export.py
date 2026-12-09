@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_service import HEADERS
-from test_user_data import data
+from test_user_data import sparse_data as data
 
 from solvemate_local import pdf_export
 from solvemate_local.main import create_app

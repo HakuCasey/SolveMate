@@ -1,4 +1,4 @@
-"""格式 5 的拆分存储升级，不覆盖技能，不重复加入用户已删除的预置内容。"""
+"""格式 5 的拆分存储升级，不覆盖技能，补回缺失的内置内容。"""
 
 from copy import deepcopy
 
@@ -58,7 +58,10 @@ def test_v5_split_store_upgrade_and_repeat(tmp_path, monkeypatch, fail):
     result["questionResearch"]["skills"] = [SKILL]
     store.save(result, store._state()["revision"])
     store.upgrade()
-    assert store._state()["value"]["questionResearch"]["skills"] == [SKILL]
+    assert store._state()["value"]["questionResearch"]["skills"] == [
+        SKILL,
+        *data()["questionResearch"]["skills"],
+    ]
     assert list((tmp_path / "backups").iterdir())
     store.close()
 
@@ -169,9 +172,13 @@ def test_unreachable_skill_chat_drafts_are_backed_up_and_recovered(
             "savedDrafts": [removed, previous, attachment, no_history],
         }
     }
-    assert {k: v for k, v in result.items() if k != "drafts"} == {
-        k: v for k, v in old.items() if k != "drafts"
+    assert result["questionResearch"] == {
+        **old["questionResearch"],
+        "skills": [SKILL, *data()["questionResearch"]["skills"]],
     }
+    assert {
+        k: v for k, v in result.items() if k not in {"drafts", "questionResearch"}
+    } == {k: v for k, v in old.items() if k not in {"drafts", "questionResearch"}}
     assert old == before
     assert upgrade_records(result) is result
     revision = store.state()["revision"]
@@ -235,7 +242,7 @@ def test_retired_lecture_drafts_do_not_return_after_upgrade(
         assert store._record()[1] == old
     store.upgrade()
     result = store.state()["value"]
-    assert result["questionResearch"]["skills"] == []
+    assert result["questionResearch"]["skills"] == data()["questionResearch"]["skills"]
     assert result["questionResearch"]["selectedSkillId"] is None
     assert result["skillDrafts"] == {}
     assert store.db.execute("SELECT count(*) FROM draft_writers").fetchone()[0] == 0

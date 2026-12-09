@@ -56,7 +56,7 @@ def test_local_image_upload_validation_and_deduplication(tmp_path, kind):
         assert set(directory.iterdir()) == initial_files | {directory / filename}
 
 
-def test_initial_note_image_backup_and_restart_preserve_user_choice(tmp_path):
+def test_initial_note_image_backup_and_restart_restore_deleted_builtin(tmp_path):
     content = NOTE_IMAGE.read_bytes()
     name = hashlib.sha256(content).hexdigest() + ".png"
     relative = f"uploads/note-images/{name}"
@@ -67,9 +67,14 @@ def test_initial_note_image_backup_and_restart_preserve_user_choice(tmp_path):
     with TestClient(create_app(user_directory=tmp_path), headers=HEADERS) as client:
         assert client.get(f"{IMAGES}/{name}").content == content
         value = data()
-        value["noteLibrary"]["notes"][0].update(
-            id="builtin-note-svm", content=markdown, origins=[]
-        )
+        value["noteLibrary"]["notes"] = [
+            {
+                **value["noteLibrary"]["notes"][0],
+                "id": "builtin-note-svm",
+                "content": markdown,
+                "origins": [],
+            }
+        ]
         response = client.put(STATE, json={"value": value, "expectedRevision": 0})
         assert response.status_code == 200, response.text
         archive = exported(client)
@@ -90,8 +95,11 @@ def test_initial_note_image_backup_and_restart_preserve_user_choice(tmp_path):
         )
     (tmp_path / relative).unlink()
     with TestClient(create_app(user_directory=tmp_path), headers=HEADERS) as client:
-        assert client.get(STATE).json()["value"]["noteLibrary"]["notes"] == []
-        assert client.get(f"{IMAGES}/{name}").status_code == 404
+        assert client.get(STATE).status_code == 409
+        assert client.post(STATE + "/upgrade", json={}).status_code == 200
+        notes = client.get(STATE).json()["value"]["noteLibrary"]["notes"]
+        assert [n["id"] for n in notes] == ["builtin-note-svm"]
+        assert client.get(f"{IMAGES}/{name}").content == content
 
 
 def test_note_image_and_markdown_restore_together(tmp_path):

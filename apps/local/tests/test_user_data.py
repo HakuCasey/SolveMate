@@ -16,13 +16,14 @@ from test_service import HEADERS
 
 from solvemate_local import user_data
 from solvemate_local.application_records import ApplicationRecords
+from solvemate_local.builtin_content import CATALOG
 from solvemate_local.main import create_app
 from solvemate_local.note_metadata import reading_origins
 from solvemate_local.record_migration import RECORD_FORMAT
 from solvemate_local.user_data import UserData, UserDataError, migrate_uploads
 
 
-def data():
+def sparse_data():
     return {
         "schemaVersion": RECORD_FORMAT,
         "robots": [],
@@ -65,9 +66,24 @@ def data():
     }
 
 
+def data():
+    # 通用样本代表完成首次安装的目录；缺少内置项的升级用例显式使用 sparse_data。
+    value = sparse_data()
+    value["noteLibrary"]["notes"] += [
+        deepcopy(e["value"]) for e in CATALOG if e["kind"] == "notes"
+    ]
+    value["questionResearch"] = {
+        "skills": [deepcopy(e["value"]) for e in CATALOG if e["kind"] == "skills"],
+        "selectedSkillId": None,
+        "source": None,
+        "conversationId": None,
+    }
+    return value
+
+
 def test_scoped_note_and_draft_writes_do_not_load_workspace(tmp_path, monkeypatch):
     store = UserData(tmp_path)
-    initial = data()
+    initial = sparse_data()
     store.save(initial, 0)
     notebook = initial["noteLibrary"]["notes"][0]
     revised = {**notebook, "content": "只改这一篇", "revision": 2}
@@ -126,7 +142,7 @@ def test_scoped_note_and_draft_writes_do_not_load_workspace(tmp_path, monkeypatc
 
 def test_note_contents_and_order_have_independent_revisions(tmp_path, monkeypatch):
     store = UserData(tmp_path)
-    original = data()
+    original = sparse_data()
     template = original["noteLibrary"]["notes"][0]
     store.save(original, 0)
     store_id = store.store_id
@@ -526,12 +542,11 @@ def test_native_session_ids_messages_and_historical_references_survive_migration
     store.upgrade()
     upgraded = store.state()["value"]
     assert upgraded["noteLibrary"]["notes"][-1]["id"] == "builtin-note-svm"
-    assert [s["id"] for s in upgraded.pop("questionResearch")["skills"]] == [
+    assert [s["id"] for s in upgraded["questionResearch"]["skills"]] == [
         "builtin-custom-ppt-generation",
         "question-development",
         "question-explanation",
     ]
-    upgraded["noteLibrary"]["notes"] = upgraded["noteLibrary"]["notes"][:-1]
     assert upgraded == value
     store.close()
     reopened = UserData(tmp_path)
