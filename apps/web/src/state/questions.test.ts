@@ -8,7 +8,7 @@ import { conversationDraftKey } from "./conversation-drafts";
 import { recordQuestion, type QuestionInput } from "./questions";
 import { aiSettings, aiTurn } from "../ai/fixtures.test-support";
 import { mergeAiTurn } from "../ai/state";
-import { makeReadingReference } from "../reading/reference";
+import { makeReadingReference, noteReference } from "../reading/reference";
 
 function fixture() {
   const data = createStudyFixture();
@@ -31,6 +31,21 @@ function fixture() {
 }
 
 describe("save questions before requesting AI", () => {
+  it("allows discussion of a title-only note while still rejecting empty selected text", () => {
+    const { data, input } = fixture();
+    const note = { ...data.noteLibrary!.notes[0], content: "" };
+    const readingContext = noteReference(note);
+    const saved = recordQuestion(
+      data,
+      { ...input, readingContext },
+      aiSettings(),
+    );
+    expect(saved.conversations[0].turns[0].submissionStatus).toBe("pending");
+    expect(saved.conversations[0].messages[0].readingContext).toEqual(
+      readingContext,
+    );
+    expect(() => noteReference(note, " ")).toThrow("没有可引用的文字");
+  });
   it("uses the checked selection for both sends and retries without changing native bindings", () => {
     const { data, conversation, input } = fixture();
     conversation.aiConfig = { connectionId: "hermes-local", modelId: "a" };

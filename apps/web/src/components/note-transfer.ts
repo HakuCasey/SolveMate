@@ -247,7 +247,6 @@ function openBundle(bytes: Uint8Array) {
 }
 
 function validateMarkdown(note: ImportedNote) {
-  if (!note.content.trim()) throw new Error(`「${note.title}」没有正文。`);
   if (note.content.length > 100000)
     throw new Error(`「${note.title}」的正文超过 100000 个字符。`);
   return note;

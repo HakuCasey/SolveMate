@@ -254,11 +254,9 @@ export function renameNote(
   expected: number,
 ): AppData {
   const library = libraryOf(data);
-  revision(
-    library.notes.find((note) => note.id === id),
-    expected,
-  );
-  const name = title(truncateNoteTitle(value.trim()), "笔记");
+  const note = library.notes.find((note) => note.id === id);
+  revision(note, expected);
+  const name = noteTitle(value, note.content);
   return {
     ...data,
     noteLibrary: {
@@ -505,14 +503,19 @@ export interface NoteContent {
   content: string;
   notebookId: string;
 }
+/** 沿用选段笔记的标题生成规则，所有保存入口共用。 */
+function noteTitle(value: string, content: string) {
+  return title(
+    truncateNoteTitle(value.trim() || notePreview(content) || "未命名笔记"),
+    "笔记",
+  );
+}
 function requireNotebook(library: NoteLibrary, id: string) {
   if (!library.notebooks.some((item) => item.id === id))
     throw new Error("所选笔记本已删除，请重新选择。");
 }
 function validateContent(value: Pick<NoteContent, "title" | "content">) {
-  if (!value.title.trim()) throw new Error("请输入笔记标题。");
-  const name = title(truncateNoteTitle(value.title.trim()), "笔记");
-  if (!value.content.trim()) throw new Error("请输入笔记正文。");
+  const name = noteTitle(value.title, value.content);
   if (value.content.length > 100000)
     throw new Error("笔记正文最多支持 100000 个字符。");
   return {

@@ -66,14 +66,14 @@ describe("selection notes and destinations", () => {
     expect(changed.noteLibrary!.notes[0].origins).toEqual(note.origins);
     assertAppData(changed);
   });
-  it("refuses invalid content, duplicate names and stale destinations without changing the original library", () => {
+  it("refuses invalid titles, duplicate names and stale destinations without changing the original library", () => {
     const { data, reference } = fixture();
     const original = structuredClone(data);
     expect(() =>
       createNote(
         data,
         {
-          title: "摘录",
+          title: "line\nbreak",
           content: " ",
           notebookId: unclassifiedNotebookId,
           destination: { kind: "new", title: "新本" },

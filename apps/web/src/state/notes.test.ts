@@ -171,8 +171,7 @@ describe("notebook and note metadata", () => {
     expect(() =>
       deleteNotebook(initial, unclassifiedNotebookId, true, 1),
     ).toThrow("不能删除");
-    for (const name of [" ", "line\nbreak"])
-      expect(() => renameNote(initial, "N001", name, 1)).toThrow("名称");
+    expect(() => renameNote(initial, "N001", "line\nbreak", 1)).toThrow("名称");
     expect(initial.noteLibrary!.notes[0].revision).toBe(1);
   });
   it("moves all notes to the system notebook in one immutable change", () => {

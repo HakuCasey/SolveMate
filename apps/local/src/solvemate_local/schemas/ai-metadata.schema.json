@@ -464,9 +464,6 @@
             "properties": {
               "quoteKind": {
                 "const": "selection"
-              },
-              "content": {
-                "minLength": 1
               }
             }
           }

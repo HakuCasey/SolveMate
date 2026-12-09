@@ -159,6 +159,7 @@ export function recordQuestion(
       : "") ||
     (readingContext &&
     !readingContext.material &&
+    !readingContext.note &&
     !readingContext.content.trim() &&
     !readingContext.pageNumbers?.length
       ? "关联内容尚未读取，请重试。"

@@ -131,8 +131,6 @@ class ReadingReference(RequestModel):
             validate_metadata("SupportedReadingReference", self.model_dump())
         except ValueError as error:
             raise ValueError("当前版本已不支持该引用方式") from error
-        if self.note and not self.content.strip():
-            raise ValueError("笔记引用正文不能为空。")
         if self.pageNumbers:
             if self.pageNumbers != sorted(set(self.pageNumbers)):
                 raise ValueError("参考页码必须按升序保存且不能重复。")
@@ -224,6 +222,7 @@ class TurnRequest(RequestModel):
         if (
             self.readingContext
             and not self.readingContext.material
+            and not self.readingContext.note
             and not self.readingContext.content.strip()
             and not self.readingContext.pageNumbers
         ):

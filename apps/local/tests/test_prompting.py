@@ -102,6 +102,9 @@ def test_note_snapshots_use_saved_text_and_revision_without_resolving_a_pdf():
     newer = request(references=[{**note, "note": {**note["note"], "revision": 2}}])
     assert content_key(body.readingContext) != content_key(newer.references[0])
     assert "本轮指定的笔记内容" in compose_prompt(newer, False)
+    empty = request(readingContext={**note, "content": ""})
+    assert empty.readingContext.note == note["note"]
+    assert "指针笔记" in compose_prompt(empty, False)
     with pytest.raises(ValidationError):
         request(references=[{**note, "material": file_context()["material"]}])
 

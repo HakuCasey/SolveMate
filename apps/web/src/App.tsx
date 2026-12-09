@@ -48,7 +48,6 @@ import {
 import { OfficialLibrary } from "./content/library";
 import { OfficialLibraryService } from "./content/library-service";
 import { BookOpen, NotebookPen } from "lucide-react";
-import { truncateNoteTitle } from "@solvemate/contracts";
 import type {
   AppData,
   Subject,
@@ -69,7 +68,6 @@ import {
   applyNoteAction,
   noteTags,
   customNoteTagIds,
-  notePreview,
   createNote,
   editNote,
   importNotes,
@@ -3271,8 +3269,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                 return createNote(
                   previous,
                   {
-                    title:
-                      truncateNoteTitle(notePreview(content)) || "选段笔记",
+                    title: "",
                     content,
                     notebookId:
                       destination.kind === "existing"

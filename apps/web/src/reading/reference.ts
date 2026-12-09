@@ -47,14 +47,12 @@ export function validateQuoteText(text: string) {
     throw new Error("引用内容过长，请选择较短的段落后提问。");
 }
 
-export function noteReference(
-  note: Note,
-  content = note.content,
-): ReadingReference {
-  validateQuoteText(content);
+export function noteReference(note: Note, content?: string): ReadingReference {
+  // 整篇笔记可以只有标题；主动选段仍须有实际文字。
+  if (content !== undefined) validateQuoteText(content);
   return {
     title: note.title,
-    content,
+    content: content ?? note.content,
     selection: null,
     quoteKind: "selection",
     note: { noteId: note.id, revision: note.revision },

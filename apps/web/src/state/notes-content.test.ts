@@ -207,43 +207,80 @@ describe("note content and source", () => {
       "已存在",
     );
   });
-  it("rejects invalid source, blank content and oversized content without changing existing records", () => {
+  it("rejects invalid source and oversized content without changing existing records", () => {
     const initial = createStudyFixture(),
       before = structuredClone(initial);
     expect(() =>
       createNote(initial, values, { ...source, pageNumber: 0 }, null),
     ).toThrow();
-    for (const content of ["  ", "a".repeat(100001)])
-      expect(() =>
-        createNote(initial, { ...values, content }, source, null),
-      ).toThrow("正文");
     expect(() =>
-      createNote(initial, { ...values, title: " " }, source, null),
-    ).toThrow("请输入笔记标题。");
+      createNote(
+        initial,
+        { ...values, content: "a".repeat(100001) },
+        source,
+        null,
+      ),
+    ).toThrow("正文");
+    expect(() =>
+      createNote(initial, { ...values, title: "line\nbreak" }, source, null),
+    ).toThrow("名称");
     expect(initial).toEqual(before);
   });
-  it("rejects empty edits with the same validation as creation and preserves the saved note", () => {
+  it("saves title-only notes and empty edits without changing identity or origins", () => {
     const initial = createStudyFixture();
     const note = initial.noteLibrary!.notes[0];
     const before = structuredClone(initial);
     for (const content of ["", " \n\t"]) {
-      expect(() =>
-        editNote(
-          initial,
-          note.id,
-          { title: note.title, content },
-          note.revision,
-        ),
-      ).toThrow("请输入笔记正文。");
-    }
-    expect(() =>
-      editNote(
+      const created = createNote(
+        initial,
+        { ...values, content },
+        null,
+        null,
+        "title-only",
+      );
+      expect(created.noteLibrary!.notes[0]).toMatchObject({
+        title: "指针",
+        content,
+      });
+      assertAppData(created);
+      const changed = editNote(
         initial,
         note.id,
-        { title: " ", content: note.content },
+        { title: note.title, content },
         note.revision,
-      ),
-    ).toThrow("请输入笔记标题。");
+      );
+      expect(changed.noteLibrary!.notes[0]).toMatchObject({
+        id: note.id,
+        title: note.title,
+        content,
+        origins: note.origins,
+        revision: note.revision + 1,
+      });
+      assertAppData(changed);
+    }
+    const automatic = createNote(
+      initial,
+      { ...values, title: " ", content: "\n# **正文标题**\n\n正文保持原样。" },
+      null,
+      null,
+      "auto-title",
+    );
+    expect(automatic.noteLibrary!.notes[0]).toMatchObject({
+      title: "正文标题",
+      content: "\n# **正文标题**\n\n正文保持原样。",
+    });
+    const blank = editNote(
+      initial,
+      note.id,
+      { title: "", content: "" },
+      note.revision,
+    );
+    expect(blank.noteLibrary!.notes[0]).toMatchObject({
+      id: note.id,
+      title: "未命名笔记",
+      content: "",
+      origins: note.origins,
+    });
     expect(initial).toEqual(before);
   });
   it("edits a note without rewriting its material origins", () => {

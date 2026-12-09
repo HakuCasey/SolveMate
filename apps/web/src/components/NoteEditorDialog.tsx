@@ -137,7 +137,7 @@ export function NoteEditorDialog({
             </button>
             <button
               className={styles.primary}
-              disabled={saving || !dirty}
+              disabled={saving}
               onClick={() => void save()}
             >
               {saving ? "正在保存…" : "保存笔记"}
