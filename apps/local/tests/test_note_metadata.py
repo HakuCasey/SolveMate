@@ -44,6 +44,25 @@ def test_shared_note_migration(fixture):
     assert migrate_note_metadata(changed) is changed
 
 
+def assert_preserved_with_new_defaults(actual, expected):
+    from solvemate_local.builtin_content import CATALOG
+
+    # 升级新增的安装内容单独核对；原笔记、草稿、会话及其他字段仍逐项完整比较。
+    notes = [entry["value"] for entry in CATALOG if entry["kind"] == "notes"]
+    skills = [entry["value"] for entry in CATALOG if entry["kind"] == "skills"]
+    assert actual["noteLibrary"]["notes"][-len(notes) :] == notes
+    assert actual["questionResearch"] == {
+        "source": None,
+        "conversationId": None,
+        "skills": skills,
+        "selectedSkillId": None,
+    }
+    retained = deepcopy(actual)
+    retained["noteLibrary"]["notes"] = retained["noteLibrary"]["notes"][: -len(notes)]
+    retained.pop("questionResearch")
+    assert retained == expected
+
+
 def legacy_database(root, value):
     value["schemaVersion"] = 3
     store = UserData(root)
@@ -65,7 +84,7 @@ def test_startup_migrates_once_and_retains_an_exact_backup(tmp_path):
     store.upgrade()
     current = store.state()
     assert current["revision"] == 8
-    assert current["value"] == upgrade_records(value)
+    assert_preserved_with_new_defaults(current["value"], upgrade_records(value))
     backups = list(
         (tmp_path / "backups").glob(f"before-records-v{RECORD_FORMAT}-*.json")
     )
@@ -134,7 +153,9 @@ def test_http_upgrade_waits_for_request_and_leaves_future_records_in_place(tmp_p
         )
         upgraded = client.post(endpoint + "/upgrade", json={})
         assert upgraded.status_code == 200
-        assert upgraded.json()["value"] == upgrade_records(value)
+        assert_preserved_with_new_defaults(
+            upgraded.json()["value"], upgrade_records(value)
+        )
         assert client.post(endpoint + "/upgrade", json={}).json() == upgraded.json()
     future = {**value, "schemaVersion": 99}
     with sqlite3.connect(tmp_path / "app.sqlite3") as conn:
@@ -284,7 +305,7 @@ def test_imported_source_labels_move_out_of_body_in_one_upgrade(tmp_path):
         expected["noteLibrary"]["notes"][0].update(
             content=body, sourceLabels=["原书第 2 页"]
         )
-        assert upgraded["value"] == expected
+        assert_preserved_with_new_defaults(upgraded["value"], expected)
         assert client.post(endpoint + "/upgrade", json={}).json() == upgraded
         assert client.get(endpoint).json() == upgraded
     backups = list(
