@@ -19,9 +19,7 @@ let initialLoad: Promise<AppData> | undefined;
 function loadInitialData(available: Course[], live: boolean): Promise<AppData> {
   const prepare = async (saved: AppData | null) => {
     if (saved) {
-      const upgraded = await initializeTeachingSkills(
-        initializeNotes(upgradeRobotCatalog(saved)),
-      );
+      const upgraded = initializeNotes(upgradeRobotCatalog(saved));
       try {
         validateContentReferences(upgraded, available);
       } catch (error) {

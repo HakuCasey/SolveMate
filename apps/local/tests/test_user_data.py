@@ -524,7 +524,15 @@ def test_native_session_ids_messages_and_historical_references_survive_migration
             "INSERT INTO state VALUES (1, ?, 1)", (user_data.encoded(value),)
         )
     store.upgrade()
-    assert store.state()["value"] == value
+    upgraded = store.state()["value"]
+    assert upgraded["noteLibrary"]["notes"][-1]["id"] == "builtin-note-svm"
+    assert [s["id"] for s in upgraded.pop("questionResearch")["skills"]] == [
+        "builtin-custom-ppt-generation",
+        "question-development",
+        "question-explanation",
+    ]
+    upgraded["noteLibrary"]["notes"] = upgraded["noteLibrary"]["notes"][:-1]
+    assert upgraded == value
     store.close()
     reopened = UserData(tmp_path)
     assert reopened.state()["value"]["conversations"][0] == conversation

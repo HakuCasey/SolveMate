@@ -41,6 +41,13 @@ if (!process.env.npm_execpath)
     "Run the desktop build with npm run desktop:package or npm run desktop:make.",
   );
 
+// 内置笔记、技能和模板说明必须与源文件一致，不能把过期目录打入安装包。
+await run(
+  process.execPath,
+  [join(root, "scripts/generate-ai-contracts.mjs"), "--check"],
+  { cwd: root },
+);
+
 await run(
   process.execPath,
   [process.env.npm_execpath, "run", "build", "--workspace", "@solvemate/web"],

@@ -34,7 +34,15 @@ def test_invalid_records_keep_the_service_available_and_refuse_overwrite(tmp_pat
             )
             db.execute("UPDATE state SET value=?", (encoded(data()),))
         assert client.post(f"{STATE}/upgrade", json={}).status_code == 200
-        assert client.get(STATE).json()["value"] == data()
+        recovered = client.get(STATE).json()["value"]
+        assert recovered["noteLibrary"]["notes"][-1]["id"] == "builtin-note-svm"
+        assert [s["id"] for s in recovered.pop("questionResearch")["skills"]] == [
+            "builtin-custom-ppt-generation",
+            "question-development",
+            "question-explanation",
+        ]
+        recovered["noteLibrary"]["notes"] = recovered["noteLibrary"]["notes"][:-1]
+        assert recovered == data()
 
 
 def test_existing_backup_can_restore_records_after_json_becomes_unreadable(tmp_path):

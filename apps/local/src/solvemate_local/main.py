@@ -163,7 +163,11 @@ def create_app(
 
         def open_resources():
             # 恢复与正常启动共用资源创建，路由始终读取当前服务对象。
-            app.state.user = UserData(user_root)
+            app.state.user = UserData(
+                user_root,
+                note_images_directory=uploads / "note-images",
+                workspace_directory=ai_directory / "workspace",
+            )
             app.state.note_images_directory = uploads / "note-images"
             if not app.state.user.is_initialized():
                 install_initial_note_images(app.state.note_images_directory)

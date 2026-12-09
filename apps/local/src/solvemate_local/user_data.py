@@ -216,7 +216,7 @@ def migrate_uploads(root):
 
 
 class UserData:
-    def __init__(self, root):
+    def __init__(self, root, *, note_images_directory=None, workspace_directory=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -246,6 +246,13 @@ class UserData:
                 "INSERT OR IGNORE INTO metadata VALUES ('storeId',?)",
                 (str(uuid.uuid4()),),
             )
+        from .builtin_content import BuiltinContent
+
+        self.builtins = BuiltinContent(
+            self.db,
+            note_images_directory or self.root / "uploads/note-images",
+            workspace_directory or self.root / "ai/workspace",
+        )
         self.store_id = self.db.execute(
             "SELECT value FROM metadata WHERE id='storeId'"
         ).fetchone()[0]
@@ -403,6 +410,7 @@ class UserData:
                 saved.get("schemaVersion") != RECORD_FORMAT
                 or upgrade_records(saved) is not saved
                 or bool(self.records.collection_root_changes())
+                or self.builtins.pending(upgrade_records(saved))
             )
 
     def upgrade(self, report=lambda _: None, ai_path=None):
@@ -460,7 +468,17 @@ class UserData:
                     or bool(self.records.collection_root_changes())
                 )
             )
-            if not (upgrade_app or upgrades_records or ai_pending):
+            builtin_value, builtin_versions, builtin_versions_changed = (
+                self.builtins.plan(upgrade_records(value))
+                if row is not None
+                else (None, {}, False)
+            )
+            upgrades_builtins = row is not None and (
+                builtin_versions_changed
+                or builtin_value != upgrade_records(value)
+                or self.builtins.needs_assets(builtin_value)
+            )
+            if not (upgrade_app or upgrades_records or ai_pending or upgrades_builtins):
                 finish_file_retirement(self.root, self.db)
                 return
             pending_rows = (
@@ -472,7 +490,9 @@ class UserData:
             report("backup")
             original = encoded(
                 {
-                    "appData": value if upgrade_app or upgrades_records else None,
+                    "appData": value
+                    if upgrade_app or upgrades_records or upgrades_builtins
+                    else None,
                     "pendingQuestions": pending_rows,
                     "aiTurns": turn_rows,
                 }
@@ -486,7 +506,7 @@ class UserData:
             )
             report("converting")
             deleted = retirement_ids(value, self.db, ai_db)
-            upgraded = upgrade_records(value) if row is not None else None
+            upgraded = builtin_value
             if upgraded is not None and deleted:
                 upgraded = clean_links(upgraded, deleted)
                 upgraded["conversations"] = [
@@ -501,7 +521,14 @@ class UserData:
             retire_database(self.db, deleted)
             if ai_db is not None:
                 retire_database(ai_db, deleted, ai=True)
-            if upgrade_app or upgrades_records or (deleted and upgraded is not None):
+            if upgraded is not None:
+                self.builtins.commit(upgraded, builtin_versions)
+            if (
+                upgrade_app
+                or upgrades_records
+                or upgrades_builtins
+                or (deleted and upgraded is not None)
+            ):
                 self.records.replace(upgraded, row["revision"] + 1)
                 if pending:
                     self.db.executemany(
@@ -526,6 +553,8 @@ class UserData:
                 "页面版本已过期，请更新应用后重试。", "client_outdated", 409
             )
         value = unify_locations(value)
+        if expected == 0:
+            value = self.builtins.normalize_initial(value)
         validate_data(value)
         serialized = encoded(value)
         with self.lock, self.db:
@@ -544,6 +573,10 @@ class UserData:
                     409,
                 )
             self._validate_transition(current["value"] or {}, value)
+            if current["value"] is None:
+                self.builtins.adopt_initial(value)
+            else:
+                self.builtins.track_state_deletions(current["value"], value)
             self.records.replace(value, expected + 1)
             return {"storeId": self.store_id, "revision": expected + 1, "value": value}
 
@@ -735,6 +768,7 @@ class UserData:
                 other_changes.append(repair)
                 changed = True
             self._check_workspace_changes(other_changes)
+            self.builtins.track_deletions(applied)
             if stage:
                 stage()
             if changed:

@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from .application_records import DATABASE_VERSION, ApplicationRecords
+from .builtin_content import BuiltinContent
 from .discovery_entries import restore_discovery_revisions, validate_discovery_entries
 from .discovery_favorites import validate_discovery_favorites
 from .file_exports import save_download_file, validate_filename
@@ -525,7 +526,12 @@ class Backups:
                     retire_database(ai_db, deleted, ai=True)
                 retire_database(db, deleted)
                 prepare_file_retirement(folder, db)
-                value = clean_links(upgrade_records(original), deleted)
+                records.create()
+                builtins = BuiltinContent(
+                    db, folder / "uploads/note-images", folder / "ai/workspace"
+                )
+                value, builtin_versions, _ = builtins.plan(upgrade_records(original))
+                value = clean_links(value, deleted)
                 value["conversations"] = [
                     c for c in value["conversations"] if c["id"] not in deleted
                 ]
@@ -535,7 +541,7 @@ class Backups:
                         **current_state["value"]["drafts"],
                     }
                 validate_data(value)
-                records.create()
+                builtins.commit(value, builtin_versions)
                 db.execute(f"PRAGMA user_version={DATABASE_VERSION}")
                 records.replace(value, row[1])
             db.execute(

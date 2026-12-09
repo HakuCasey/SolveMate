@@ -49,7 +49,11 @@ def test_v5_split_store_upgrade_and_repeat(tmp_path, monkeypatch, fail):
     assert not store.needs_upgrade()
     result = store._state()["value"]
     assert result["schemaVersion"] == RECORD_FORMAT
-    assert result["questionResearch"]["skills"] == [PPT_SKILL, SKILL]
+    assert result["questionResearch"]["skills"][:2] == [PPT_SKILL, SKILL]
+    assert [s["id"] for s in result["questionResearch"]["skills"][2:]] == [
+        "question-development",
+        "question-explanation",
+    ]
     assert "context" not in result["questionResearch"]
     result["questionResearch"]["skills"] = [SKILL]
     store.save(result, store._state()["revision"])
@@ -140,6 +144,7 @@ def test_unreachable_skill_chat_drafts_are_backed_up_and_recovered(
     }
     before = deepcopy(old)
     with store.db:
+        store.builtins.adopt_initial(old)
         store.records.replace(old, 7)
     assert store.needs_upgrade()
     if fail:
@@ -209,6 +214,7 @@ def test_retired_lecture_drafts_do_not_return_after_upgrade(
     }
     before = deepcopy(old)
     with store.db:
+        store.builtins.adopt_initial(old)
         store.records.replace(old, 7)
         store.db.execute(
             "INSERT INTO draft_writers VALUES (?, ?)",

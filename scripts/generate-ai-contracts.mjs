@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { format } from "prettier";
 import { compile } from "json-schema-to-typescript";
+import { builtinContent } from "./builtin-content.mjs";
 
 const root = new URL("../", import.meta.url);
 // Windows 检出或编辑器保存为 CRLF 时，换行差异不代表共享结构发生变化。
@@ -26,7 +27,10 @@ const output = await format(generated, {
   parser: "typescript",
   endOfLine: "lf",
 });
+const bundled = await builtinContent();
 const files = [
+  ["packages/contracts/builtin-content.generated.json", bundled],
+  ["apps/local/src/solvemate_local/schemas/builtin-content.json", bundled],
   [
     "apps/local/src/solvemate_local/schemas/study-policy.json",
     normalizeLineEndings(
