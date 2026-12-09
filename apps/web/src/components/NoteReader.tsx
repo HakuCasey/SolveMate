@@ -25,11 +25,7 @@ import type {
 } from "./NoteBodyEditor";
 import { uploadNoteImages } from "./note-images";
 import type { NoteMode } from "./note-format";
-import {
-  canSaveNoteDraft,
-  type NoteDraft,
-  type NoteDraftChange,
-} from "./useNoteDraft";
+import type { NoteDraft, NoteDraftChange } from "./useNoteDraft";
 import styles from "./NoteReader.module.css";
 
 const NoteBodyEditor = lazy(() => import("./NoteBodyEditor"));
@@ -148,9 +144,7 @@ export function NoteReader({
               <button
                 type="button"
                 className={styles.save}
-                disabled={
-                  draft.saving || insertingImage || !canSaveNoteDraft(draft)
-                }
+                disabled={draft.saving || insertingImage}
                 onClick={onSave}
               >
                 {draft.saving ? "保存中…" : "保存"}

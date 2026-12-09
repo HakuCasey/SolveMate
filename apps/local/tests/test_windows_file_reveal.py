@@ -1,0 +1,109 @@
+"""Windows 文件定位的原生边界，不通过 Explorer 退出码推测结果。"""
+
+import asyncio
+import ctypes
+from types import SimpleNamespace
+
+import pytest
+
+from solvemate_local import native_paths, system_paths
+from solvemate_local.user_data import UserDataError
+
+
+@pytest.fixture
+def shell_api(monkeypatch):
+    calls = []
+    status = {"initialize": 0, "parse": 0, "select": 0, "item": 0x123456789AB}
+
+    def initialize(*args):
+        calls.append(("initialize", args))
+        return status["initialize"]
+
+    def parse(path, context, result, attrs, output):
+        calls.append(("parse", path))
+        ctypes.cast(result, ctypes.POINTER(ctypes.c_void_p))[0] = status["item"]
+        return status["parse"]
+
+    def select(item, count, children, flags):
+        calls.append(("select", item.value, count, children, flags))
+        return status["select"]
+
+    def free(item):
+        calls.append(("free", item.value))
+
+    def uninitialize():
+        calls.append(("uninitialize",))
+
+    shell = SimpleNamespace(SHParseDisplayName=parse, SHOpenFolderAndSelectItems=select)
+    ole = SimpleNamespace(
+        CoInitializeEx=initialize, CoTaskMemFree=free, CoUninitialize=uninitialize
+    )
+    monkeypatch.setattr(
+        system_paths.ctypes,
+        "WinDLL",
+        lambda name, **kwargs: shell if name == "shell32" else ole,
+        raising=False,
+    )
+    return calls, status
+
+
+@pytest.mark.parametrize(
+    "name", ["Qwen-Drive-1.0 论文精读课件.pptx", "结果%20, 空格 & 括号(1).pptx"]
+)
+def test_full_unicode_path_reaches_shell_without_command_parsing(shell_api, name):
+    calls, _ = shell_api
+    path = "C:\\用户 文档\\SolveMate\\" + name
+    system_paths.windows_reveal_file(path)
+    assert calls == [
+        ("initialize", (None, 2)),
+        ("parse", path),
+        ("select", 0x123456789AB, 0, None, 0),
+        ("free", 0x123456789AB),
+        ("uninitialize",),
+    ]
+
+
+@pytest.mark.parametrize("phase", ["parse", "select"])
+def test_hresult_failure_is_not_reported_as_success_and_resources_are_freed(
+    shell_api, phase
+):
+    calls, status = shell_api
+    status[phase] = -2147024891  # E_ACCESSDENIED
+    with pytest.raises(OSError, match="0x80070005"):
+        system_paths.windows_reveal_file(r"C:\资料\结果.pptx")
+    assert calls[-2:] == [("free", 0x123456789AB), ("uninitialize",)]
+    if phase == "parse":
+        assert not any(c[0] == "select" for c in calls)
+
+
+@pytest.mark.parametrize("code,uninitialize", [(1, True), (-2147417850, False)])
+def test_existing_com_context_is_balanced(shell_api, code, uninitialize):
+    calls, status = shell_api
+    status["initialize"] = code
+    system_paths.windows_reveal_file(r"C:\资料\结果.pptx")
+    assert any(c[0] == "select" for c in calls)
+    assert any(c[0] == "uninitialize" for c in calls) is uninitialize
+
+
+def test_com_initialization_failure_stops_before_parse(shell_api):
+    calls, status = shell_api
+    status["initialize"] = -2147024891
+    with pytest.raises(OSError, match="CoInitializeEx"):
+        system_paths.windows_reveal_file(r"C:\结果.pptx")
+    assert calls == [("initialize", (None, 2))]
+
+
+def test_windows_reveal_keeps_failures_actionable(tmp_path, monkeypatch):
+    file = tmp_path / "课件.pptx"
+    file.write_bytes(b"pptx")
+    monkeypatch.setattr(native_paths, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(native_paths, "local_path", lambda target, workspace=None: file)
+
+    def fail(path):
+        raise OSError("SHOpenFolderAndSelectItems failed (HRESULT 0x80004005)")
+
+    monkeypatch.setattr(native_paths, "windows_reveal_file", fail)
+    with pytest.raises(UserDataError, match="复制文件路径") as error:
+        asyncio.run(native_paths.open_target(file.as_uri()))
+    assert error.value.code == "native_reveal_failed"
+    assert file.read_bytes() == b"pptx"

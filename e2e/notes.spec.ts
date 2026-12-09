@@ -1731,15 +1731,82 @@ test.describe("笔记空正文拦截、多窗口冲突保护与真实 PDF 导出
     await body.press("ControlOrMeta+A");
     await body.press("Backspace");
     await expect(body.locator("[data-slate-string]")).toHaveCount(0);
-    await expect(
-      reader.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
+    await reader.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(reader.getByRole("alert")).toHaveText("请输入笔记正文。");
+    const snapshot = await fetchInitializedState(page, headers);
+    expect(
+      snapshot.value.noteLibrary.notes.find(
+        (note: { title: string }) => note.title === title,
+      ).content,
+    ).toBe("待清空的笔记正文。");
     await body.fill("恢复后的正文");
     await reader.getByRole("button", { name: "保存", exact: true }).click();
     await expect(
       reader.getByRole("button", { name: "编辑笔记", exact: true }),
     ).toBeVisible();
     await expect(reader).toContainText("恢复后的正文");
+  });
+
+  test("NOTE-11 仅填标题、空白正文与空标题保存都有提示，补齐后可保存", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await nav(page, "笔记");
+    await page
+      .getByRole("region", { name: "笔记列表" })
+      .getByRole("button", { name: "新建笔记", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "新建笔记", exact: true })
+      .getByRole("button", { name: "开始编辑" })
+      .click();
+    const reader = page.getByRole("region", {
+      name: "笔记阅读区",
+      exact: true,
+    });
+    const title = reader.getByRole("textbox", {
+      name: "笔记标题",
+      exact: true,
+    });
+    const name = `标题保存 ${tag()}`;
+    const save = reader.getByRole("button", { name: "保存", exact: true });
+    await title.fill(name);
+    await save.click();
+    await expect(reader.getByRole("alert")).toHaveText("请输入笔记正文。");
+    await expect(title).toHaveValue(name);
+    await nav(page, "对话");
+    const exit = page.getByRole("alertdialog", { name: "笔记有未保存的修改" });
+    await exit.getByRole("button", { name: "保存并离开", exact: true }).click();
+    await expect(exit.getByRole("alert")).toHaveText("请输入笔记正文。");
+    await exit.getByRole("button", { name: "继续编辑", exact: true }).click();
+    await reader.getByRole("button", { name: "笔记显示选项" }).click();
+    await page.getByRole("radio", { name: "Markdown", exact: true }).check();
+    const source = reader.getByRole("textbox", {
+      name: "Markdown 源码",
+      exact: true,
+    });
+    await source.fill(" \n\t");
+    await save.click();
+    await expect(reader.getByRole("alert")).toHaveText("请输入笔记正文。");
+    await source.press("ControlOrMeta+A");
+    await page.keyboard.insertText("补齐后保存的正文。");
+    await title.fill(" ");
+    await save.click();
+    await expect(reader.getByRole("alert")).toHaveText("请输入笔记标题。");
+    await expect(source).toHaveText("补齐后保存的正文。");
+    await title.fill(name);
+    await save.click();
+    await expect(
+      reader.getByRole("heading", { name, exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    const snapshot = await fetchInitializedState(page, headers);
+    const saved = snapshot.value.noteLibrary.notes.filter(
+      (note: { title: string }) => note.title === name,
+    );
+    expect(saved).toHaveLength(1);
+    // Markdown 编辑器允许保留末尾换行；此处核对正文和重复创建，格式保真另有用例。
+    expect(saved[0].content.trimEnd()).toBe("补齐后保存的正文。");
   });
 
   test("DN-EXTRA-04 安装包生成含图、表格、中文及公式的 SVM 笔记 PDF", async ({

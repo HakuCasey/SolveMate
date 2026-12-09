@@ -93,7 +93,6 @@ export function SelectionNoteDialog({
               className={styles.primary}
               disabled={
                 saving ||
-                !content.trim() ||
                 (destination.kind === "new" && !destination.title.trim())
               }
               onClick={async () => {

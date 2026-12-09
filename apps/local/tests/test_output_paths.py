@@ -29,6 +29,11 @@ def native_calls(monkeypatch):
 
     monkeypatch.setattr(native_paths, "command", launch)
     monkeypatch.setattr(
+        native_paths,
+        "windows_reveal_file",
+        lambda path: calls.append(["shell-reveal", str(path)]),
+    )
+    monkeypatch.setattr(
         native_paths.os,
         "startfile",
         lambda target: calls.append(["startfile", target]),
@@ -47,9 +52,7 @@ def reveal_arguments(path):
         return ["open", *([] if path.is_dir() else ["-R"]), str(path)]
     if sys.platform == "win32":
         return (
-            ["startfile", str(path)]
-            if path.is_dir()
-            else ["explorer.exe", f"/select,{path}"]
+            ["startfile", str(path)] if path.is_dir() else ["shell-reveal", str(path)]
         )
     return ["xdg-open", str(path if path.is_dir() else path.parent)]
 
@@ -153,21 +156,16 @@ def test_file_folder_uri_relative_and_web_use_native_arguments(tmp_path, native_
         asyncio.run(native_paths.open_target(str(tmp_path / "missing")))
 
 
-def test_directory_picker_cancel_and_windows_select(tmp_path, monkeypatch):
-    calls = []
-
-    async def launch(argv, timeout=15):
-        calls.append(argv)
-        return ""
-
-    monkeypatch.setattr(native_paths, "command", launch)
+def test_directory_picker_cancel_and_windows_select(
+    tmp_path, monkeypatch, native_calls
+):
     for platform in ("darwin", "win32"):
         monkeypatch.setattr(native_paths, "sys", SimpleNamespace(platform=platform))
         assert asyncio.run(native_paths.choose_directory()) == ""
     file = tmp_path / "result.exe"
     file.write_text("never run", encoding="utf-8")
     asyncio.run(native_paths.open_target(str(file)))
-    assert calls[-1] == ["explorer.exe", f"/select,{file}"]
+    assert native_calls[-1] == ["shell-reveal", str(file)]
 
 
 @pytest.mark.parametrize(
@@ -421,6 +419,11 @@ def test_file_menu_distinguishes_open_and_reveal(tmp_path, monkeypatch, platform
     monkeypatch.setattr(native_paths, "sys", SimpleNamespace(platform=platform))
     monkeypatch.setattr(native_paths, "command", launch)
     monkeypatch.setattr(
+        native_paths,
+        "windows_reveal_file",
+        lambda path: calls.append(["shell-reveal", str(path)]),
+    )
+    monkeypatch.setattr(
         native_paths.os,
         "startfile",
         lambda target: calls.append(["startfile", target]),
@@ -431,7 +434,7 @@ def test_file_menu_distinguishes_open_and_reveal(tmp_path, monkeypatch, platform
         calls[-1]
         == {
             "darwin": ["open", "-R", str(file)],
-            "win32": ["explorer.exe", f"/select,{file}"],
+            "win32": ["shell-reveal", str(file)],
             "linux": ["xdg-open", str(tmp_path)],
         }[platform]
     )

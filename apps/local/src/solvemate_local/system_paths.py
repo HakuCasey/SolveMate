@@ -77,3 +77,58 @@ def documents_directory():
         )
         return Path(result.stdout.strip())
     return Path.home() / "Documents"
+
+
+def windows_reveal_file(path):
+    """用完整 Unicode 路径定位文件；Shell API 的 HRESULT 表示请求是否成功。"""
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    ole = ctypes.WinDLL("ole32", use_last_error=True)
+    ole.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    ole.CoInitializeEx.restype = ctypes.c_int32
+    ole.CoUninitialize.argtypes = []
+    ole.CoUninitialize.restype = None
+    ole.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole.CoTaskMemFree.restype = None
+    shell.SHParseDisplayName.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    shell.SHParseDisplayName.restype = ctypes.c_int32
+    shell.SHOpenFolderAndSelectItems.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_uint32,
+    ]
+    shell.SHOpenFolderAndSelectItems.restype = ctypes.c_int32
+
+    def checked(status, operation):
+        if ctypes.c_int32(status).value < 0:
+            raise OSError(f"{operation} failed (HRESULT 0x{status & 0xFFFFFFFF:08X})")
+
+    status = ole.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED
+    initialized = ctypes.c_int32(status).value >= 0
+    # 工作线程已由其他组件初始化时沿用其 COM 上下文，只释放本函数取得的引用。
+    if not initialized and status & 0xFFFFFFFF != 0x80010106:  # RPC_E_CHANGED_MODE
+        checked(status, "CoInitializeEx")
+    item = ctypes.c_void_p()
+    try:
+        checked(
+            shell.SHParseDisplayName(str(path), None, ctypes.byref(item), 0, None),
+            "SHParseDisplayName",
+        )
+        if not item.value:
+            raise OSError("SHParseDisplayName returned an empty item identifier")
+        # cidl=0 时传完整文件 PIDL，系统负责打开父目录并选中该文件。
+        checked(
+            shell.SHOpenFolderAndSelectItems(item, 0, None, 0),
+            "SHOpenFolderAndSelectItems",
+        )
+    finally:
+        if item.value:
+            ole.CoTaskMemFree(item)
+        if initialized:
+            ole.CoUninitialize()

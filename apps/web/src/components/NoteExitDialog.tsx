@@ -1,9 +1,5 @@
 import { AlertDialog } from "radix-ui";
-import {
-  canSaveNoteDraft,
-  type NoteDraft,
-  type NoteExitKind,
-} from "./useNoteDraft";
+import type { NoteDraft, NoteExitKind } from "./useNoteDraft";
 import styles from "./NoteManagement.module.css";
 
 export function NoteExitDialog({
@@ -48,9 +44,6 @@ export function NoteExitDialog({
               {draft.error}
             </p>
           )}
-          {kind !== "cancel" && !canSaveNoteDraft(draft) && (
-            <p>保存前请填写标题和正文。</p>
-          )}
           <div className={styles.actions}>
             <AlertDialog.Cancel disabled={draft.saving}>
               继续编辑
@@ -62,7 +55,7 @@ export function NoteExitDialog({
               <button
                 type="button"
                 className={styles.primary}
-                disabled={draft.saving || !canSaveNoteDraft(draft)}
+                disabled={draft.saving}
                 onClick={onSave}
               >
                 {draft.saving ? "保存中…" : `保存并${action}`}

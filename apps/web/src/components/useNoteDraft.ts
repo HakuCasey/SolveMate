@@ -22,10 +22,6 @@ type NoteExit = {
   proceed: (discardedNewId?: string) => void;
 };
 
-export function canSaveNoteDraft(draft: NoteDraft) {
-  return !!draft.title.trim() && !!draft.content.trim();
-}
-
 function isDirty(draft: NoteDraft) {
   return draft.kind === "edit"
     ? draft.title !== draft.original.title ||
@@ -108,7 +104,7 @@ export function useNoteDraft(
   }
 
   async function commit() {
-    if (!draft || writing.current || !canSaveNoteDraft(draft)) return;
+    if (!draft || writing.current) return;
     if (draft.kind === "edit" && !isDirty(draft)) {
       finish(false, exit);
       return;

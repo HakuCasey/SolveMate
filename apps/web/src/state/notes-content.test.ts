@@ -219,7 +219,31 @@ describe("note content and source", () => {
       ).toThrow("正文");
     expect(() =>
       createNote(initial, { ...values, title: " " }, source, null),
-    ).toThrow("名称");
+    ).toThrow("请输入笔记标题。");
+    expect(initial).toEqual(before);
+  });
+  it("rejects empty edits with the same validation as creation and preserves the saved note", () => {
+    const initial = createStudyFixture();
+    const note = initial.noteLibrary!.notes[0];
+    const before = structuredClone(initial);
+    for (const content of ["", " \n\t"]) {
+      expect(() =>
+        editNote(
+          initial,
+          note.id,
+          { title: note.title, content },
+          note.revision,
+        ),
+      ).toThrow("请输入笔记正文。");
+    }
+    expect(() =>
+      editNote(
+        initial,
+        note.id,
+        { title: " ", content: note.content },
+        note.revision,
+      ),
+    ).toThrow("请输入笔记标题。");
     expect(initial).toEqual(before);
   });
   it("edits a note without rewriting its material origins", () => {

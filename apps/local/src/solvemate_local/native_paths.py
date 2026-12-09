@@ -1,6 +1,7 @@
 """目录选择与系统打开集中处理；路径始终作为参数，不作为命令执行。"""
 
 import asyncio
+import logging
 import os
 import re
 import sys
@@ -8,7 +9,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .processes import process_options, stop_process_tree
+from .system_paths import windows_reveal_file
 from .user_data import UserDataError
+
+logger = logging.getLogger(__name__)
 
 
 async def command(argv, timeout=15):
@@ -188,7 +192,14 @@ async def open_target(target, workspace=None, action="reveal"):
         if path.is_dir():
             await asyncio.to_thread(os.startfile, str(path))
         else:
-            # Explorer 的 /select 参数让文件被定位，不会执行文件。
-            await command(["explorer.exe", f"/select,{path}"])
+            try:
+                async with asyncio.timeout(15):
+                    await asyncio.to_thread(windows_reveal_file, path)
+            except (OSError, TimeoutError) as error:
+                logger.exception("Windows file reveal failed.")
+                raise UserDataError(
+                    "无法在资源管理器中定位文件，请重试或复制文件路径手动打开。",
+                    "native_reveal_failed",
+                ) from error
     else:
         await command(["xdg-open", str(path if path.is_dir() else path.parent)])
