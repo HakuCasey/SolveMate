@@ -1701,11 +1701,12 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     });
   }
 
-  async function openNote(page: Page, title: string) {
+  async function openNote(page: Page, title: string, id?: string) {
     await nav(page, "笔记");
     const list = page.getByRole("region", { name: "笔记列表" });
     await list.getByRole("button", { name: "未分类", exact: true }).click();
-    await list.getByRole("button", { name: title, exact: true }).click();
+    const entry = id ? list.locator(`[data-reorder-id="${id}"]`) : list;
+    await entry.getByRole("button", { name: title, exact: true }).click();
   }
 
   async function nav(page: Page, name: string) {
@@ -1779,14 +1780,39 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     const name = `标题保存 ${tag()}`;
     const save = reader.getByRole("button", { name: "保存", exact: true });
     await title.fill(name);
+    let rejectSave = true;
+    await page.route("**/local-api/v1/user/records", async (route) => {
+      if (
+        rejectSave &&
+        route.request().method() === "PUT" &&
+        route.request().postData()?.includes(name)
+      ) {
+        rejectSave = false;
+        await route.fulfill({
+          status: 503,
+          json: { detail: "暂时无法保存测试笔记" },
+        });
+      } else await route.continue();
+    });
+    await save.click();
+    await expect(reader.getByRole("alert")).toBeVisible();
+    await expect(title).toHaveValue(name);
+    const failed = await fetchInitializedState(page, headers);
+    expect(
+      failed.value.noteLibrary.notes.some(
+        (note: { title: string }) => note.title === name,
+      ),
+    ).toBe(false);
     await save.click();
     await expect(
       reader.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
     let snapshot = await fetchInitializedState(page, headers);
-    const original = snapshot.value.noteLibrary.notes.find(
+    const created = snapshot.value.noteLibrary.notes.filter(
       (note: { title: string }) => note.title === name,
     );
+    expect(created).toHaveLength(1);
+    const original = created[0];
     expect(original.content).toBe("");
     await reader.getByRole("button", { name: "编辑笔记", exact: true }).click();
     const renamed = name + " 离开";
@@ -1847,6 +1873,364 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     await expect(
       reader.getByRole("heading", { name: "未命名笔记", exact: true }),
     ).toBeVisible();
+    snapshot = await fetchInitializedState(page, headers);
+    const blank = snapshot.value.noteLibrary.notes.find(
+      (note: { title: string; id: string }) =>
+        note.title === "未命名笔记" && note.id !== original.id,
+    );
+    expect(blank).toMatchObject({ content: "", revision: 1 });
+    await page.reload();
+    await openNote(page, "未命名笔记");
+    await expect(
+      reader.getByRole("heading", { name: "未命名笔记", exact: true }),
+    ).toBeVisible();
+    snapshot = await fetchInitializedState(page, headers);
+    expect(
+      snapshot.value.noteLibrary.notes.filter(
+        (note: { id: string }) => note.id === blank.id,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("NOTE-30 连点保存并在写入期间切换和关闭，不丢草稿或重复创建", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await nav(page, "笔记");
+    await page
+      .getByRole("region", { name: "笔记列表" })
+      .getByRole("button", { name: "新建笔记", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "新建笔记" })
+      .getByRole("button", { name: "开始编辑" })
+      .click();
+    const reader = page.getByRole("region", {
+      name: "笔记阅读区",
+      exact: true,
+    });
+    const name = `保存连点 ${tag()}`;
+    const title = reader.getByRole("textbox", {
+      name: "笔记标题",
+      exact: true,
+    });
+    await title.fill(name);
+    await reader
+      .getByRole("textbox", { name: "笔记正文", exact: true })
+      .fill("保存前最后输入");
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let writes = 0;
+    await page.route("**/local-api/v1/user/records", async (route) => {
+      if (
+        route.request().method() === "PUT" &&
+        route.request().postData()?.includes(name)
+      ) {
+        writes++;
+        await blocked;
+      }
+      await route.continue();
+    });
+    try {
+      const bounds = (await reader
+        .getByRole("button", { name: "保存", exact: true })
+        .boundingBox())!;
+      await page.mouse.dblclick(
+        bounds.x + bounds.width / 2,
+        bounds.y + bounds.height / 2,
+      );
+      await expect.poll(() => writes).toBe(1);
+      await expect(
+        reader.getByRole("button", { name: "保存中…", exact: true }),
+      ).toBeDisabled();
+      await nav(page, "对话");
+      await reader
+        .getByRole("button", { name: `关闭笔记：${name}`, exact: true })
+        .click();
+      await expect(title).toHaveValue(name);
+      await expect(
+        page.getByRole("alertdialog", { name: "笔记有未保存的修改" }),
+      ).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(
+      reader.getByRole("heading", { name, exact: true }),
+    ).toBeVisible();
+    const snapshot = await fetchInitializedState(page, headers);
+    const saved = snapshot.value.noteLibrary.notes.filter(
+      (note: { title: string }) => note.title === name,
+    );
+    expect(writes).toBe(1);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].content.trim()).toBe("保存前最后输入");
+    expect(saved[0].revision).toBe(1);
+  });
+
+  test("NOTE-31 清空后取消保留原文，保存失败后继续编辑只保存最新输入", async ({
+    page,
+  }) => {
+    const name = `取消与重试 ${tag()}`;
+    await addNote(page, name, "原始正文");
+    await page.goto("/");
+    await openNote(page, name);
+    const reader = page.getByRole("region", {
+      name: "笔记阅读区",
+      exact: true,
+    });
+    const title = reader.getByRole("textbox", {
+      name: "笔记标题",
+      exact: true,
+    });
+    const body = reader.getByRole("textbox", { name: "笔记正文", exact: true });
+    const edit = reader.getByRole("button", { name: "编辑笔记", exact: true });
+    await edit.click();
+    await title.fill("");
+    await body.fill("");
+    await reader.getByRole("button", { name: "取消", exact: true }).click();
+    const exit = page.getByRole("alertdialog", { name: "笔记有未保存的修改" });
+    await exit.getByRole("button", { name: "继续编辑", exact: true }).click();
+    await expect(title).toHaveValue("");
+    await expect(body).not.toContainText("原始正文");
+    await reader.getByRole("button", { name: "取消", exact: true }).click();
+    await exit.getByRole("button", { name: "放弃修改", exact: true }).click();
+    await expect(reader).toContainText("原始正文");
+    const before = await fetchInitializedState(page, headers);
+    const original = before.value.noteLibrary.notes.find(
+      (note: { title: string }) => note.title === name,
+    );
+    await edit.click();
+    await body.fill("不应在重试时保存这段旧草稿");
+    let reject = true;
+    await page.route("**/local-api/v1/user/records", async (route) => {
+      if (
+        reject &&
+        route.request().method() === "PUT" &&
+        route.request().postData()?.includes(original.id)
+      ) {
+        reject = false;
+        await route.fulfill({ status: 503, json: { detail: "测试写入失败" } });
+      } else await route.continue();
+    });
+    await nav(page, "对话");
+    await exit.getByRole("button", { name: "保存并离开", exact: true }).click();
+    await expect(exit.getByRole("alert")).toBeVisible();
+    await exit.getByRole("button", { name: "继续编辑", exact: true }).click();
+    await title.fill("");
+    await body.fill("重试前重新输入的正文");
+    await nav(page, "对话");
+    await exit.getByRole("button", { name: "保存并离开", exact: true }).click();
+    await expect(exit).toBeHidden();
+    await page.reload();
+    await openNote(page, "重试前重新输入的正文");
+    const after = await fetchInitializedState(page, headers);
+    expect(
+      after.value.noteLibrary.notes.find(
+        (note: { id: string }) => note.id === original.id,
+      ),
+    ).toMatchObject({
+      title: "重试前重新输入的正文",
+      revision: original.revision + 1,
+    });
+    expect(
+      after.value.noteLibrary.notes
+        .find((note: { id: string }) => note.id === original.id)
+        .content.trim(),
+    ).toBe("重试前重新输入的正文");
+  });
+
+  for (const editing of [false, true]) {
+    for (const changed of [false, true]) {
+      test(`NOTE-32 ${editing ? "编辑" : "新建"}笔记丢失回执后${changed ? "清空草稿并在确认失败后重试" : "直接重试"}，确认结果且不重复写入`, async ({
+        page,
+      }, info) => {
+        const name = `回执丢失 ${tag()}`;
+        if (editing) await addNote(page, name, "修改前的正文");
+        await page.goto("/");
+        if (editing) await openNote(page, name);
+        else {
+          await nav(page, "笔记");
+          await page
+            .getByRole("region", { name: "笔记列表" })
+            .getByRole("button", { name: "新建笔记", exact: true })
+            .click();
+          await page
+            .getByRole("dialog", { name: "新建笔记" })
+            .getByRole("button", { name: "开始编辑" })
+            .click();
+        }
+        const reader = page.getByRole("region", {
+          name: "笔记阅读区",
+          exact: true,
+        });
+        if (editing) {
+          await reader
+            .getByRole("button", { name: "编辑笔记", exact: true })
+            .click();
+          await reader
+            .getByRole("textbox", { name: "笔记正文", exact: true })
+            .fill("修改后的正文");
+        }
+        await reader
+          .getByRole("textbox", { name: "笔记标题", exact: true })
+          .fill(name);
+        let loseReply = true;
+        const attempts: unknown[] = [];
+        await page.route("**/local-api/v1/user/records", async (route) => {
+          if (
+            route.request().method() === "PUT" &&
+            route.request().postData()?.includes(name)
+          ) {
+            attempts.push(
+              route
+                .request()
+                .postDataJSON()
+                .changes.filter(
+                  (change: { kind: string }) => change.kind === "notes",
+                ),
+            );
+          }
+          if (
+            loseReply &&
+            route.request().method() === "PUT" &&
+            route.request().postData()?.includes(name)
+          ) {
+            loseReply = false;
+            const response = await route.fetch();
+            expect(response.ok()).toBe(true);
+            await route.abort("failed");
+          } else await route.continue();
+        });
+        const save = reader.getByRole("button", { name: "保存", exact: true });
+        await save.click();
+        await expect(reader.getByRole("alert")).toBeVisible();
+        const before = await fetchInitializedState(page, headers);
+        const saved = before.value.noteLibrary.notes.filter(
+          (note: { title: string }) => note.title === name,
+        );
+        expect(saved).toHaveLength(1);
+        const expectedTitle = changed ? "未命名笔记" : name;
+        if (changed) {
+          await reader
+            .getByRole("textbox", { name: "笔记标题", exact: true })
+            .fill("");
+          await reader
+            .getByRole("textbox", { name: "笔记正文", exact: true })
+            .fill("");
+          let rejectRead = true;
+          await page.route("**/local-api/v1/user/records?*", async (route) => {
+            if (rejectRead) {
+              rejectRead = false;
+              await route.fulfill({
+                status: 503,
+                json: { detail: "测试确认失败" },
+              });
+            } else await route.continue();
+          });
+          await save.click();
+          await expect(reader.getByRole("alert")).toContainText("测试确认失败");
+          await expect(
+            reader.getByRole("textbox", { name: "笔记标题", exact: true }),
+          ).toHaveValue("");
+          const retained = await fetchInitializedState(page, headers);
+          expect(
+            retained.value.noteLibrary.notes.find(
+              (note: { id: string }) => note.id === saved[0].id,
+            ),
+          ).toEqual(saved[0]);
+        }
+        try {
+          await save.click();
+          await expect(
+            reader.getByRole("heading", { name: expectedTitle, exact: true }),
+          ).toBeVisible();
+        } finally {
+          await info.attach("note-save-attempts", {
+            body: JSON.stringify(attempts, null, 2),
+            contentType: "application/json",
+          });
+        }
+        await page.reload();
+        await openNote(page, expectedTitle, saved[0].id);
+        const after = await fetchInitializedState(page, headers);
+        const reopened = after.value.noteLibrary.notes.filter(
+          (note: { id: string }) => note.id === saved[0].id,
+        );
+        expect(reopened).toHaveLength(1);
+        if (changed)
+          expect(reopened[0]).toMatchObject({
+            title: "未命名笔记",
+            content: "",
+            revision: saved[0].revision + 1,
+            origins: saved[0].origins,
+            createdAt: saved[0].createdAt,
+          });
+        else {
+          expect(reopened).toEqual(saved);
+          expect(attempts).toHaveLength(1);
+        }
+      });
+    }
+  }
+
+  test("NOTE-32 从资料记录笔记丢失回执后重试，来源和笔记本不重复创建", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await nav(page, "学科");
+    await page.getByRole("button", { name: /高等数学示例教材/ }).click();
+    await page.getByRole("button", { name: "双向引用", exact: true }).click();
+    await page.getByRole("button", { name: "记录笔记", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "记录笔记", exact: true });
+    const name = `来源回执 ${tag()}`;
+    const book = `回执笔记本 ${tag()}`;
+    await dialog.getByLabel("标题", { exact: true }).fill(name);
+    await dialog.getByRole("combobox", { name: "笔记本", exact: true }).click();
+    await page.getByRole("option", { name: "新建笔记本", exact: true }).click();
+    await dialog
+      .getByRole("textbox", { name: "新笔记本名称", exact: true })
+      .fill(book);
+    let loseReply = true;
+    let writes = 0;
+    await page.route("**/local-api/v1/user/records", async (route) => {
+      if (
+        route.request().method() === "PUT" &&
+        route.request().postData()?.includes(name)
+      ) {
+        writes++;
+        if (loseReply) {
+          loseReply = false;
+          expect((await route.fetch()).ok()).toBe(true);
+          await route.abort("failed");
+          return;
+        }
+      }
+      await route.continue();
+    });
+    const save = dialog.getByRole("button", { name: "保存笔记", exact: true });
+    await save.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    const before = await fetchInitializedState(page, headers);
+    const original = before.value.noteLibrary.notes.find(
+      (note: { title: string }) => note.title === name,
+    );
+    expect(original.origins).toHaveLength(1);
+    await save.click();
+    await expect(dialog).toBeHidden();
+    const after = await fetchInitializedState(page, headers);
+    expect(
+      after.value.noteLibrary.notes.filter(
+        (note: { title: string }) => note.title === name,
+      ),
+    ).toEqual([original]);
+    expect(
+      after.value.noteLibrary.notebooks.filter(
+        (notebook: { title: string }) => notebook.title === book,
+      ),
+    ).toHaveLength(1);
+    expect(writes).toBe(1);
   });
 
   test("DN-EXTRA-04 安装包生成含图、表格、中文及公式的 SVM 笔记 PDF", async ({

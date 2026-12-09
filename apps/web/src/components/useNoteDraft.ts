@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Note } from "@solvemate/contracts";
-import { EditGuard } from "../refresh/useEditRevision";
+import { NoteEdit } from "../state/note-edit";
 import { useUnsavedForm } from "../refresh/drafts";
 import type { NoteDestination } from "../state/notes";
 import type { NoteMode } from "./note-format";
@@ -11,8 +11,9 @@ export type NoteDraftChange = Partial<
 export type NoteDraft = Required<NoteDraftChange> & {
   id: string;
   saving: boolean;
+  edit: NoteEdit;
 } & (
-    | { kind: "edit"; original: Note; guard: EditGuard }
+    | { kind: "edit"; original: Note }
     | { kind: "new"; destination: NoteDestination }
   );
 
@@ -23,10 +24,13 @@ type NoteExit = {
 };
 
 function isDirty(draft: NoteDraft) {
-  return draft.kind === "edit"
-    ? draft.title !== draft.original.title ||
+  return (
+    draft.edit.needsConfirmation ||
+    (draft.kind === "edit"
+      ? draft.title !== draft.original.title ||
         draft.content !== draft.original.content
-    : !!draft.title || !!draft.content;
+      : !!draft.title || !!draft.content)
+  );
 }
 
 /** 页签持有已打开的编号，当前窗口只持有一份可编辑草稿。 */
@@ -55,7 +59,7 @@ export function useNoteDraft(
       original: note,
       title: note.title,
       content: note.content,
-      guard: new EditGuard(note.revision),
+      edit: new NoteEdit(note.id, note),
       saving: false,
       mode,
       error: "",
@@ -66,6 +70,7 @@ export function useNoteDraft(
     setDraft({
       id,
       kind: "new",
+      edit: new NoteEdit(id),
       destination,
       title: "",
       content: "",

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalDataController } from "./controller";
 import { LocalDataConflictError } from "./index";
 import { createStudyFixture } from "../data/__fixtures__/study";
+import { createNote, editNote, unclassifiedNotebookId } from "../state/notes";
+import { operations } from "../operations/store";
 
 function deferred() {
   let resolve!: () => void;
@@ -11,6 +13,61 @@ function deferred() {
   return { promise, resolve };
 }
 afterEach(() => vi.restoreAllMocks());
+it.each(["confirmed", "different", "missing"])(
+  "reconciles retained writes only when the complete saved result is confirmed (%s)",
+  async (result) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const original = createStudyFixture();
+    let stored = original;
+    const forget = vi.fn(async () => {});
+    const controller = new LocalDataController({
+      load: async () => stored,
+      refresh: async () => ({ value: stored }),
+      save: async (value) => {
+        stored = value;
+        throw new Error("Reply lost");
+      },
+      forget,
+    });
+    controller.initialize(original);
+    await expect(
+      controller.commit((data) =>
+        createNote(
+          data,
+          {
+            title: "回执测试",
+            content: "已写入",
+            notebookId: unclassifiedNotebookId,
+          },
+          null,
+          null,
+          `note-${result}`,
+        ),
+      ),
+    ).rejects.toThrow("Reply lost");
+    expect(controller.snapshot().recoveries).toHaveLength(1);
+    if (result === "different")
+      stored = editNote(
+        stored,
+        `note-${result}`,
+        { title: "回执测试", content: "其他窗口已修改" },
+        1,
+      );
+    if (result === "missing") stored = original;
+    // 与本次写入无关的设置变化不会使已确认的笔记再次报错。
+    stored = { ...stored, settings: { ...stored.settings, fontSize: 19 } };
+    await controller.refresh();
+    expect(controller.snapshot().recoveries).toHaveLength(
+      result === "confirmed" ? 0 : 1,
+    );
+    expect(forget).toHaveBeenCalledTimes(result === "confirmed" ? 1 : 0);
+    expect(
+      operations
+        .snapshot()
+        .failures.some((item) => item.targetId === `note-${result}`),
+    ).toBe(result !== "confirmed");
+  },
+);
 describe("saved metadata transactions", () => {
   it("publishes configuration only after saving and preserves events arriving during the save", async () => {
     const gate = deferred(),

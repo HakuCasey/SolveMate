@@ -86,6 +86,7 @@ export function NoteEditorDialog({
           <label>
             标题
             <input
+              disabled={saving}
               value={value.title}
               placeholder="为笔记起一个标题"
               onChange={(event) =>
@@ -118,6 +119,7 @@ export function NoteEditorDialog({
           <label>
             正文
             <textarea
+              disabled={saving}
               value={value.content}
               maxLength={100000}
               placeholder="写下你的理解、疑问或想法，支持 Markdown。"

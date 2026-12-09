@@ -131,6 +131,30 @@ export class LocalDataController {
     if (this.locked) this.refreshWanted = true;
     else dataRefresh.recover(error, ["records"]);
   }
+  private confirmRetainedCommits(latest: AppData) {
+    const confirmed = new Set<string>();
+    for (const [key, id] of this.failedCommits) {
+      const retained = this.state.recoveries.find((item) => item.id === id);
+      if (!retained) continue;
+      const changes = recordChanges(retained.base, retained.value);
+      // 逐项核对完整写入结果；无关更新可以保留，部分写入或内容不同不能算成功。
+      if (!dataEqual(applyRecords(latest, changes), latest)) continue;
+      this.failedCommits.delete(key);
+      operations.resolve(key);
+      confirmed.add(id);
+      void this.storage
+        .forget?.(id)
+        .catch((error) =>
+          logError("Failed to remove a confirmed recovery snapshot.", error),
+        );
+    }
+    if (confirmed.size)
+      this.publish({
+        recoveries: this.state.recoveries.filter(
+          (item) => !confirmed.has(item.id),
+        ),
+      });
+  }
   private persist(data: AppData, transactional = false, previous?: AppData) {
     if (!this.base)
       return Promise.reject(
@@ -575,6 +599,7 @@ export class LocalDataController {
           return;
         }
         if (!latest) throw new Error("暂时无法读取用户数据，当前内容仍保留。");
+        this.confirmRetainedCommits(latest);
         const result =
           dirty || this.state.conflicts.length
             ? mergeData(this.base, working, latest)

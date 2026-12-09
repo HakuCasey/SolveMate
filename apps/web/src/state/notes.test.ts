@@ -85,7 +85,7 @@ describe("notebook and note metadata", () => {
         saved,
         {
           title: "新笔记",
-          content: "",
+          content: "字".repeat(100001),
           notebookId: unclassifiedNotebookId,
           destination: { kind: "new", title: "草稿笔记本" },
         },
@@ -93,7 +93,7 @@ describe("notebook and note metadata", () => {
         null,
         "note-draft",
       ),
-    ).toThrow("笔记正文");
+    ).toThrow("笔记正文最多支持");
     expect(
       saved.noteLibrary!.notebooks.some((book) => book.title === "草稿笔记本"),
     ).toBe(false);
@@ -140,6 +140,40 @@ describe("notebook and note metadata", () => {
     expect(initializeNotes(data)).toBe(data);
     expect(data.noteLibrary?.notes).toEqual([]);
     expect(old.noteLibrary).toBeUndefined();
+  });
+  it("derives a cleared name from the body and keeps empty notes unnamed", () => {
+    const initial = createNote(
+      createStudyFixture(),
+      {
+        title: "原名",
+        content: "# **正文标题**\n\n正文不变",
+        notebookId: unclassifiedNotebookId,
+      },
+      null,
+      null,
+      "rename-empty",
+    );
+    const renamed = renameNote(initial, "rename-empty", " ", 1);
+    expect(renamed.noteLibrary!.notes[0]).toEqual({
+      ...initial.noteLibrary!.notes[0],
+      title: "正文标题",
+      revision: 2,
+      updatedAt: expect.any(Number),
+    });
+    const cleared = editNote(
+      renamed,
+      "rename-empty",
+      { title: "", content: "" },
+      2,
+    );
+    const unnamed = renameNote(cleared, "rename-empty", "", 3);
+    expect(unnamed.noteLibrary!.notes[0]).toEqual({
+      ...cleared.noteLibrary!.notes[0],
+      title: "未命名笔记",
+      revision: 4,
+      updatedAt: expect.any(Number),
+    });
+    expect(initial.noteLibrary!.notes[0].title).toBe("原名");
   });
   it("renames stable objects and rejects empty, duplicate, system and stale edits", () => {
     const initial = createStudyFixture();

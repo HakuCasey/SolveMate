@@ -287,9 +287,9 @@ it("commits a complete import in order and retries a confirmed write using the s
   expect(() =>
     importNotes(data, unclassifiedNotebookId, [
       entries[0],
-      { ...entries[1], content: "" },
+      { ...entries[1], content: "字".repeat(100001) },
     ]),
-  ).toThrow();
+  ).toThrow("笔记正文最多支持");
   expect(data.noteLibrary!.notes.every(({ id }) => id !== entries[0].id)).toBe(
     true,
   );

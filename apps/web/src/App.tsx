@@ -68,14 +68,13 @@ import {
   applyNoteAction,
   noteTags,
   customNoteTagIds,
-  createNote,
-  editNote,
   importNotes,
   unclassifiedNotebookId,
   validateNoteDestination,
   type NoteDestination,
 } from "./state/notes";
 import { LearningRelations, LearningMaterial } from "./reading/relations";
+import { NoteEdit } from "./state/note-edit";
 import { RelatedLearning } from "./components/RelatedLearning";
 import {
   NoteEditorDialog,
@@ -507,13 +506,16 @@ function Workspace({ content }: { content: OfficialContent }) {
   );
   const [selectionNote, setSelectionNote] = useState<{
     id: string;
+    edit: NoteEdit;
     reference: ReadingReference;
     initialContent?: string;
   } | null>(null);
   const [messageFocus, setMessageFocus] = useState<
     { id: string; request: number; conversationId: string } | undefined
   >();
-  const [noteEditor, setNoteEditor] = useState<NoteEditorTarget | null>(null);
+  const [noteEditor, setNoteEditor] = useState<
+    (NoteEditorTarget & { edit: NoteEdit }) | null
+  >(null);
   const [subjectAction, setSubjectAction] = useState<SubjectAction | null>(
     null,
   );
@@ -556,34 +558,27 @@ function Workspace({ content }: { content: OfficialContent }) {
   const researchTabs = useOpenTabs<MaterialLocation>(readingDocumentKey);
   const noteTabs = useOpenTabs(noteTabKey);
   const [selectedNotebookId, setSelectedNotebookId] = useNotebookSelection();
+  async function saveNoteChanges(
+    edit: NoteEdit,
+    change: (previous: AppData) => AppData,
+  ) {
+    if (edit.needsConfirmation) await retryRead();
+    return saveChanges(change);
+  }
   const noteEdit = useNoteDraft(
     async (draft) => {
       const { id, title, content } = draft;
+      const saved = await saveNoteChanges(draft.edit, (previous) =>
+        draft.edit.prepare(previous, {
+          title,
+          content,
+          notebookId: unclassifiedNotebookId,
+          ...(draft.kind === "new" ? { destination: draft.destination } : {}),
+        }),
+      );
       if (draft.kind === "new") {
-        const saved = await saveChanges((previous) =>
-          createNote(
-            previous,
-            {
-              title,
-              content,
-              notebookId: unclassifiedNotebookId,
-              destination: draft.destination,
-            },
-            null,
-            null,
-            id,
-          ),
-        );
         setSelectedNotebookId(
           saved.noteLibrary!.notes.find((note) => note.id === id)!.notebookId,
-        );
-      } else {
-        const revision = readData()?.noteLibrary?.notes.find(
-          (item) => item.id === id,
-        )?.revision;
-        draft.guard.check(revision);
-        await saveChanges((previous) =>
-          editNote(previous, id, { title, content }, revision!),
         );
       }
       showSaved("笔记已保存");
@@ -1121,8 +1116,10 @@ function Workspace({ content }: { content: OfficialContent }) {
     leaveNoteReader(() => selectMaterial(toMaterialLocation(source)));
   }
   function startNote(source: LearningLocation) {
+    const id = `note-${crypto.randomUUID()}`;
     setNoteEditor({
-      id: `note-${crypto.randomUUID()}`,
+      id,
+      edit: new NoteEdit(id),
       source: structuredClone(source),
     });
   }
@@ -2713,13 +2710,15 @@ function Workspace({ content }: { content: OfficialContent }) {
   return (
     <SelectionActionsProvider
       onChat={addReference}
-      onNote={(reference, initialContent) =>
+      onNote={(reference, initialContent) => {
+        const id = `note-${crypto.randomUUID()}`;
         setSelectionNote({
-          id: `note-${crypto.randomUUID()}`,
+          id,
+          edit: new NoteEdit(id),
           reference: structuredClone(reference),
           initialContent,
-        })
-      }
+        });
+      }}
     >
       <main className={styles.app} data-view={view}>
         <ConversationLimitDialog
@@ -3250,7 +3249,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             onSave={async (destination, content) => {
               const { reference, id } = selectionNote;
               const source = reference.material ?? reference.selection;
-              await saveChanges((previous) => {
+              await saveNoteChanges(selectionNote.edit, (previous) => {
                 const original = reference.message
                   ? previous.conversations.find(
                       (item) => item.id === reference.message!.conversationId,
@@ -3266,7 +3265,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                       new OfficialLibrary(readSnapshot(), previous),
                     )
                   : null;
-                return createNote(
+                return selectionNote.edit.prepare(
                   previous,
                   {
                     title: "",
@@ -3277,10 +3276,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                         : "notebook-unclassified",
                     destination,
                   },
-                  source,
-                  material?.subjectId ?? null,
-                  id,
-                  reference,
+                  { source, subjectId: material?.subjectId ?? null, reference },
                 );
               });
               if (isNotesView) openNote(id);
@@ -3302,7 +3298,7 @@ function Workspace({ content }: { content: OfficialContent }) {
             onClose={() => setNoteEditor(null)}
             onSave={async (value) => {
               const target = noteEditor;
-              await saveChanges((previous) => {
+              await saveNoteChanges(target.edit, (previous) => {
                 const official = new OfficialLibrary(readSnapshot(), previous);
                 const material = target.source
                   ? new LearningMaterial(
@@ -3312,13 +3308,10 @@ function Workspace({ content }: { content: OfficialContent }) {
                       official,
                     )
                   : null;
-                return createNote(
-                  previous,
-                  value,
-                  target.source,
-                  material?.subjectId ?? null,
-                  target.id,
-                );
+                return target.edit.prepare(previous, value, {
+                  source: target.source,
+                  subjectId: material?.subjectId ?? null,
+                });
               });
               openNote(target.id);
               showSaved("笔记已保存");
