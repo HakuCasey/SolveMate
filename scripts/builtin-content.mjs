@@ -34,10 +34,9 @@ export async function builtinContent() {
       id: "builtin-note-svm",
       notebookId: "notebook-unclassified",
       title: "支持向量机：从间隔到分类",
-      content: await readFile(
-        new URL("apps/web/src/data/svm-note.md", root),
-        "utf8",
-      ),
+      content: (
+        await readFile(new URL("apps/web/src/data/svm-note.md", root), "utf8")
+      ).replace(/\r\n/g, "\n"),
       tagIds: [],
       revision: 1,
       createdAt: null,

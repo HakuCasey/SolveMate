@@ -24,6 +24,8 @@ const outputs = [
   "apps/local/src/solvemate_local/schemas/conversation-limits.json",
   "apps/local/src/solvemate_local/schemas/ppt-generation.json",
   "apps/local/src/solvemate_local/schemas/study-policy.json",
+  "packages/contracts/builtin-content.generated.json",
+  "apps/local/src/solvemate_local/schemas/builtin-content.json",
 ];
 const sources = [
   "packages/contracts/ppt-generation.json",
@@ -33,6 +35,9 @@ const sources = [
   "packages/contracts/ai-metadata.schema.json",
   "packages/contracts/legacy/ai-metadata-v2.schema.json",
   "packages/contracts/app-data.schema.json",
+  "data/tools/question-development.json",
+  "data/tools/question-explanation.json",
+  "apps/web/src/data/svm-note.md",
 ];
 
 async function fixture(t) {
@@ -43,6 +48,10 @@ async function fixture(t) {
     join(root, "scripts/generate-ai-contracts.mjs"),
     join(directory, "scripts/generate-ai-contracts.mjs"),
   );
+  await copyFile(
+    join(root, "scripts/builtin-content.mjs"),
+    join(directory, "scripts/builtin-content.mjs"),
+  );
   // 使用目录联接兼容 Windows；脚本与输入均为副本，不改动项目的真实文件。
   await symlink(
     join(root, "node_modules"),
@@ -51,6 +60,14 @@ async function fixture(t) {
   );
   for (const path of sources) {
     await mkdir(dirname(join(directory, path)), { recursive: true });
+    if (
+      path === "packages/contracts/ppt-generation.json" ||
+      path.startsWith("data/tools/") ||
+      path.endsWith(".md")
+    ) {
+      await copyFile(join(root, path), join(directory, path));
+      continue;
+    }
     await writeFile(
       join(directory, path),
       JSON.stringify(
@@ -143,4 +160,15 @@ test("real schema-copy changes are rejected for current and legacy formats", asy
     assert.equal(run().status, 0);
     assert.equal(run("--check").status, 0);
   }
+});
+
+test("changed built-in source is rejected until its catalog is regenerated", async (t) => {
+  const { directory, run } = await fixture(t);
+  const source = join(directory, "apps/web/src/data/svm-note.md");
+  await writeFile(source, (await readFile(source, "utf8")) + "\n新增正文\n");
+  const checked = run("--check");
+  assert.notEqual(checked.status, 0);
+  assert.match(checked.stderr, /builtin-content/);
+  assert.equal(run().status, 0);
+  assert.equal(run("--check").status, 0);
 });
