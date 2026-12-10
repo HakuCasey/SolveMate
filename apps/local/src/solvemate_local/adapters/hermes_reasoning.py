@@ -44,16 +44,19 @@ async def _run(argv, env, request=None):
         env=env,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
         limit=1024 * 1024,
         **process_options(),
     )
     try:
-        output, _ = await asyncio.wait_for(
+        output, errors = await asyncio.wait_for(
             process.communicate(json.dumps(request).encode() if request else None), 20
         )
         if process.returncode or len(output) > 1024 * 1024:
-            raise ValueError("Hermes control failed")
+            detail = errors.decode("utf-8", "replace")[-2000:].strip()
+            raise ValueError(
+                "Hermes control failed" + (f": {detail}" if detail else "")
+            )
         return output.decode("utf-8")
     except TimeoutError as error:
         raise ConnectionError(

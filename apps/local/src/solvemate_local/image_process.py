@@ -37,7 +37,7 @@ async def run_image_process(action, folder, value, cwd, timeout, *, base=None):
             cwd=cwd,
             env=environment,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
             **process_options(),
         )
     )
@@ -59,7 +59,7 @@ async def run_image_process(action, folder, value, cwd, timeout, *, base=None):
         await stop(await launch)
         raise
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), timeout)
-        return process.returncode, output
+        output, errors = await asyncio.wait_for(process.communicate(), timeout)
+        return process.returncode, output, errors
     finally:
         await stop(process)

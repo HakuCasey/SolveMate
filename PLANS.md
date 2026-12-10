@@ -27,6 +27,7 @@
 ### 已知暂缓项
 
 - [ ] **F-14 子弹窗 Esc 透传**：子弹窗刚打开时按 Escape 可能关闭父弹窗（用户决定暂不处理，对应回归在 `e2e/settings-backup-data.spec.ts` 中标记跳过）。
+- [ ] **OCR 阶段临时目录仍建在资料文件夹内**：`apps/local/src/solvemate_local/image_ocr.py` 中 `tempfile.TemporaryDirectory(prefix="ocr-work-", dir=folder)` 与 `run_image_process(..., cwd=base.parent)` 仍使用含 64 位版本哈希的长路径。应用自身的 Python OCR worker（pypdf/CV2）不触发 LibreOffice 的栈溢出，实测长路径下 OCR 可正常完成，故暂不改；为一致性与防御，后续统一迁到用户数据根目录。
 
 ## 后续候选事项
 

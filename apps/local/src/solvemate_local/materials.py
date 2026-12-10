@@ -366,7 +366,7 @@ class Materials:
             raise MaterialError(
                 "原文件与保存的版本不一致，请重新导入。", "original_changed", 409
             )
-        with tempfile.TemporaryDirectory(prefix="processing-", dir=base.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix="processing-", dir=self.user.root) as tmp:
             temporary = Path(tmp)
             try:
                 if info["originalAssetId"] == "images.json":

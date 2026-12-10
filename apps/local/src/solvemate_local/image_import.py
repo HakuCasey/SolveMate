@@ -105,7 +105,7 @@ async def assemble_images(manifest, stage):
             "原图记录无法读取，请恢复文件或重新导入。", "image_manifest_invalid"
         ) from error
     await asyncio.to_thread(validate_images, manifest.parent / "images", pages)
-    code, output = await run_image_process(
+    code, output, errors = await run_image_process(
         "compose", manifest.parent / "images", len(pages), stage, 90
     )
     if code == 2:
@@ -113,10 +113,15 @@ async def assemble_images(manifest, stage):
         raise MaterialError(
             f"第 {number} 张图片无法读取或像素过大，请更换后重新导入。",
             "image_invalid",
+            detail=(errors or b"").decode("utf-8", "replace").strip()[-2000:] or None,
         )
     pdf = stage / "merged.pdf"
     if code or not pdf.is_file():
-        raise MaterialError("未能合成 PDF，请重试。", "image_merge_failed")
+        raise MaterialError(
+            "未能合成 PDF，请重试。",
+            "image_merge_failed",
+            detail=(errors or b"").decode("utf-8", "replace").strip()[-2000:] or None,
+        )
     if pdf.stat().st_size > MAX_BYTES:
         raise MaterialError(
             "合成的 PDF 超过 100 MiB，请减少图片后重试。", "image_pdf_too_large"

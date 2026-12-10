@@ -101,7 +101,7 @@ class ExportMarkup(HTMLParser):
         self.handle_starttag(tag, attrs)
 
 
-async def render_pdf(html, timeout=45, *, title="笔记本"):
+async def render_pdf(html, timeout=45, *, title="笔记本", diagnostics=None):
     ExportMarkup().feed(html)
     executable = find_pdf_browser()
     # CSP 在正文之前生效，导出只使用内嵌字体与本机字体，禁止脚本、外部文件和网络资源。
@@ -133,47 +133,79 @@ async def render_pdf(html, timeout=45, *, title="笔记本"):
             "--print-to-pdf=" + str(result),
             source.as_uri(),
         ]
+        stderr_path = directory / "browser-stderr.log"
+        stderr_file = open(stderr_path, "wb")
+
+        def detail():
+            # 打印程序失败时把 stderr 尾部写进诊断日志，便于用户反馈排查。
+            stderr_file.flush()
+            try:
+                text = stderr_path.read_bytes().decode("utf-8", "replace").strip()
+            except OSError:
+                return ""
+            return text[-2000:]
+
         try:
-            process = await asyncio.create_subprocess_exec(
-                *args,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                **process_options(),
-            )
-        except OSError as error:
-            raise UserDataError(
-                "无法启动 PDF 打印程序，请检查安装和执行权限后重试。",
-                "pdf_start_failed",
-                422,
-            ) from error
-        try:
-            await asyncio.wait_for(process.wait(), timeout)
-            if (
-                process.returncode
-                or not result.is_file()
-                or result.stat().st_size > 128 * 1024 * 1024
-            ):
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    *args,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=stderr_file,
+                    **process_options(),
+                )
+            except OSError as error:
                 raise UserDataError(
-                    "PDF 未能生成，请重试或分批整理笔记后导出。",
-                    "pdf_export_failed",
+                    "无法启动 PDF 打印程序，请检查安装和执行权限后重试。",
+                    "pdf_start_failed",
                     422,
-                )
-            data = result.read_bytes()
-            if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
+                ) from error
+            try:
+                await asyncio.wait_for(process.wait(), timeout)
+                if (
+                    process.returncode
+                    or not result.is_file()
+                    or result.stat().st_size > 128 * 1024 * 1024
+                ):
+                    if diagnostics:
+                        diagnostics.record(
+                            "pdf_export",
+                            "pdf_export_failed",
+                            detail=detail() or None,
+                            returncode=process.returncode,
+                        )
+                    raise UserDataError(
+                        "PDF 未能生成，请重试或分批整理笔记后导出。",
+                        "pdf_export_failed",
+                        422,
+                    )
+                data = result.read_bytes()
+                if not data.startswith(b"%PDF-") or not data.rstrip().endswith(
+                    b"%%EOF"
+                ):
+                    if diagnostics:
+                        diagnostics.record(
+                            "pdf_export", "pdf_export_invalid", detail=detail() or None
+                        )
+                    raise UserDataError(
+                        "打印程序未返回有效的 PDF，请重试。", "pdf_export_failed", 422
+                    )
+                return data
+            except TimeoutError as error:
+                if diagnostics:
+                    diagnostics.record("pdf_export", "pdf_export_timeout")
                 raise UserDataError(
-                    "打印程序未返回有效的 PDF，请重试。", "pdf_export_failed", 422
-                )
-            return data
-        except TimeoutError as error:
-            raise UserDataError(
-                "生成 PDF 超时，笔记内容保留，请稍后重试。", "pdf_export_timeout", 504
-            ) from error
+                    "生成 PDF 超时，笔记内容保留，请稍后重试。",
+                    "pdf_export_timeout",
+                    504,
+                ) from error
+            finally:
+                if process.returncode is None:
+                    await stop_process_tree(
+                        process, getattr(signal, "SIGKILL", signal.SIGTERM)
+                    )
+                    await process.wait()
         finally:
-            if process.returncode is None:
-                await stop_process_tree(
-                    process, getattr(signal, "SIGKILL", signal.SIGTERM)
-                )
-                await process.wait()
+            stderr_file.close()
 
 
 class NotebookPdf(RequestModel):
@@ -215,7 +247,13 @@ async def notebook_pdf(body: NotebookPdf, request: Request):
         )
     async with lock:
         # 标题从已核对版本的笔记本读取，不接受网页另传一份名称。
-        task = asyncio.create_task(render_pdf(body.html, title=notebook["title"]))
+        task = asyncio.create_task(
+            render_pdf(
+                body.html,
+                title=notebook["title"],
+                diagnostics=request.app.state.diagnostics,
+            )
+        )
         try:
             while not task.done():
                 await asyncio.wait({task}, timeout=0.25)

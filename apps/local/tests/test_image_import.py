@@ -52,7 +52,7 @@ def test_import_failure_and_idempotency(tmp_path, monkeypatch):
     async def blank(_action, _source, _page, _stage, _timeout):
         while not allow_finish.is_set():
             await asyncio.sleep(0.01)
-        return 0, b""
+        return 0, b"", b""
 
     monkeypatch.setattr(image_ocr, "run_image_process", blank)
     app = create_app(tmp_path / "ai", materials_directory=tmp_path / "uploads")
@@ -95,14 +95,14 @@ def test_ocr_failed_page_stop_and_restart(tmp_path, monkeypatch):
     async def ocr(_action, source, page, stage, _timeout):
         attempts.append(page)
         if page == 2 and attempts.count(2) == 1:
-            return 1, b""
+            return 1, b"", b""
         if page == 3 and not allow_finish.is_set():
             try:
                 await asyncio.sleep(60)
             finally:
                 interrupted.set()
         PdfWriter(clone_from=source).write(stage / "ocr.pdf")
-        return 0, b""
+        return 0, b"", b""
 
     monkeypatch.setattr(image_ocr, "run_image_process", ocr)
     app = create_app(tmp_path / "ai", materials_directory=tmp_path / "uploads")
@@ -163,7 +163,7 @@ def test_redo_keeps_reader_available_and_refreshes_page_text(tmp_path, monkeypat
             while not allow_redo.is_set():
                 await asyncio.sleep(0.01)
             if fail_redo.is_set():
-                return 1, b""
+                return 1, b"", b""
         writer = PdfWriter(clone_from=source)
         replacement = io.BytesIO()
         paper = canvas.Canvas(replacement)
@@ -173,7 +173,7 @@ def test_redo_keeps_reader_available_and_refreshes_page_text(tmp_path, monkeypat
         writer.pages[page - 1].replace_contents(None)
         writer.pages[page - 1].merge_page(PdfReader(replacement).pages[0])
         writer.write(stage / "ocr.pdf")
-        return 0, b""
+        return 0, b"", b""
 
     monkeypatch.setattr(image_ocr, "run_image_process", recognize)
     app = create_app(tmp_path / "ai", materials_directory=tmp_path / "uploads")

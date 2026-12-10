@@ -13,6 +13,7 @@ from ..acp import launch_spec
 from ..errors import ConnectionError
 from ..model_config import desktop_overlay
 from ..processes import process_options, stop_process_tree
+from ..transport import safe_error
 from .dsh_catalog import describe_catalog
 from .dsh_host import DshHost, native_error, open_stream
 from .dsh_stream import DshStream, StreamGap, records
@@ -75,14 +76,16 @@ class DshProcess:
             env=env,
             **process_options(),
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
         )
         try:
             async with asyncio.timeout(8):
-                out, _ = await child.communicate()
+                out, errors = await child.communicate()
             if child.returncode:
                 raise ConnectionError(
-                    "无法读取 DSH 版本，请检查程序位置。", "program_start_failed"
+                    "无法读取 DSH 版本，请检查程序位置。",
+                    "program_start_failed",
+                    details=safe_error(errors.decode("utf-8", "replace")[-2000:]),
                 )
             self.version = out.decode("utf-8").strip()[:80]
         finally:

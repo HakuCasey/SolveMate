@@ -98,17 +98,37 @@ class MaterialProcessing:
         )
         return True
 
-    def _record(self, key, code, page=None):
+    def _record(self, key, code, page=None, **fields):
         log.warning(
-            "Material processing failed: material=%s page=%s code=%s",
+            "Material processing failed: material=%s page=%s code=%s detail=%s",
             key[0],
             page,
             code,
+            fields.get("detail"),
         )
         if self.diagnostics:
             self.diagnostics.record(
-                "image_ocr", code, materialId=key[0], contentVersion=key[1], page=page
+                "image_ocr",
+                code,
+                materialId=key[0],
+                contentVersion=key[1],
+                page=page,
+                **{name: value for name, value in fields.items() if value is not None},
             )
+
+    @staticmethod
+    def _worker_detail(errors, limit=2000):
+        """把子进程 stderr 收成一段可读文本，便于用户反馈与排查。"""
+        if not errors:
+            return None
+        text = (
+            errors.decode("utf-8", "replace")
+            if isinstance(errors, (bytes, bytearray))
+            else str(errors)
+        ).strip()
+        if not text:
+            return None
+        return text[-limit:]
 
     def _publish(self, record, state):
         # 文件先落盘，随后在同一事务内发布文件名和解析结果。
@@ -335,7 +355,11 @@ class MaterialProcessing:
                 while await self._next_page(key, folder, base):
                     pass
             except (MaterialError, OSError, TimeoutError) as error:
-                self._record(key, getattr(error, "code", "ocr_write_failed"))
+                self._record(
+                    key,
+                    getattr(error, "code", "ocr_write_failed"),
+                    detail=getattr(error, "detail", None),
+                )
                 with self.repository.transaction():
                     state = self._read(key)
                     message = (
@@ -360,10 +384,14 @@ class MaterialProcessing:
         if record["version"]["processor"] == "images":
             pages = list(range(1, count + 1))
         else:
-            code, output = await run_image_process("inspect", base, 0, base.parent, 90)
+            code, output, errors = await run_image_process(
+                "inspect", base, 0, base.parent, 90
+            )
             if code:
                 raise MaterialError(
-                    "无法检查 PDF 的图表，请重试解析。", "ocr_inspection_failed"
+                    "无法检查 PDF 的图表，请重试解析。",
+                    "ocr_inspection_failed",
+                    detail=self._worker_detail(errors),
                 )
             pages = json.loads(output)
         with self.repository.transaction():
@@ -395,13 +423,14 @@ class MaterialProcessing:
         with tempfile.TemporaryDirectory(prefix="ocr-work-", dir=folder) as tmp:
             stage = Path(tmp)
             code = None
+            errors = b""
             try:
                 if base.name == "original.pdf":
-                    result, _ = await run_image_process(
+                    result, _, errors = await run_image_process(
                         "redo" if redo else "ocr", source, page, stage, 45
                     )
                 else:
-                    result, _ = await run_image_process(
+                    result, _, errors = await run_image_process(
                         "redo" if redo else "ocr", source, page, stage, 45, base=base
                     )
                 if result:
@@ -411,7 +440,7 @@ class MaterialProcessing:
             except OSError:
                 code = "ocr_worker_start_failed"
             if code:
-                self._record(key, code, page)
+                self._record(key, code, page, detail=self._worker_detail(errors))
             with self.repository.transaction():
                 state = self._read(key)
                 reason = "识别超时" if code == "ocr_page_timeout" else "识别失败"

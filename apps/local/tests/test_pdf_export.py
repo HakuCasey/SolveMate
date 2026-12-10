@@ -44,7 +44,7 @@ def test_export_rejects_navigation_and_executable_elements(element):
 def test_export_checks_saved_notebook_snapshot_and_origin(monkeypatch, tmp_path):
     called = []
 
-    async def render(html, *, title):
+    async def render(html, *, title, diagnostics=None):
         called.append((html, title))
         return b"%PDF-1.7\nsample"
 
