@@ -445,6 +445,10 @@ def test_conversion_uses_own_profile_and_kills_only_its_process_group(
                 return -9
             await asyncio.sleep(1)
 
+        async def communicate(self):
+            await self.wait()
+            return b"", b""
+
     async def start(*args, **kwargs):
         calls.append((args, kwargs))
         return Process()
@@ -489,6 +493,10 @@ def test_windows_conversion_timeout_terminates_only_its_process_tree(
                 return -1
             await asyncio.sleep(1)
 
+        async def communicate(self):
+            await self.wait()
+            return b"", b""
+
     class Killer:
         async def wait(self):
             return 0
@@ -507,6 +515,38 @@ def test_windows_conversion_timeout_terminates_only_its_process_tree(
     assert calls[0][1]["creationflags"] == 0x00000200
     assert "start_new_session" not in calls[0][1]
     assert calls[1][0] == ("taskkill", "/PID", "54321", "/T", "/F")
+
+
+def test_conversion_restores_dll_directory_when_launch_fails(tmp_path, monkeypatch):
+    import asyncio
+
+    calls = []
+
+    class Kernel32:
+        def SetDllDirectoryW(self, value):
+            calls.append(value)
+
+    class Ctypes:
+        class windll:
+            kernel32 = Kernel32()
+
+    monkeypatch.setattr(material_converter, "ctypes", Ctypes())
+    monkeypatch.setattr(
+        material_converter.sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False
+    )
+    monkeypatch.setattr(material_converter.sys, "platform", "win32")
+    monkeypatch.setattr(
+        material_converter, "find_libreoffice", lambda: "C:/soffice.com"
+    )
+
+    async def start(*args, **kwargs):
+        raise OSError("spawn failed")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    with pytest.raises(MaterialError, match="无法启动"):
+        asyncio.run(material_converter.convert_pptx(tmp_path / "a.pptx", tmp_path))
+    # 拉起失败也必须把打包目录恢复回去，否则后续进程会缺少 DLL 搜索路径。
+    assert calls == [None, str(tmp_path / "bundle")]
 
 
 def test_stopping_during_conversion_launch_terminates_the_child(tmp_path, monkeypatch):

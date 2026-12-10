@@ -88,6 +88,10 @@ def test_timeout_removes_owned_process_and_temporary_files(monkeypatch):
         async def wait(self):
             await asyncio.sleep(10)
 
+        async def communicate(self):
+            await self.wait()
+            return b"", b""
+
     child = Process()
 
     async def launch(*args, **kwargs):
@@ -131,6 +135,9 @@ def test_pdf_title_is_escaped_and_temporary_filename_is_not_used(monkeypatch):
 
         async def wait(self):
             return 0
+
+        async def communicate(self):
+            return b"", b""
 
     async def launch(*args, **kwargs):
         directory = Path(

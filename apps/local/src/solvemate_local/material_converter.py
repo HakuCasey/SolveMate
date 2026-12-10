@@ -61,6 +61,16 @@ def find_libreoffice(platform=None, environ=None, which=None):
     )
 
 
+def _append_log(path, text):
+    """把转换现场追加到日志；同步执行，避免在事件循环内做阻塞 IO。"""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("ab") as stream:
+            stream.write(text.encode())
+    except OSError:
+        pass
+
+
 async def convert_pptx(source, output, timeout=120):
     executable = find_libreoffice()
     profile = output / "profile"
@@ -97,32 +107,31 @@ async def convert_pptx(source, output, timeout=120):
             encoding="utf-8",
         )
         environment["FONTCONFIG_FILE"] = str(config)
-    bundled = getattr(sys, "_MEIPASS", None)
-    if sys.platform == "win32" and bundled:
-        # 打包目录中的 MSVCP140.dll 等运行库会被 soffice 继承加载，
-        # 与 LibreOffice 需要的系统版本不一致时会崩溃，拉起前清除。
-        ctypes.windll.kernel32.SetDllDirectoryW(None)
     log_path = output.parent / "logs" / "converter.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    stderr_path = output / "convert-stderr.log"
-    log_file = open(stderr_path, "wb")
     header = (
         f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} exe={executable} "
         f"frozen={getattr(sys, 'frozen', False)} cwd={os.getcwd()}\n"
         + "".join(f"  arg: {a}\n" for a in args)
     )
-    launch = asyncio.create_task(
-        asyncio.create_subprocess_exec(
-            *args,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=log_file,
-            env=environment,
-            **process_options(),
-        )
-    )
+    bundled = getattr(sys, "_MEIPASS", None) if sys.platform == "win32" else None
+    launch = None
     process = None
+    stderr_text = ""
     try:
+        if bundled:
+            # 打包目录里的 MSVCP140.dll 等运行库会被 soffice 继承加载，
+            # 与 LibreOffice 需要的系统版本不一致时会崩溃，拉起前清除。
+            ctypes.windll.kernel32.SetDllDirectoryW(None)
+        launch = asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                *args,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+                env=environment,
+                **process_options(),
+            )
+        )
         try:
             process = await asyncio.shield(launch)
         except asyncio.CancelledError:
@@ -134,31 +143,27 @@ async def convert_pptx(source, output, timeout=120):
                 "无法启动 LibreOffice，请检查程序路径和执行权限后重试。",
                 "converter_start_failed",
             ) from error
-        await asyncio.wait_for(process.wait(), timeout)
+        _, errors = await asyncio.wait_for(process.communicate(), timeout)
+        stderr_text = (errors or b"").decode("utf-8", "replace").strip()[-2000:]
     except TimeoutError as error:
         raise MaterialError(
             "课件转换超过两分钟，原件已保留。请重试，或导出为 PDF 后导入。",
             "conversion_timeout",
         ) from error
     finally:
-        if sys.platform == "win32" and bundled:
+        if bundled:
             ctypes.windll.kernel32.SetDllDirectoryW(bundled)
         if process is not None and process.returncode is None:
             await stop_process_tree(process, getattr(signal, "SIGKILL", signal.SIGTERM))
             await process.wait()
-        log_file.close()
-        stderr_text = stderr_path.read_bytes().decode("utf-8", "replace").strip()[-2000:]
-        try:
-            with open(log_path, "ab") as stream:
-                stream.write(header.encode())
-                stream.write(
-                    f"  returncode={process.returncode if process else None} "
-                    f"outdir={output} files={[p.name for p in output.iterdir()]}\n".encode()
-                )
-                if stderr_text:
-                    stream.write(stderr_text.encode() + b"\n")
-        except OSError:
-            pass
+        if launch is not None:
+            log_text = header + (
+                f"  returncode={process.returncode if process else None} "
+                f"outdir={output} files={[p.name for p in output.iterdir()]}\n"
+            )
+            if stderr_text:
+                log_text += stderr_text + "\n"
+            await asyncio.to_thread(_append_log, log_path, log_text)
     result = output / (source.stem + ".pdf")
     if process.returncode != 0 or not result.is_file() or result.stat().st_size == 0:
         raise MaterialError(
