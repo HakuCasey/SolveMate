@@ -108,9 +108,13 @@ async def convert_pptx(source, output, timeout=120):
         )
         environment["FONTCONFIG_FILE"] = str(config)
     log_path = output.parent / "logs" / "converter.log"
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = ""
     header = (
         f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} exe={executable} "
-        f"frozen={getattr(sys, 'frozen', False)} cwd={os.getcwd()}\n"
+        f"frozen={getattr(sys, 'frozen', False)} cwd={cwd}\n"
         + "".join(f"  arg: {a}\n" for a in args)
     )
     bundled = getattr(sys, "_MEIPASS", None) if sys.platform == "win32" else None
@@ -157,9 +161,13 @@ async def convert_pptx(source, output, timeout=120):
             await stop_process_tree(process, getattr(signal, "SIGKILL", signal.SIGTERM))
             await process.wait()
         if launch is not None:
+            try:
+                names = [item.name for item in output.iterdir()]
+            except OSError:
+                names = []
             log_text = header + (
                 f"  returncode={process.returncode if process else None} "
-                f"outdir={output} files={[p.name for p in output.iterdir()]}\n"
+                f"outdir={output} files={names}\n"
             )
             if stderr_text:
                 log_text += stderr_text + "\n"

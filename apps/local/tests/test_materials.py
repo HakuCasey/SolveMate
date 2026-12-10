@@ -549,6 +549,57 @@ def test_conversion_restores_dll_directory_when_launch_fails(tmp_path, monkeypat
     assert calls == [None, str(tmp_path / "bundle")]
 
 
+def test_conversion_survives_unwritable_log_and_restores_dll_directory(
+    tmp_path, monkeypatch
+):
+    import asyncio
+
+    dll_calls = []
+    bundle = str(tmp_path / "bundle")
+
+    class Kernel32:
+        def SetDllDirectoryW(self, value):
+            dll_calls.append(value)
+
+    class Ctypes:
+        class windll:
+            kernel32 = Kernel32()
+
+    class Process:
+        pid = 111
+        returncode = None
+
+        async def wait(self):
+            return 0
+
+        async def communicate(self):
+            self.returncode = 0
+            return b"", b"soffice noise"
+
+    async def start(*args, **kwargs):
+        # 模拟转换成功：soffice 在 outdir 生成同名 PDF。
+        outdir = Path(args[args.index("--outdir") + 1])
+        (outdir / "lesson.pdf").write_bytes(b"%PDF-1.7 fake")
+        return Process()
+
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    # 用普通文件占住日志目录名，让日志准备阶段必然失败。
+    (tmp_path / "logs").write_text("occupied", encoding="utf-8")
+    monkeypatch.setattr(material_converter, "ctypes", Ctypes())
+    monkeypatch.setattr(material_converter.sys, "_MEIPASS", bundle, raising=False)
+    monkeypatch.setattr(material_converter.sys, "platform", "win32")
+    monkeypatch.setattr(material_converter, "find_libreoffice", lambda: "/safe/soffice")
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    result = asyncio.run(
+        material_converter.convert_pptx(tmp_path / "lesson.pptx", outdir)
+    )
+    # 日志写不了只能丢日志，不能连带把已经转换好的结果也丢掉。
+    assert result.is_file()
+    # 日志准备失败也必须恢复 DLL 搜索路径。
+    assert dll_calls == [None, bundle]
+
+
 def test_stopping_during_conversion_launch_terminates_the_child(tmp_path, monkeypatch):
     import asyncio
 
