@@ -4,6 +4,7 @@ import logging
 from time import monotonic
 
 from .errors import ConnectionError
+from .metadata import normalized_detection, validate_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,168 @@ class ConnectionManager:
                 }
             )
         return result
+
+    def settings(self, *, busy):
+        saved = self.store.config()
+        services = self.services()
+        connections = self.store.connections()
+        default = (
+            self.registry.provider(saved["config"]["provider"])
+            if saved
+            else self.registry.adapters[0]
+        )
+        service = next(item for item in services if item["id"] == default.id)
+        preference = self.store.preferences()
+        result = {
+            "schemaVersion": 3,
+            "preferencesRevision": preference["revision"],
+            "enabled": any(value["enabled"] for value in connections.values()),
+            "defaultConnectionId": preference["defaultConnectionId"],
+            "defaultModel": preference["defaultModel"],
+            "config": saved["config"] if saved else None,
+            "detection": saved["detection"] if saved else None,
+            "connections": [
+                {
+                    "id": ident,
+                    **value,
+                    "state": "connected"
+                    if value["enabled"] and value["check"]["status"] != "error"
+                    else "disconnected",
+                }
+                for ident, value in connections.items()
+            ],
+            "services": services,
+            "detectedPath": service["detectedPath"],
+            "defaultPath": service["defaultPath"],
+            "busy": busy,
+        }
+        deleted = set(self.store.deleted_connections()) - set(connections)
+        if deleted:
+            result["deletedConnectionIds"] = sorted(deleted)
+        validate_metadata("AiSettings", result)
+        return result
+
+    async def _detect_config(self, request, adapter, expected):
+        try:
+            return normalized_detection(await self.probe(request))
+        except ConnectionError as error:
+            if error.code not in {
+                "detection_busy",
+                "detection_cancelled",
+                "probe_busy",
+                "probe_uncertain",
+                "probe_resume_failed",
+            }:
+                current = self.store.connections().get(adapter.id)
+                # 候选路径或模型的检测结果只属于本次编辑。正式连接的健康状态
+                # 与用户的启停、默认模型选择分开维护，检测失败不能撤销配置。
+                if (
+                    current
+                    and current["revision"] == expected
+                    and current["config"]["executablePath"] == request.executablePath
+                    and (
+                        not request.model or current["config"]["model"] == request.model
+                    )
+                ):
+                    self.store.record_connection_check(adapter.id, "error", str(error))
+            raise
+
+    async def probe_and_save(self, request, adapter):
+        before = self.store.connections().get(adapter.id)
+        expected = (
+            request.expectedRevision
+            if request.expectedRevision is not None
+            else (before or {}).get("revision", 0)
+        )
+        if expected != (before or {}).get("revision", 0):
+            raise ConnectionError(
+                "连接配置已变化，请刷新后重新检测。", "configuration_conflict"
+            )
+        result = await self._detect_config(request, adapter, expected)
+        # 检测就是建连的判断；保存成功结果，不要求用户再点启用。
+        current = self.store.connections().get(adapter.id)
+        if (current or {}).get("revision", 0) != expected:
+            raise ConnectionError(
+                "连接状态已变化，本次检测结果未应用，请重新检测。",
+                "configuration_conflict",
+            )
+        if before and before["config"]["model"] == result["currentModel"]:
+            saved_effort = before["config"]["reasoningEffort"]
+            if saved_effort in {item["value"] for item in result["reasoningOptions"]}:
+                result["currentReasoning"] = saved_effort
+        config = {
+            "provider": request.provider,
+            "executablePath": request.executablePath,
+            "model": result["currentModel"],
+            "reasoningEffort": result["currentReasoning"],
+        }
+        self.store.save_connection(
+            adapter.id,
+            {"config": config, "detection": result, "enabled": True},
+            expected_revision=expected,
+        )
+        return result
+
+    def _check_config_revision(self, config):
+        preference = self.store.preferences()
+        adapter = self.registry.provider(config.provider)
+        current = self.store.connections().get(adapter.id)
+        if (
+            config.expectedRevision is not None
+            and config.expectedRevision != (current or {}).get("revision", 0)
+        ) or (
+            config.expectedPreferencesRevision is not None
+            and config.expectedPreferencesRevision != preference["revision"]
+        ):
+            raise ConnectionError(
+                "AI 配置已在其他窗口更新，请重新读取后再保存。",
+                "configuration_conflict",
+            )
+
+    async def save_settings(self, config, adapter):
+        self._check_config_revision(config)
+        current = self.store.connections().get(adapter.id)
+        # 选择已知模型不等于重新建连；程序配置未变时使用同一份目录校验。
+        reusable = (
+            current
+            and current["enabled"]
+            and current["check"]["status"] != "error"
+            and current["config"]["executablePath"] == config.executablePath
+        )
+        if reusable:
+            detection = normalized_detection(current["detection"])
+        else:
+            detection = await self._detect_config(
+                config, adapter, (current or {}).get("revision", 0)
+            )
+        model_option = self.model_option(detection, config.model)
+        options, _ = self.reasoning_options(detection, model_option)
+        if config.reasoningEffort and config.reasoningEffort not in options:
+            raise ConnectionError(
+                "当前模型尚未返回该推理等级，请重新检测后选择。",
+                "reasoning_unsupported",
+            )
+        self._check_config_revision(config)
+        values = config.model_dump(
+            exclude={
+                "expectedRevision",
+                "expectedPreferencesRevision",
+                "makeDefault",
+                "enabled",
+            }
+        )
+        # 配置保留用户填写的路径；解析后的程序路径只存于检测结果。
+        # 两者可能分别指向应用目录和目录内的程序，不能在保存模型时互换。
+        if not reusable:
+            await self.close_connection(adapter.id)
+        saved = {"config": values, "detection": detection, "enabled": config.enabled}
+        self.store.save_connection(
+            adapter.id,
+            saved,
+            make_default=config.makeDefault,
+            expected_revision=config.expectedRevision,
+            expected_preferences_revision=config.expectedPreferencesRevision,
+        )
 
     async def probe(self, request):
         adapter = self.registry.provider(request.provider)

@@ -1026,3 +1026,41 @@ def test_unsupported_reading_mode_is_reported_before_any_harness_request(tmp_pat
         assert response.status_code == 422
         assert "当前版本已不支持该引用方式" in response.text
         assert len(FakeAcp.calls) == before
+
+
+def test_delayed_probe_failure_does_not_damage_reconfigured_connection(
+    tmp_path, monkeypatch
+):
+    from solvemate_local.models import ConnectionConfig
+    from solvemate_local.service import AiService
+
+    async def exercise():
+        store = Store(tmp_path)
+        service = AiService(store, registry=fake_registry())
+        try:
+            config = ConnectionConfig(
+                executablePath=sys.executable, model="opaque-model-a"
+            )
+            await service.save_settings(config)
+            ident = "deepseek-local"
+            store.set_connection_state(
+                ident, False, store.connections()[ident]["revision"]
+            )
+
+            async def delayed_failure(request):
+                # 另一个窗口在等待检测时恢复了连接，路径和模型都没变。
+                store.set_connection_state(
+                    ident, True, store.connections()[ident]["revision"]
+                )
+                raise ConnectionError("Probe failed.", "detection_timeout")
+
+            monkeypatch.setattr(service.connections, "probe", delayed_failure)
+            with pytest.raises(ConnectionError, match="Probe failed"):
+                await service.save_settings(config)
+            assert service.settings()["connections"][0]["state"] == "connected"
+            assert service.can_change_connection(ident)
+        finally:
+            await service.close()
+            store.close()
+
+    asyncio.run(exercise())

@@ -7,7 +7,7 @@ import type {
   TurnInput,
   ChatFile,
 } from "@solvemate/contracts";
-import type { ServicePlan } from "./service-selection";
+import { servicePlan, type ServicePlan } from "./service-selection";
 import { localRequest } from "../storage/local-client";
 import { dataEqual } from "../refresh/merge";
 import type {
@@ -42,7 +42,12 @@ export function useSendQueue(
   running: boolean,
   restore: (conversationId: string, turnIds?: string[]) => Promise<void>,
   adoptRecords: (changes: RecordChange[]) => void,
-  onServiceChange: (plan: ServicePlan, resume: () => Promise<unknown>) => void,
+  showConfirmation: (options: {
+    kind: "send";
+    plan: ServicePlan;
+    confirm: () => Promise<void>;
+  }) => void,
+  switchOpen: boolean,
 ) {
   const [readError, setReadError] = useState<{ id: string; message: string }>();
   const current = useRef({
@@ -59,6 +64,28 @@ export function useSendQueue(
       snapshot: empty,
     };
   const [, render] = useState(0);
+  const dismissed = useRef("");
+  const onServiceChange = useCallback(
+    (plan: ServicePlan, resume: () => Promise<unknown>) => {
+      const target = current.current;
+      const id = target.conversationId;
+      if (!id) return;
+      dismissed.current = JSON.stringify([id, plan]);
+      showConfirmation({
+        kind: "send",
+        plan,
+        confirm: async () => {
+          if (current.current !== target)
+            throw new Error("对话已切换，请返回原对话后继续发送。");
+          await servicePlan(id, undefined, plan);
+          if (current.current !== target)
+            throw new Error("对话已切换，请返回原对话后继续发送。");
+          await resume();
+        },
+      });
+    },
+    [showConfirmation],
+  );
   const request = useCallback(
     async (
       path = "",
@@ -108,13 +135,9 @@ export function useSendQueue(
             "action" in body &&
             body.action === "send");
         if (current.current === target && attemptsSend && result.serviceChange)
-          onServiceChange(result.serviceChange, () => {
-            if (current.current !== target)
-              return Promise.reject(
-                new Error("对话已切换，请返回原对话后继续发送。"),
-              );
-            return request(path, method, body);
-          });
+          onServiceChange(result.serviceChange, () =>
+            request(path, method, body),
+          );
         return result;
       } catch (failure) {
         if (
@@ -138,6 +161,13 @@ export function useSendQueue(
     },
     [restore, onServiceChange],
   );
+  const waitingService = current.current.snapshot.serviceChange;
+  useEffect(() => {
+    if (!waitingService || !conversationId || switchOpen) return;
+    if (dismissed.current === JSON.stringify([conversationId, waitingService]))
+      return;
+    onServiceChange(waitingService, () => request("/resume", "POST", {}));
+  }, [waitingService, conversationId, switchOpen, onServiceChange, request]);
   const hasItems = current.current.snapshot.items.length > 0;
   useRefreshResource("sendQueue", async () => {
     if (current.current.conversationId) await request();

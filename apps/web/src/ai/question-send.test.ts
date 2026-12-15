@@ -33,8 +33,8 @@ function fixture() {
   return { data, robot, settings, input };
 }
 
-it("取消切换后不继续提交，改为排队时不提前确认重建", async () => {
-  const { robot, settings, input } = fixture();
+it("队列暂停时单独发送草稿，取消切换不提交，生成中只排队且拒绝重试", async () => {
+  const { data: fixtureData, robot, settings, input } = fixture();
   const plan = {
     selection: { connectionId: "hermes-local", modelId: "a" },
     change: {
@@ -49,17 +49,52 @@ it("取消切换后不继续提交，改为排队时不提前确认重建", asyn
   vi.mocked(servicePlan).mockResolvedValue(plan);
   const refresh = vi.fn(async () => settings);
   const confirm = vi.fn(async () => null);
-  const target = { conversation: input.conversation, robot, hasQueued: false };
+  const item = {
+    id: "waiting",
+    revision: 1,
+    submitted: 1,
+    text: "等一下再发",
+    references: [],
+    readingContext: null,
+  };
+  const target = {
+    conversation: input.conversation,
+    robot,
+    queue: { items: [item], paused: true },
+  };
   expect(await prepareQuestionSend(target, refresh, confirm)).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
   const queued = await prepareQuestionSend(
-    { ...target, hasQueued: true },
+    { ...target, queue: { ...target.queue, paused: false } },
     refresh,
     confirm,
   );
   expect(queued).toMatchObject({ kind: "ready", queued: true });
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(servicePlan).toHaveBeenCalledTimes(2);
+  vi.mocked(servicePlan).mockResolvedValue({
+    ...plan,
+    needsConfirmation: false,
+  });
+  expect(await prepareQuestionSend(target, refresh, confirm)).toMatchObject({
+    kind: "ready",
+    queued: false,
+  });
+  const running = recordQuestion(fixtureData, input, settings).conversations[0];
+  expect(
+    await prepareQuestionSend(
+      { ...target, conversation: running },
+      refresh,
+      confirm,
+    ),
+  ).toMatchObject({ queued: true });
+  await expect(
+    prepareQuestionSend(
+      { ...target, conversation: running, retryMessageId: input.messageId },
+      refresh,
+      confirm,
+    ),
+  ).rejects.toThrow("正在生成");
 });
 
 it("重试原问题使用原技能，不消耗用户刚写的下一条草稿", async () => {

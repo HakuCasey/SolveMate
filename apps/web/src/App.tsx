@@ -6,7 +6,7 @@ import { useOperationAttention } from "./operations/useOperationAttention";
 import { operations } from "./operations/store";
 import { materialLocation as toMaterialLocation } from "./materials/location";
 import { activeSessionBinding } from "./ai/session-bindings";
-import { servicePlan, type ServicePlan } from "./ai/service-selection";
+import { servicePlan } from "./ai/service-selection";
 import { StudyProvider } from "./study/StudyProvider";
 import {
   studyActivities,
@@ -644,7 +644,6 @@ function Workspace({ content }: { content: OfficialContent }) {
     );
   }
   const preparingQuestion = useRef(false);
-  const dismissedServiceChange = useRef("");
   const [pendingSwitch, setPendingSwitch] = useState<ConversationSwitch | null>(
     null,
   );
@@ -821,45 +820,15 @@ function Workspace({ content }: { content: OfficialContent }) {
     )
       composerInput.current?.focus({ preventScroll: true });
   }, [currentConversationId]);
-  const confirmQueuedService = useCallback(
-    (plan: ServicePlan, resume: () => Promise<unknown>) => {
-      dismissedServiceChange.current = JSON.stringify([
-        currentConversationId,
-        plan,
-      ]);
-      setPendingSwitch({
-        kind: "send",
-        plan,
-        confirm: async () => {
-          if (!currentConversationId) return;
-          await servicePlan(currentConversationId, undefined, plan);
-          await resume();
-        },
-      });
-    },
-    [currentConversationId],
-  );
   const sendQueue = useSendQueue(
     currentConversationId,
     currentConversation?.turns.some((turn) => turn.status === "running") ??
       false,
     restoreAiConversation,
     adoptSavedRecords,
-    confirmQueuedService,
+    setPendingSwitch,
+    !!pendingSwitch,
   );
-  const waitingService = sendQueue.serviceChange;
-  useEffect(() => {
-    if (!waitingService || !currentConversationId || pendingSwitch) return;
-    const key = JSON.stringify([currentConversationId, waitingService]);
-    if (dismissedServiceChange.current === key) return;
-    confirmQueuedService(waitingService, sendQueue.resume);
-  }, [
-    waitingService,
-    currentConversationId,
-    pendingSwitch,
-    sendQueue,
-    confirmQueuedService,
-  ]);
 
   useEffect(() => {
     // 页面和对话切换时读取共享配置，生成仍由应用层的订阅管理。
@@ -1969,7 +1938,7 @@ function Workspace({ content }: { content: OfficialContent }) {
           robot: currentRobot,
           retryMessageId,
           restartBinding,
-          hasQueued: sendQueue.items.length > 0,
+          queue: sendQueue,
         },
         ai.refreshOrThrow,
         (plan, accept) =>

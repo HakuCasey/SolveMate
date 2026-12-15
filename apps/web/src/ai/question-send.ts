@@ -10,7 +10,7 @@ import {
   type QuestionInput,
 } from "../state/questions";
 import type { LocalDataController } from "../storage/controller";
-import type { useSendQueue } from "./useSendQueue";
+import type { SendQueue } from "./useSendQueue";
 import { questionRequest } from "./question-request";
 import { initialConversationAi } from "./robot-config";
 import { servicePlan, type ServicePlan } from "./service-selection";
@@ -21,18 +21,12 @@ interface SendTarget {
   robot: Robot;
   retryMessageId?: string;
   restartBinding?: SessionBinding;
-  hasQueued: boolean;
+  queue: Pick<SendQueue, "paused" | "items">;
 }
 
 /** 确认前不扣除草稿。排队消息由本机服务在出队时确认目标服务。 */
 export async function prepareQuestionSend(
-  {
-    conversation,
-    robot,
-    retryMessageId,
-    restartBinding,
-    hasQueued,
-  }: SendTarget,
+  { conversation, robot, retryMessageId, restartBinding, queue }: SendTarget,
   refresh: () => Promise<AiSettings | null>,
   confirm: (
     plan: ServicePlan,
@@ -46,8 +40,11 @@ export async function prepareQuestionSend(
   );
   if (retryMessageId && generating)
     throw new Error("此对话正在生成，请稍后重试。");
+  // 暂停时输入栏只发当前草稿，已暂停的消息由用户决定何时继续。
   const queued =
-    !retryMessageId && !!conversation && (!!generating || hasQueued);
+    !retryMessageId &&
+    !!conversation &&
+    (!!generating || (!queue.paused && queue.items.length > 0));
   let plan: ServicePlan | undefined;
   if (conversation) {
     const current = await servicePlan(conversation.id);
@@ -102,7 +99,7 @@ interface Submission {
 export async function submitQuestion(
   { input, settings, robot, queued, supersededWriteId }: Submission,
   save: LocalDataController["commitScoped"],
-  enqueue: ReturnType<typeof useSendQueue>["enqueue"],
+  enqueue: SendQueue["enqueue"],
 ) {
   const { conversation, messageId, turnId } = input;
   const consumeDraft =
