@@ -10,6 +10,10 @@ import {
   writableInstance,
   createDesktopTestDirectory,
 } from "./desktop-fixture";
+import {
+  checkExplorerSession,
+  expectExplorerSelection,
+} from "./helpers/windows-explorer";
 import { downloadTestUpdate } from "./helpers/windows-update";
 import { mockAiSettings } from "./helpers/conversation";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -1132,6 +1136,14 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       const path = resolve(info.outputPath(filename));
       await mkdir(resolve(info.outputDir), { recursive: true });
       await writeFile(path, "SolveMate desktop file acceptance\n");
+      if (
+        process.platform === "win32" &&
+        process.env.RUNNER_ENVIRONMENT === "github-hosted"
+      ) {
+        test.setTimeout(90000);
+        await test.step("核对 Windows 自带文件定位和选中项读取", () =>
+          checkExplorerSession(info.outputDir));
+      }
       const target = pathToFileURL(path).href;
       const resolved = await page.request.post(
         "/local-api/v1/user/paths/resolve",
@@ -1145,35 +1157,7 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       });
       expect(opened.ok()).toBe(true);
       if (process.platform === "win32") {
-        // 资源管理器的选中项由 Shell 返回。只对比实际选中的完整路径，保留文件名中的空格。
-        const selectedFiles = () => {
-          const output = execFileSync(
-            "powershell.exe",
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-STA",
-              "-Command",
-              `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-            $shell = New-Object -ComObject Shell.Application
-            foreach ($window in $shell.Windows()) {
-              if ($window.FullName -notlike '*\\explorer.exe') { continue }
-              $selected = $window.Document.SelectedItems()
-              for ($i = 0; $i -lt $selected.Count; $i++) {
-                [Console]::WriteLine($selected.Item($i).Path)
-              }
-            }`,
-            ],
-            { encoding: "utf8", timeout: 5000 },
-          );
-          return output
-            .split(/\r?\n/)
-            .filter(Boolean)
-            .map((file) => resolve(file).toLowerCase());
-        };
-        await expect
-          .poll(selectedFiles, { timeout: 20000 })
-          .toContain(path.toLowerCase());
+        await expectExplorerSelection(path);
         return;
       }
       // 向 Finder 查询实际选中项，不能仅凭接口 200 断定打开正确。
