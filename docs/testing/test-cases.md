@@ -150,7 +150,7 @@
 | CHAT-23 | 正常      | 共用   | 生成中点排队引导、暂停后发送指定条目               | 生成中走原生引导；暂停后可直接发送指定条目，未选消息保留                                 | e2e:real-ai.spec.ts、单测、实机                                    |
 | CHAT-24 | 正常      | 共用   | 发送后继续输入，检查队列尺寸、附件预览             | 焦点留在输入框，队列两侧各缩进 10px，圆角保留，无附件行紧凑                              | e2e:conversation-queue.spec.ts、e2e:conversations.spec.ts          |
 | CHAT-25 | 正常      | 共用   | 页签溢出时拖动横向滚动条                           | 可拖动，激活页签可见，滚动不切换对话                                                     | e2e:conversations.spec.ts                                          |
-| CHAT-26 | 正常      | 共用   | 点击及右键网页链接、本地文件链接；Windows 定位含中文、空格的 PPTX | 网页用默认浏览器；文件默认打开所在目录并选中，菜单可打开路径、文件、复制路径；不只打开上级目录 | e2e:conversations.spec.ts、单测:test_windows_file_reveal.py、实机 |
+| CHAT-26 | 正常      | 共用   | 点击及右键网页链接、本地文件链接；Windows 定位含中文、空格的 PPTX | 网页用默认浏览器；文件默认打开所在目录并选中，菜单可打开路径、文件、复制路径；不只打开上级目录 | e2e:conversations.spec.ts、e2e:desktop-native.spec.ts（DN-FILE-05 目录、DN-FILE-01 选中项）、单测:test_windows_file_reveal.py、实机 |
 | CHAT-27 | 异常      | 共用   | 文件不存在、编码路径、打开失败后再次点击；Windows Shell 返回错误 | 中文、空格路径正确解码；不以 Explorer 退出码判断定位结果；失败保留文件并允许重试、复制路径 | e2e:conversations.spec.ts、单测:test_windows_file_reveal.py |
 | CHAT-28 | 正常      | 共用   | 各页面普通对话、选技能、取消技能继续发送           | 共用对话模板；机器人编辑不自动添加专用约束；取消只在需要时说明且失败不漏发               | e2e:skills-research.spec.ts、e2e:conversations.spec.ts、单测、实机 |
 | CHAT-29 | 正常/异常 | 共用   | 在输入框粘贴图片、连续粘贴多张、粘贴后移除         | 图片作为附件显示，发送前可查看和移除；不插入乱码                                         | 手测                                                               |

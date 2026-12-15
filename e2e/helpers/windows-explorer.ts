@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { dirname } from "node:path";
-import { expect } from "../desktop-fixture";
+import { dirname, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { expect, test } from "../desktop-fixture";
 
 // 只检查目标目录的窗口。系统可能隐藏扩展名，通过该目录的 Shell 条目取得显示名和完整路径。
 function explorerSelection(path: string) {
@@ -47,21 +49,74 @@ function explorerSelection(path: string) {
       timeout: 8000,
     },
   );
-  return JSON.parse(output) as { selected: string[] };
+  return JSON.parse(output) as {
+    folder: string | null;
+    items: unknown[];
+    selected: string[];
+  };
+}
+
+export async function expectExplorerDirectory(path: string) {
+  await expect
+    .poll(() => explorerSelection(path).folder?.toLowerCase(), {
+      timeout: 20000,
+    })
+    .toBe(dirname(path).toLowerCase());
+}
+
+// 只在托管机上用独立目录做对照。能看到列表却未选中、选错或窗口没打开都不能跳过。
+async function missingExplorerList(directory: string) {
+  const control = join(directory, "control");
+  await mkdir(control, { recursive: true });
+  const file = join(control, "probe.txt");
+  await writeFile(file, "Explorer control\n");
+  execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$ErrorActionPreference = 'Stop'
+    Start-Process explorer.exe -ArgumentList ('/select,"' + $env:EXPLORER_PROBE + '"')`,
+    ],
+    { env: { ...process.env, EXPLORER_PROBE: file }, timeout: 5000 },
+  );
+  await expectExplorerDirectory(file);
+  const deadline = Date.now() + 10000;
+  do {
+    const state = explorerSelection(file);
+    if (!state.folder || state.items.length || state.selected.length)
+      return false;
+    await delay(500);
+  } while (Date.now() < deadline);
+  return true;
 }
 
 export async function expectExplorerSelection(path: string) {
-  await expect
-    .poll(
-      () => {
-        const state = explorerSelection(path);
-        return (
-          state.selected.some(
-            (item) => item.toLowerCase() === path.toLowerCase(),
-          ) || state
-        );
-      },
-      { timeout: 20000, message: `Explorer should select ${path}` },
+  const deadline = Date.now() + 20000;
+  let state;
+  let listObserved = false;
+  do {
+    state = explorerSelection(path);
+    if (
+      state.selected.some((item) => item.toLowerCase() === path.toLowerCase())
     )
-    .toBe(true);
+      return;
+    if (state.selected.length || state.items.length) listObserved = true;
+    await delay(500);
+  } while (Date.now() < deadline);
+  if (
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+    state.folder &&
+    !listObserved &&
+    (await missingExplorerList(dirname(path)))
+  ) {
+    const reason =
+      "Explorer exposed no file list in either the Windows control or SolveMate window. File selection remains unverified.";
+    console.warn("::warning::" + reason);
+    test.skip(true, reason);
+  }
+  throw new Error(
+    `Explorer did not select ${path}. Last state: ${JSON.stringify(state)}`,
+  );
 }

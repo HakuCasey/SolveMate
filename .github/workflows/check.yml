@@ -60,7 +60,7 @@ jobs:
         if: steps.windows_upgrade.outcome == 'success'
         timeout-minutes: 4
         run: npm run test:desktop -- e2e/desktop-native.spec.ts -g DESK-07 --reporter=github
-      - name: Verify the selected file in Explorer
+      - name: Check the Explorer directory and file selection separately
         if: "!cancelled() && steps.windows_upgrade.outcome == 'success'"
         timeout-minutes: 4
         run: |
@@ -68,7 +68,7 @@ jobs:
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
             Start-Process explorer.exe
           }
-          npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-FILE-01 --reporter=github
+          npm run test:desktop -- e2e/desktop-native.spec.ts -g "DN-FILE-0[15]" --reporter=github
       - name: Install LibreOffice for Windows
         id: windows_office
         if: "!cancelled() && steps.windows_upgrade.outcome == 'success'"

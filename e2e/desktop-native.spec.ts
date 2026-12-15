@@ -10,7 +10,10 @@ import {
   writableInstance,
   createDesktopTestDirectory,
 } from "./desktop-fixture";
-import { expectExplorerSelection } from "./helpers/windows-explorer";
+import {
+  expectExplorerDirectory,
+  expectExplorerSelection,
+} from "./helpers/windows-explorer";
 import { downloadTestUpdate } from "./helpers/windows-update";
 import { mockAiSettings } from "./helpers/conversation";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -1121,6 +1124,39 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     }
   });
 
+  async function revealDocument(
+    page: import("@playwright/test").Page,
+    info: import("@playwright/test").TestInfo,
+    filename: string,
+  ) {
+    const path = resolve(info.outputPath(filename));
+    await mkdir(resolve(info.outputDir), { recursive: true });
+    if (process.platform === "win32")
+      await writeFile(info.outputPath("another.txt"), "unrelated file\n");
+    await writeFile(path, "SolveMate desktop file acceptance\n");
+    const target = pathToFileURL(path).href;
+    const resolved = await page.request.post(
+      "/local-api/v1/user/paths/resolve",
+      { headers, data: { target } },
+    );
+    expect(resolved.ok()).toBe(true);
+    expect((await resolved.json()).path).toBe(path);
+    const opened = await page.request.post("/local-api/v1/user/open", {
+      headers,
+      data: { target },
+    });
+    expect(opened.ok()).toBe(true);
+    return path;
+  }
+
+  test("DN-FILE-05 Windows 打开文件所在目录，不能停在上一级目录", async ({
+    page,
+  }, info) => {
+    test.skip(!desktop || process.platform !== "win32", "仅 Windows 安装版");
+    const path = await revealDocument(page, info, "中文 空格.txt");
+    await expectExplorerDirectory(path);
+  });
+
   for (const [index, filename] of [
     "中文 空格.txt",
     "百分%20号.txt",
@@ -1130,23 +1166,9 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       page,
     }, info) => {
       test.skip(!desktop, "仅安装版：系统文件定位");
-      const path = resolve(info.outputPath(filename));
-      await mkdir(resolve(info.outputDir), { recursive: true });
-      if (process.platform === "win32")
-        await writeFile(info.outputPath("another.txt"), "unrelated file\n");
-      await writeFile(path, "SolveMate desktop file acceptance\n");
-      const target = pathToFileURL(path).href;
-      const resolved = await page.request.post(
-        "/local-api/v1/user/paths/resolve",
-        { headers, data: { target } },
-      );
-      expect(resolved.ok()).toBe(true);
-      expect((await resolved.json()).path).toBe(path);
-      const opened = await page.request.post("/local-api/v1/user/open", {
-        headers,
-        data: { target },
-      });
-      expect(opened.ok()).toBe(true);
+      if (process.env.RUNNER_ENVIRONMENT === "github-hosted")
+        test.setTimeout(90000);
+      const path = await revealDocument(page, info, filename);
       if (process.platform === "win32") {
         await expectExplorerSelection(path);
         return;
