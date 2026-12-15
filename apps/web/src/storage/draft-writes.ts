@@ -10,7 +10,7 @@ export class DraftWrites {
   private readonly active = new Map<string, string>();
 
   schedule(key: string, write: Write) {
-    this.cancel(key);
+    clearTimeout(this.pending.get(key)?.timer);
     const entry = {
       write,
       timer: setTimeout(() => {
@@ -21,10 +21,11 @@ export class DraftWrites {
     this.pending.set(key, entry);
   }
 
-  cancel(key: string) {
-    clearTimeout(this.pending.get(key)?.timer);
-    this.pending.delete(key);
-    return this.active.get(key);
+  /** 提交失败后仍能找回最后输入。仅在没有更新输入时才允许发送事务作废在途写入。 */
+  async prepareSubmission(key: string) {
+    if (!this.pending.has(key)) return this.active.get(key);
+    await this.settle(key);
+    return undefined;
   }
 
   close() {

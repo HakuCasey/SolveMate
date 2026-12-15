@@ -48,6 +48,107 @@ class ConnectionManager:
             )
         return self.registry.connection(ident), value
 
+    @staticmethod
+    def model_option(detection, model):
+        for item in detection["models"]:
+            if item["value"] == model:
+                return item
+        raise ConnectionError("所选模型已不在连接目录中，请重新选择。", "model_missing")
+
+    @staticmethod
+    def reasoning_options(detection, option):
+        current = option["value"] == detection["currentModel"]
+        choices = option.get(
+            "reasoningOptions", detection["reasoningOptions"] if current else []
+        )
+        default = option.get(
+            "defaultReasoning", detection.get("currentReasoning", "") if current else ""
+        )
+        return {item["value"] for item in choices}, default
+
+    def resolve_selection(self, selection):
+        target = selection["connectionId"]
+        _, connection = self.resolve(target)
+        config = connection["config"]
+        model = selection.get("modelId") or config["model"]
+        detection = connection["detection"]
+        option = self.model_option(detection, model)
+        choices, default = self.reasoning_options(detection, option)
+        effort = selection.get("reasoningEffort")
+        if effort is None:
+            inherited = (
+                config.get("reasoningEffort", "")
+                if model == config["model"]
+                else default
+            )
+            effort = inherited if inherited in choices else default
+        if effort and effort not in choices:
+            raise ConnectionError(
+                "所选推理等级已不可用，请重新选择。", "reasoning_unsupported"
+            )
+        return {
+            "connectionId": target,
+            "modelId": model,
+            "reasoningEffort": effort,
+        }, connection["revision"]
+
+    def turn_model(self, request, adapter, saved):
+        """执行前核对请求快照，避免配置变更后静默改用其他模型。"""
+        metadata = request.conversationSnapshot
+        if (
+            request.connectionRevision is not None
+            and request.connectionRevision != saved["revision"]
+        ):
+            raise ConnectionError(
+                "本轮使用的连接配置已改变，请重新读取 AI 配置后提问。",
+                "configuration_conflict",
+            )
+        if metadata:
+            if metadata["aiConfig"]["connectionId"] != adapter.id:
+                raise ConnectionError(
+                    "提问连接与当前会话配置不一致。", "binding_mismatch"
+                )
+            selected_model = metadata["aiConfig"]["modelId"]
+            if selected_model is not None and selected_model != request.model:
+                raise ConnectionError(
+                    "模型与当前会话配置不一致，请重新选择。", "model_mismatch"
+                )
+            if selected_model is None and request.model != saved["config"]["model"]:
+                raise ConnectionError(
+                    "连接默认模型已改变，请重新读取后提问。", "configuration_conflict"
+                )
+        default_model = self.store.preferences().get("defaultModel")
+        model = request.model or (
+            default_model["modelId"]
+            if not request.connectionId and default_model
+            else saved["config"]["model"]
+        )
+        option = self.model_option(saved["detection"], model)
+        selected_reasoning = (
+            metadata["aiConfig"].get("reasoningEffort") if metadata else None
+        )
+        if (
+            selected_reasoning is not None
+            and selected_reasoning != request.reasoningEffort
+        ):
+            raise ConnectionError(
+                "推理等级与当前会话配置不一致，请重新选择。", "reasoning_mismatch"
+            )
+        # 显式空值也可能是 Harness 的默认选项，不能被连接中的旧等级替换。
+        reasoning = (
+            selected_reasoning
+            if selected_reasoning is not None
+            else (
+                request.reasoningEffort
+                or (
+                    saved["config"]["reasoningEffort"]
+                    if model == saved["config"]["model"]
+                    else ""
+                )
+            )
+        )
+        return option, reasoning
+
     def services(self):
         result = []
         for adapter in self.registry.adapters:

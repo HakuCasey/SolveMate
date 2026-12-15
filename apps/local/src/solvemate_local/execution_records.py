@@ -1,6 +1,8 @@
 """将本机执行的受理和结束结果记入正式对话。"""
 
-from .metadata import SCHEMA, validate_metadata
+import json
+
+from .metadata import SCHEMA, validate_metadata, validator
 from .user_data import UserDataError
 
 
@@ -12,6 +14,34 @@ class ExecutionRecords:
 
     def turn(self, ident, turn_id):
         return self.records.entry(("turns", ident, turn_id))
+
+    def history(self, ident, *, before_position=None):
+        """直接发送和重试截止到原问题前，出队时读取已落盘的最新消息。"""
+        rows = self.db.execute(
+            """
+            SELECT value FROM application_records
+            WHERE kind='messages' AND owner=? AND (? IS NULL OR position < ?)
+            ORDER BY position DESC LIMIT 24
+            """,
+            (ident, before_position, before_position),
+        ).fetchall()
+        supported = validator("SupportedReadingReference").is_valid
+        history = []
+        for row in reversed(rows):
+            message = json.loads(row[0])
+            item = {
+                k: message[k]
+                for k in ("id", "role", "research", "files")
+                if message.get(k)
+            }
+            item["content"] = message["content"][-5000:]
+            context = message.get("readingContext")
+            if context and supported(context):
+                item["readingContext"] = context
+            references = message.get("references") or [message.get("reference")]
+            item["references"] = [r for r in references if r and supported(r)]
+            history.append(item)
+        return history
 
     def _append(self, kind, ident, item_id, value, previous=None):
         position = (

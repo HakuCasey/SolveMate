@@ -33,7 +33,7 @@ npm test                # 前端、桌面、启动脚本与补丁单元测试
 
 Python 服务的检查与单元测试见 [本机 AI 服务](../apps/local/README.md#检查) 与 [社区内容服务](../apps/server/README.md#检查)。
 
-内置内容安装与升级的定向回归使用 `apps/local/tests/test_builtin_content.py`，覆盖保留用户目录的升级、用户修改与草稿保留、未修改项原位更新、固定编号、模板路径、删除后补回、失败重试及 ZIP 恢复；它不代替 Windows 安装程序实机验收。
+内置内容安装与升级的定向回归使用 `apps/local/tests/test_builtin_content.py`，覆盖保留用户目录的升级、用户修改与草稿保留、同 ID 保留原条目、同名不同 ID 独立补入、模板路径、删除后补回、失败重试及 ZIP 恢复；它不代替 Windows 安装程序实机验收。
 
 ### Web 端到端测试
 
@@ -83,6 +83,8 @@ npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-SYS-05
 `DN-LIFE-07` 在安装包中覆盖首条草稿写入后重启，以及旧容器缺失数据的启动升级和重复启动；数据库事务、失败回滚及原库备份由 `apps/local/tests/test_user_data.py` 同时验证。
 
 桌面共用夹具每次执行为每个用例创建新的独立目录，目录路径包含测试编号摘要，并写入运行身份附件；同一用例内的应用操作仍使用这份目录。旧运行留下的数据库不作为下一次运行的隐式输入，升级、故障恢复和重启场景由对应测试显式准备数据。
+
+生成等待提示的定向回归见 `apps/local/tests/test_generation.py`、`ReplyActivity.test.ts` 和 `ai/state.test.ts`，使用可控时钟和模拟 Harness 验证无进展提示不会停止任务，提示后仍可接收正文、工具信息和文件链接，以及手动停止与真实异常。测试不等待实际 5 分钟，也不调用真实模型。
 
 ### 真实 AI 与环境专项
 

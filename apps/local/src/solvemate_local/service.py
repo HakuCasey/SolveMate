@@ -11,7 +11,7 @@ from .adapters import AdapterRegistry
 from .adapters.types import HarnessEvent
 from .connections import ConnectionManager
 from .errors import ConnectionError
-from .generation import Generation
+from .generation import Generation, apply_event
 from .material_converter import MaterialError
 from .metadata import (
     UNKNOWN_CLIENT,
@@ -405,20 +405,8 @@ class AiService:
                 }:
                     self.record_probe(config, "error", str(error))
                 raise
-        if not config.model or config.model not in {
-            m["value"] for m in detection["models"]
-        }:
-            raise ConnectionError("请选择当前模型目录中的模型。", "model_missing")
-        model_option = next(
-            item for item in detection["models"] if item["value"] == config.model
-        )
-        reasoning_options = model_option.get(
-            "reasoningOptions",
-            detection["reasoningOptions"]
-            if config.model == detection["currentModel"]
-            else [],
-        )
-        options = {item["value"] for item in reasoning_options}
+        model_option = self.connections.model_option(detection, config.model)
+        options, _ = self.connections.reasoning_options(detection, model_option)
         if config.reasoningEffort and config.reasoningEffort not in options:
             raise ConnectionError(
                 "当前模型尚未返回该推理等级，请重新检测后选择。",
@@ -526,44 +514,14 @@ class AiService:
             "connectionId"
         )
         ident = ident or self.store.preferences()["defaultConnectionId"]
-        switching = self.session_switches.require(request.conversationId, ident)
-        binding = self.store.binding(request.conversationId, ident)
-        if (
-            request.externalSessionId
-            and binding
-            and binding["external_id"] != request.externalSessionId
-        ):
-            raise ConnectionError(
-                "本机保存的会话绑定与网页记录不一致，未新建或替换原会话。请恢复原本机数据或新建对话。",
-                "binding_mismatch",
-            )
-        if binding and not binding["external_id"]:
-            raise ConnectionError(
-                "上次建立原生会话的结果不明，已停止自动创建。请确认 Harness 中的记录，或明确新建一条对话。",
-                "session_creation_uncertain",
-            )
+        binding, switching = self.session_switches.request_binding(request, ident)
         ident = ident or (binding["connection_id"] if binding else "")
         if self.connection_changing(
             ident or self.store.preferences()["defaultConnectionId"]
         ):
             raise ConnectionError("连接配置正在保存，请稍后提问。", "connection_busy")
         adapter, saved = self.connections.resolve(ident)
-        if (
-            request.restartSession
-            and not switching
-            and (
-                not binding
-                or binding["state"] != "missing"
-                or request.externalSessionId != binding["external_id"]
-                or (
-                    request.bindingRevision is not None
-                    and request.bindingRevision != binding["revision"]
-                )
-            )
-        ):
-            raise ConnectionError(
-                "原会话状态已变化，请重新读取后再确认。", "binding_mismatch"
-            )
+        self.session_switches.validate_restart(request, binding, switching)
         previous = self.store.conversation_turns(request.conversationId)
         if previous and previous[0]["teacher"]["id"] != request.teacher.id:
             raise ConnectionError(
@@ -577,20 +535,6 @@ class AiService:
             raise ConnectionError(
                 "此问题已有回复，请查看原对话记录。", "message_already_answered"
             )
-        metadata = request.conversationSnapshot
-        selection = (
-            {"kind": "model", "connectionId": adapter.id, "modelId": request.model}
-            if request.model
-            else {"kind": "connection-default"}
-        )
-        if (
-            request.connectionRevision is not None
-            and request.connectionRevision != saved["revision"]
-        ):
-            raise ConnectionError(
-                "本轮使用的连接配置已改变，请重新读取 AI 配置后提问。",
-                "configuration_conflict",
-            )
         if metadata:
             if (
                 metadata["id"] != request.conversationId
@@ -603,60 +547,12 @@ class AiService:
                 raise ConnectionError(
                     "此对话已归档或删除，请恢复或新建对话。", "conversation_inactive"
                 )
-            if metadata["aiConfig"]["connectionId"] != adapter.id:
-                raise ConnectionError(
-                    "提问连接与当前会话配置不一致。", "binding_mismatch"
-                )
-            selected_model = metadata["aiConfig"]["modelId"]
-            if selected_model is not None and selected_model != request.model:
-                raise ConnectionError(
-                    "模型与当前会话配置不一致，请重新选择。", "model_mismatch"
-                )
-            if selected_model is None and request.model != saved["config"]["model"]:
-                raise ConnectionError(
-                    "连接默认模型已改变，请重新读取后提问。", "configuration_conflict"
-                )
-            selection = (
-                {"kind": "model", "connectionId": adapter.id, "modelId": request.model}
-                if request.model
-                else {"kind": "connection-default"}
-            )
-        default_model = self.store.preferences().get("defaultModel")
-        model = request.model or (
-            default_model["modelId"]
-            if not request.connectionId and default_model
-            else saved["config"]["model"]
-        )
-        option = next(
-            (item for item in saved["detection"]["models"] if item["value"] == model),
-            None,
-        )
-        if option is None:
-            raise ConnectionError(
-                "所选模型已不在连接目录中，请重新选择。", "model_missing"
-            )
-        selected_reasoning = (
-            metadata["aiConfig"].get("reasoningEffort") if metadata else None
-        )
-        if (
-            selected_reasoning is not None
-            and selected_reasoning != request.reasoningEffort
-        ):
-            raise ConnectionError(
-                "推理等级与当前会话配置不一致，请重新选择。", "reasoning_mismatch"
-            )
-        # 显式空值也可能是 Harness 的默认选项，不能被连接中的旧等级替换。
-        reasoning = (
-            selected_reasoning
-            if selected_reasoning is not None
-            else (
-                request.reasoningEffort
-                or (
-                    saved["config"]["reasoningEffort"]
-                    if model == saved["config"]["model"]
-                    else ""
-                )
-            )
+        option, reasoning = self.connections.turn_model(request, adapter, saved)
+        model = option["value"]
+        selection = (
+            {"kind": "model", "connectionId": adapter.id, "modelId": request.model}
+            if request.model
+            else {"kind": "connection-default"}
         )
         snapshot = {
             "connectionId": adapter.id,
@@ -712,7 +608,7 @@ class AiService:
                 if request.references
                 else {}
             ),
-            "model": request.model or saved["config"]["model"],
+            "model": model,
             "reasoningEffort": reasoning,
             "status": "running",
             "phase": "queued",
@@ -750,13 +646,27 @@ class AiService:
             listener.set()
 
     def progress(self, turn, phase):
-        turn["phase"] = (
-            "finished"
-            if turn["status"] != "running"
-            else ("stopping" if turn.get("stopRequested") else phase)
-        )
+        if turn["status"] != "running":
+            phase = "finished"
+        elif turn.get("stopRequested"):
+            phase = "stopping"
+        elif turn["permissions"]:
+            phase = "permission"
+        turn["phase"] = phase
         turn["lastActivityAt"] = now()
         self.persist(turn)
+
+    def waiting_notice(self, turn, waiting):
+        # 只更新展示提示，不能结束执行、取消原生任务或改变会话绑定。
+        waiting = (
+            waiting and not turn.get("stopRequested") and turn["phase"] != "permission"
+        )
+        if (
+            turn["status"] == "running"
+            and bool(turn.get("waitingForProgress")) != waiting
+        ):
+            turn["waitingForProgress"] = waiting
+            self.persist(turn)
 
     async def stream(self, ident):
         """每次变更发送完整执行快照，断线后可按原编号恢复，不重新提问。"""
@@ -979,7 +889,12 @@ class AiService:
                 "instructionKeys": prepared.instruction_keys,
             }
             self.progress(turn, "waiting")
-            generation = Generation(adapter, process, sid)
+            generation = Generation(
+                adapter,
+                process,
+                sid,
+                lambda waiting: self.waiting_notice(turn, waiting),
+            )
             self.generations[turn["id"]] = generation
             result = await generation.run(
                 prepared.text,
@@ -1089,6 +1004,7 @@ class AiService:
                     turnId=turn["id"],
                 )
             turn["phase"] = "finished"
+            turn.pop("waitingForProgress", None)
             turn["completedAt"] = now()
             turn["permissions"] = []
             self.resolve_permissions(turn["id"])
@@ -1210,43 +1126,8 @@ class AiService:
         generation = self.generations.get(ident)
         if generation:
             generation.update(params)
-        kind = params.get("kind")
-        if kind == "text":
-            if "committed" in params:
-                turn["contentCommitted"] = params["committed"]
-            text = params.get("text", "")
-            turn["content"] = text if params.get("replace") else turn["content"] + text
-            phase = "responding"
-        elif kind == "received":
-            phase = "waiting"
-        elif kind == "thinking":
-            # 增量已在上方重置期限；状态未变化时不重复写库、推送网页。
-            if turn["phase"] == "thinking":
-                return
-            phase = "thinking"
-        elif kind == "turn":
-            turn["externalTurnId"] = params["externalTurnId"]
-            phase = "waiting"
-        elif kind == "tool":
-            tool_id = params.get("id")
-            found = next(
-                (tool for tool in turn["tools"] if tool["id"] == tool_id), None
-            )
-            if not found:
-                found = {
-                    "id": tool_id,
-                    "title": params.get("title", "工具调用"),
-                    "status": "pending",
-                }
-                turn["tools"].append(found)
-                turn["tools"] = turn["tools"][-30:]
-            found.update(
-                {key: params[key] for key in ["title", "status"] if key in params}
-            )
-            phase = (
-                "tool" if found["status"] in {"pending", "in_progress"} else "waiting"
-            )
-        else:
+        phase = apply_event(turn, params)
+        if phase is None:
             return
         self.confirm_delivery(turn)
         self.progress(turn, phase)
@@ -1274,6 +1155,9 @@ class AiService:
                 "options": options,
             }
         )
+        generation = self.generations.get(turn["id"])
+        if generation:
+            generation.pause_notice()
         self.progress(turn, "permission")
         try:
             choice = await future
@@ -1283,6 +1167,10 @@ class AiService:
             turn["permissions"] = [
                 item for item in turn["permissions"] if item["id"] != ident
             ]
+            if not turn["permissions"] and not turn.get("stopRequested"):
+                generation = self.generations.get(turn["id"])
+                if generation:
+                    generation.schedule_notice()
             self.progress(turn, "tool")
 
     def decide(self, ident, request_id, option_id):
@@ -1311,14 +1199,34 @@ class AiService:
             if not existing:
                 raise ConnectionError("没有找到这次提问。", "turn_missing")
             return self.public_turn(existing)
+        if turn["status"] != "running" or turn.get("stopRequested"):
+            return self.public_turn(turn)
+        previous_phase = turn["phase"]
         turn["stopRequested"] = True
+        generation = self.generations.get(ident)
         self.progress(turn, "stopping")
         self.resolve_permissions(ident)
         # 恢复或选模型期间只撤回本轮提问；尚未提交时无需向原生会话发送停止。
-        generation = self.generations.get(ident)
         if generation:
-            await generation.adapter.cancel(generation.process, generation.session_id)
-        self.persist(turn)
+            try:
+                await generation.adapter.cancel(
+                    generation.process, generation.session_id
+                )
+            except (ConnectionError, OSError, TimeoutError, asyncio.CancelledError):
+                # 停止请求失败时，原任务可能仍在输出，也可能已自行完成。
+                if (
+                    turn["status"] == "running"
+                    and self.generations.get(ident) is generation
+                ):
+                    turn.pop("stopRequested", None)
+                    if previous_phase == "permission" and not turn["permissions"]:
+                        generation.schedule_notice()
+                    turn["waitingForProgress"] = generation.waiting
+                    self.progress(
+                        turn,
+                        "waiting" if previous_phase == "permission" else previous_phase,
+                    )
+                raise
         return self.public_turn(turn)
 
     async def close(self):

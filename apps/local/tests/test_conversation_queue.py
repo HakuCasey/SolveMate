@@ -92,6 +92,14 @@ def test_waiting_questions_can_be_edited_reordered_and_resumed(
             == 200
         )
         connect(client)
+        histories = {}
+        create = client.app.state.ai.create_turn
+
+        def capture_request(request):
+            histories[request.id] = [message.id for message in request.history]
+            return create(request)
+
+        monkeypatch.setattr(client.app.state.ai, "create_turn", capture_request)
         checkpoints = []
         checkpoint = client.app.state.ai.on_turn_checkpoint
 
@@ -227,6 +235,11 @@ def test_waiting_questions_can_be_edited_reordered_and_resumed(
             for message in formal["messages"]
             if message["role"] == "user"
         ] == ["wait-test", *expected]
+        # 最后一条出队时，前一条排队问题的回复才刚写入。
+        final_question = formal["turns"][-1]["userMessageId"]
+        ids = [m["id"] for m in formal["messages"]]
+        assert histories[final_id] == ids[: ids.index(final_question)]
+        assert formal["messages"][ids.index(final_question) - 1]["role"] == "assistant"
         assert [item["status"] for item in formal["turns"]] == [
             "cancelled",
             "completed",
@@ -419,3 +432,73 @@ def test_take_and_legacy_edit_recovery_preserve_all_drafts(tmp_path, monkeypatch
     # 读取完整用户数据也必须通过合同校验。
     assert user.state_snapshot()["value"]["drafts"][f"conversation:{ident}"] == restored
     user.close()
+
+
+def test_retry_freezes_history_before_original_question(tmp_path):
+    from types import SimpleNamespace
+
+    from solvemate_local.conversation_queue import ConversationQueue
+    from solvemate_local.models import TurnRequest
+
+    user = UserData(tmp_path)
+    queue = ConversationQueue(
+        user, SimpleNamespace(image_paths=lambda _: [], validate_files=lambda _: None)
+    )
+    ident = "retry"
+    turn = TurnRequest.model_validate(
+        {
+            **payload("原问题", ident),
+            "history": [{"role": "assistant", "content": "过期的页面历史"}],
+        }
+    )
+    reference = {
+        "title": "原阅读位置",
+        "content": "正文",
+        "note": {"noteId": "n", "revision": 1},
+        "selection": None,
+        "quoteKind": "selection",
+    }
+    attachment = {"id": "c" * 32, "name": "original.txt", "size": 1}
+
+    def message(position, message_id, content, **fields):
+        user.records.put(
+            ("messages", ident, message_id),
+            {
+                "position": position,
+                "value": {
+                    "id": message_id,
+                    "role": "user",
+                    "content": content,
+                    **fields,
+                },
+            },
+        )
+
+    with user.db:
+        for i in range(25):
+            message(i, str(i), "旧消息")
+        message(24, "24", "截掉" + "📖" * 5000, reference=reference, files=[attachment])
+        message(25, turn.userMessageId, turn.text)
+        message(26, "later", "后续问题")
+        user.records.put(
+            ("turns", ident, turn.id),
+            {
+                "position": 0,
+                "value": {"userMessageId": turn.userMessageId, "status": "running"},
+            },
+        )
+        queue.stage(turn)
+        message(24, "24", "首次提交后历史变化")
+        queue.stage(turn)
+    user.close()
+    # 服务重开后仍应从原待发记录读取，不能用已变化的对话重算。
+    user = UserData(tmp_path)
+    row = user.db.execute(
+        "SELECT value FROM pending_questions WHERE id=?", (turn.id,)
+    ).fetchone()
+    user.close()
+    history = TurnRequest.model_validate_json(row[0]).history
+    assert [m.id for m in history] == [str(i) for i in range(1, 25)]
+    assert history[-1].content == "📖" * 5000
+    assert history[-1].references[0].note["noteId"] == "n"
+    assert history[-1].files[0].name == "original.txt"

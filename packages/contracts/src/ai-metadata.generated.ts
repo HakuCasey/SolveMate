@@ -388,6 +388,10 @@ export interface AiTurn {
   readingContext?: ReadingReference;
   research?: QuestionResearchContext;
   files?: ChatFiles;
+  /**
+   * True after five minutes without Harness progress; generation remains running.
+   */
+  waitingForProgress?: boolean;
 }
 export interface ChatFile {
   id: string;
@@ -416,6 +420,10 @@ export interface SessionTurn {
   submissionStatus: "pending" | "accepted" | "uncertain" | "rejected";
   externalSessionId?: string;
   errorCode?: string;
+  /**
+   * True after five minutes without Harness progress; generation remains running.
+   */
+  waitingForProgress?: boolean;
 }
 export interface TurnInput {
   id: string;

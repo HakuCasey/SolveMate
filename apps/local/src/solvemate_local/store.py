@@ -86,6 +86,9 @@ class Store:
         for row in self.db.execute("SELECT id, value FROM turns").fetchall():
             turn = json.loads(row["value"])
             if turn["status"] == "running":
+                turn.pop("waitingForProgress", None)
+                if turn.get("dispatch") and not turn["dispatch"].get("receivedAt"):
+                    turn["submissionStatus"] = "uncertain"
                 turn.update(
                     status="interrupted",
                     phase="finished",

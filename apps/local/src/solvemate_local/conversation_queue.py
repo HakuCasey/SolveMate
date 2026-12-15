@@ -14,6 +14,9 @@ from .user_data import UserDataError, encoded
 
 logger = logging.getLogger(__name__)
 
+# 已确定发送的请求独立于等待队列，重启时按原请求恢复。
+PREPARED_STATES = {"initial", "dispatching"}
+
 
 class ConversationQueue:
     def __init__(self, user, ai):
@@ -57,61 +60,21 @@ class ConversationQueue:
             ) or self.ai.store.preferences().get("defaultModel")
         if not selection or not selection.get("connectionId"):
             raise UserDataError("请先选择 AI 服务和模型。")
+        selection, revision = self.ai.connections.resolve_selection(selection)
         target = selection["connectionId"]
-        _, connection = self.ai.connections.resolve(target)
-        model = selection.get("modelId") or connection["config"]["model"]
-        option = next(
-            (
-                item
-                for item in connection["detection"]["models"]
-                if item["value"] == model
-            ),
-            None,
-        )
-        if not option:
-            raise UserDataError("所选模型已不可用，请重新选择。")
-        detection = connection["detection"]
-        options = option.get(
-            "reasoningOptions",
-            detection["reasoningOptions"] if model == detection["currentModel"] else [],
-        )
-        default = option.get(
-            "defaultReasoning",
-            detection.get("currentReasoning", "")
-            if model == detection["currentModel"]
-            else "",
-        )
-        effort = selection.get("reasoningEffort")
-        if effort is None:
-            inherited = (
-                connection["config"].get("reasoningEffort", "")
-                if model == connection["config"]["model"]
-                else default
-            )
-            effort = (
-                inherited
-                if inherited in {item["value"] for item in options}
-                else default
-            )
-        if effort and effort not in {item["value"] for item in options}:
-            raise UserDataError("所选推理等级已不可用，请重新选择。")
         plan = self.ai.session_switches.plan(ident, target)
         names = {item.id: item.short_name for item in self.ai.registry.adapters}
         change = plan["change"]
         return {
             **plan,
-            "selection": {
-                "connectionId": target,
-                "modelId": model,
-                "reasoningEffort": effort,
-            },
+            "selection": selection,
             "fromName": names.get(
                 change["fromConnectionId"], change["fromConnectionId"]
             )
             if change
             else "",
             "toName": names.get(target, target),
-            "connectionRevision": connection["revision"],
+            "connectionRevision": revision,
         }
 
     def confirm_service(self, ident, expected, selection=None):
@@ -188,7 +151,7 @@ class ConversationQueue:
                         ),
                     }
                     for row in self._items(ident)
-                    if row["state"] not in {"initial", "dispatching"}
+                    if row["state"] not in PREPARED_STATES
                     for value in [json.loads(row["value"])]
                 ],
             }
@@ -215,7 +178,7 @@ class ConversationQueue:
         if (
             turns
             and turns[-1]["status"] != "running"
-            and not self.checkpoint(self.ai.public_turn(turns[-1]))
+            and not self._save_finished(self.ai.public_turn(turns[-1]))
         ):
             raise UserDataError(
                 "上一条对话结果尚未保存，请重试。", "execution_save_failed", 503
@@ -245,12 +208,14 @@ class ConversationQueue:
             raise UserDataError("提问与保存的消息不一致。")
         if entry["value"]["status"] != "running":
             return
-        value = encoded(turn.model_dump(mode="json"))
+        request = turn.model_dump(mode="json", exclude={"history"})
         existing = self.db.execute(
             "SELECT value FROM pending_questions WHERE id=?", (turn.id,)
         ).fetchone()
         if existing:
-            if existing[0] != value:
+            previous = json.loads(existing[0])
+            previous.pop("history", None)
+            if previous != request:
                 raise self.user._record_conflict()
             return
         if (self._items(ident) and not self._paused(ident)) or self.db.execute(
@@ -261,9 +226,12 @@ class ConversationQueue:
             (ident, turn.id),
         ).fetchone():
             raise self.user._record_conflict()
+        request["history"] = self.executions.history(
+            ident, before_position=message["position"]
+        )
         self.db.execute(
             "INSERT INTO pending_questions VALUES (?,?,-1,1,'initial',?)",
-            (turn.id, ident, value),
+            (turn.id, ident, encoded(request)),
         )
 
     def enqueue(self, ident, turn: TurnRequest, submitted_draft=None):
@@ -482,115 +450,99 @@ class ConversationQueue:
             )
         self.advance(ident)
 
-    def _history(self, ident):
-        rows = self.db.execute(
-            """
-            SELECT value FROM application_records
-            WHERE kind='messages' AND owner=? ORDER BY position DESC LIMIT 24
-        """,
-            (ident,),
-        ).fetchall()
-        fields = {
-            "id",
-            "role",
-            "content",
-            "readingContext",
-            "references",
-            "research",
-            "files",
-        }
-        return [
-            {
-                **{k: v for k, v in value.items() if k in fields},
-                "content": value["content"][-5000:],
-            }
-            for row in reversed(rows)
-            for value in [json.loads(row[0])]
-        ]
-
-    def _claim(self, ident, selected=None):
-        with self.user.lock, self.db:
-            self.db.execute("BEGIN IMMEDIATE")
-            rows = self._items(ident)
-            paused = self._paused(ident)
-            row = (
-                next((row for row in rows if row["id"] == selected[0]), None)
-                if selected
-                else next((row for row in rows if row["state"] != "unconfirmed"), None)
-            )
-            if selected and (
+    def _candidate(self, ident, selected):
+        rows = self._items(ident)
+        paused = self._paused(ident)
+        prepared = next(
+            (item for item in rows if item["state"] in PREPARED_STATES), None
+        )
+        if selected:
+            row = next((item for item in rows if item["id"] == selected[0]), None)
+            if (
                 not paused
+                or prepared
                 or not row
                 or row["revision"] != selected[1]
                 or row["state"] != "waiting"
             ):
                 raise self.user._record_conflict()
-            header = self.records.entry(("conversations", "", ident))
-            if (
-                not row
-                or any(item["state"] == "steering" for item in rows)
-                or row["state"] in {"steering", "unconfirmed"}
-                or (paused and not selected and row["state"] != "initial")
-                or not header
-                or header["value"]["status"] != "active"
-            ):
-                return None
-            value = json.loads(row["value"])
-            initial = row["state"] in {"initial", "dispatching"}
-            # 正式发送尚未交给执行服务时，单条队列不能抢占。
-            pending = self.db.execute(
-                """
-                SELECT id FROM application_records WHERE kind='turns' AND owner=?
-                AND json_extract(value,'$.status')='running' ORDER BY position DESC LIMIT 1
-            """,
-                (ident,),
-            ).fetchone()
-            if pending and not initial:
-                return None
-            plan = self.service_plan(ident)
-            if plan["needsConfirmation"]:
-                self.db.execute(
-                    """INSERT INTO paused_conversation_queues (conversation,service_turn)
-                       VALUES (?,?) ON CONFLICT(conversation)
-                       DO UPDATE SET service_turn=excluded.service_turn""",
-                    (ident, row["id"]),
+        elif prepared or paused:
+            row = prepared
+        else:
+            row = next((item for item in rows if item["state"] == "waiting"), None)
+        header = self.records.entry(("conversations", "", ident))
+        if (
+            not row
+            or any(item["state"] == "steering" for item in rows)
+            or not header
+            or header["value"]["status"] != "active"
+        ):
+            return None
+        # 正式发送尚未交给执行服务时，单条队列不能抢占。
+        pending = self.db.execute(
+            """
+            SELECT id FROM application_records WHERE kind='turns' AND owner=?
+            AND json_extract(value,'$.status')='running' ORDER BY position DESC LIMIT 1
+        """,
+            (ident,),
+        ).fetchone()
+        if pending and pending["id"] != row["id"]:
+            return None
+
+        return row, header
+
+    def _claim(self, ident, row, header):
+        value = json.loads(row["value"])
+        plan = self.service_plan(ident)
+        if plan["needsConfirmation"]:
+            if row["position"] == -1:
+                raise ConnectionError(
+                    "服务已改变，请重试回复并确认目标服务。", "service_switch_required"
                 )
-                return None
-            selection = plan["selection"]
-            value.update(
-                connectionId=selection["connectionId"],
-                model=selection["modelId"],
-                reasoningEffort=selection["reasoningEffort"],
-                connectionRevision=plan["connectionRevision"],
-            )
-            if not initial:
-                value["history"] = self._history(ident)
-            metadata = header["value"]
-            if metadata["aiConfig"] != selection:
-                metadata.update(aiConfig=selection, revision=metadata["revision"] + 1)
-                self.records.put(("conversations", "", ident), header)
-                self.db.execute("UPDATE state SET revision=revision+1 WHERE id=1")
-            metadata = header["value"]
-            if metadata["robotId"] != value["teacher"]["id"]:
-                raise UserDataError("对话的机器人已改变，请重新添加待发送消息。")
-            value["conversationSnapshot"] = {
-                key: item
-                for key, item in metadata.items()
-                if key in SCHEMA["$defs"]["ConversationMetadata"]["properties"]
-            }
-            value.pop("externalSessionId", None)
-            value.pop("bindingRevision", None)
-            if plan["change"]:
-                value.pop("restartSession", None)
-            binding = self.ai.session_switches.binding(ident, value["connectionId"])
-            if binding and binding["external_id"]:
-                value["externalSessionId"] = binding["external_id"]
-                value["bindingRevision"] = binding["revision"]
             self.db.execute(
-                "UPDATE pending_questions SET state='dispatching',value=? WHERE id=?",
-                (encoded(value), row["id"]),
+                "UPDATE pending_questions SET state='waiting' WHERE id=?", (row["id"],)
             )
-            return value
+            self.db.execute(
+                """INSERT INTO paused_conversation_queues (conversation,service_turn)
+                   VALUES (?,?) ON CONFLICT(conversation)
+                   DO UPDATE SET service_turn=excluded.service_turn""",
+                (ident, row["id"]),
+            )
+            return None
+        selection = plan["selection"]
+        value.update(
+            connectionId=selection["connectionId"],
+            model=selection["modelId"],
+            reasoningEffort=selection["reasoningEffort"],
+            connectionRevision=plan["connectionRevision"],
+        )
+        if row["state"] == "waiting":
+            value["history"] = self.executions.history(ident)
+        metadata = header["value"]
+        if metadata["aiConfig"] != selection:
+            metadata.update(aiConfig=selection, revision=metadata["revision"] + 1)
+            self.records.put(("conversations", "", ident), header)
+            self.db.execute("UPDATE state SET revision=revision+1 WHERE id=1")
+        if metadata["robotId"] != value["teacher"]["id"]:
+            raise UserDataError("对话的机器人已改变，请重新添加待发送消息。")
+        value["conversationSnapshot"] = {
+            key: item
+            for key, item in metadata.items()
+            if key in SCHEMA["$defs"]["ConversationMetadata"]["properties"]
+        }
+        value.pop("externalSessionId", None)
+        value.pop("bindingRevision", None)
+        if plan["change"]:
+            value.pop("restartSession", None)
+        binding = self.ai.session_switches.binding(ident, value["connectionId"])
+        if binding and binding["external_id"]:
+            value["externalSessionId"] = binding["external_id"]
+            value["bindingRevision"] = binding["revision"]
+        self.db.execute(
+            "UPDATE pending_questions SET state='dispatching',value=? WHERE id=?",
+            (encoded(value), row["id"]),
+        )
+        return value
 
     def send_selected(self, ident, turn_id, revision):
         self.advance(ident, (turn_id, revision))
@@ -602,16 +554,25 @@ class ConversationQueue:
                     "请等当前回复结束后再发送。", "conversation_busy", 409
                 )
             return
-        value = None
+        # 先确定执行编号。即使实际领取时连接失效，也能结束对应的待提交状态。
+        turn_id = None
         try:
-            value = self._claim(ident, selected) if selected else self._claim(ident)
-            if not value:
-                if selected and not self._service_wait(ident, self._items(ident)):
-                    raise UserDataError(
-                        "请等当前回复结束后再发送。", "conversation_busy", 409
-                    )
-                return
-            existing = self.ai.store.turn(value["id"])
+            with self.user.lock, self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                candidate = self._candidate(ident, selected)
+                if not candidate:
+                    if selected:
+                        raise UserDataError(
+                            "请等当前回复结束后再发送。", "conversation_busy", 409
+                        )
+                    return
+                row, header = candidate
+                turn_id = row["id"]
+                existing = self.ai.store.turn(turn_id)
+                if not existing:
+                    value = self._claim(ident, row, header)
+                    if value is None:
+                        return
             turn = (
                 self.ai.public_turn(existing)
                 if existing
@@ -621,9 +582,7 @@ class ConversationQueue:
                 self.pause(ident)
                 return
             with self.user.lock, self.db:
-                self.db.execute(
-                    "DELETE FROM pending_questions WHERE id=?", (value["id"],)
-                )
+                self.db.execute("DELETE FROM pending_questions WHERE id=?", (turn_id,))
                 if selected and not self._items(ident):
                     self.db.execute(
                         "DELETE FROM paused_conversation_queues WHERE conversation=?",
@@ -633,14 +592,14 @@ class ConversationQueue:
             logger.warning(
                 "Queued question could not be dispatched: %s", type(error).__name__
             )
-            if value:
+            if turn_id and not self.ai.store.turn(turn_id):
                 with self.user.lock, self.db:
-                    failed = self._fail_initial(ident, value["id"], error)
+                    failed = self._fail_initial(ident, turn_id, error)
                     if failed:
                         return failed
                     self.db.execute(
                         "UPDATE pending_questions SET state='waiting' WHERE id=?",
-                        (value["id"],),
+                        (turn_id,),
                     )
             self.pause(ident)
             if selected:
@@ -696,12 +655,17 @@ class ConversationQueue:
                 )
             return False
 
-    def completed(self, turn):
+    def _save_finished(self, turn):
         if not self.checkpoint(turn):
-            self.pause(turn["conversationId"])
-            return
+            return False
         with self.user.lock, self.db:
             self.db.execute("DELETE FROM pending_questions WHERE id=?", (turn["id"],))
+        return True
+
+    def completed(self, turn):
+        if not self._save_finished(turn):
+            self.pause(turn["conversationId"])
+            return
         if turn["status"] == "completed":
             self.advance(turn["conversationId"])
         else:
@@ -723,23 +687,27 @@ class ConversationQueue:
                 "UPDATE pending_questions SET state='unconfirmed' WHERE state='steering'"
             )
         # 旧客户端可能离开页面，执行库已有结果但正式对话缺少这轮消息。
+        blocked = set()
         for turn_id, ident, revision in self.ai.store.turn_revisions():
             with self.user.lock:
                 header = self.records.entry(("conversations", "", ident))
                 saved = self.executions.turn(ident, turn_id)
+            if not header or header["value"]["status"] == "deleted":
+                continue
             if (
-                header
-                and header["value"]["status"] != "deleted"
-                and (
-                    not saved
-                    or not saved["value"].get("snapshot")
-                    or saved["value"]["revision"] < revision
-                )
+                saved
+                and saved["value"].get("snapshot")
+                and saved["value"]["revision"] >= revision
             ):
-                self.checkpoint(self.ai.public_turn(self.ai.store.turn(turn_id)))
+                continue
+            if not self.checkpoint(self.ai.public_turn(self.ai.store.turn(turn_id))):
+                blocked.add(ident)
         for (ident,) in self.db.execute(
             "SELECT DISTINCT conversation FROM pending_questions"
         ).fetchall():
+            if ident in blocked:
+                self.pause(ident)
+                continue
             turns = self.ai.store.conversation_turns(ident)
             rows = self._items(ident)
             with self.user.lock, self.db:
@@ -760,7 +728,7 @@ class ConversationQueue:
             if (
                 turns
                 and turns[-1]["status"] != "completed"
-                and rows[0]["state"] != "initial"
+                and not any(row["state"] in PREPARED_STATES for row in rows)
             ):
                 self.pause(ident)
             else:

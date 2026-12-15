@@ -25,9 +25,6 @@ def preset(ident):
 def old_directory(path, value=None):
     store = UserData(path)
     store.save(value or data(), 0)
-    # 已发布旧版没有内置内容发放版本。只移除此字段，不伪造客户端数据。
-    with store.db:
-        store.db.execute("DELETE FROM metadata WHERE id=?", (bundled.RECEIPT,))
     return store
 
 
@@ -227,7 +224,6 @@ def test_failed_upgrade_retains_data_and_retries(tmp_path, monkeypatch, phase):
         with pytest.raises(OSError, match="upgrade failure"):
             store.upgrade()
     assert store.state() == original
-    assert store.builtins.receipts() == {}
     assert store.needs_upgrade()
     store.upgrade()
     assert not store.needs_upgrade()
@@ -298,11 +294,12 @@ def test_backup_restore_adds_missing_items_and_restart_is_idempotent(tmp_path):
         assert len(result["value"]["questionResearch"]["skills"]) == 3
 
 
-def test_unchanged_note_updates_in_place_without_another_id(tmp_path, monkeypatch):
+def test_catalog_change_keeps_same_id_note_even_when_another_item_is_missing(
+    tmp_path, monkeypatch
+):
     initial = data()
     initial["noteLibrary"]["notes"] = [preset(NOTE)]
-    store = UserData(tmp_path)
-    store.save(initial, 0)
+    store = old_directory(tmp_path, initial)
     store.close()
     catalog = deepcopy(bundled.CATALOG)
     entry = next(e for e in catalog if e["kind"] == "notes")
@@ -310,16 +307,9 @@ def test_unchanged_note_updates_in_place_without_another_id(tmp_path, monkeypatc
     monkeypatch.setattr(bundled, "CATALOG", catalog)
     store = UserData(tmp_path)
     store.upgrade()
-    notes = store.state()["value"]["noteLibrary"]["notes"]
-    assert len(notes) == 1
-    updated = notes[0]
-    assert updated["content"].endswith("新增正文")
-    assert updated["id"] == NOTE
-    assert updated["title"] == preset(NOTE)["title"]
-    assert updated["notebookId"] == "notebook-unclassified"
-    assert updated["revision"] == 2
-    assert updated["createdAt"] == initial["noteLibrary"]["notes"][0]["createdAt"]
     saved = store.state()
+    assert saved["value"]["noteLibrary"] == initial["noteLibrary"]
+    assert len(saved["value"]["questionResearch"]["skills"]) == 3
     assert not store.needs_upgrade()
     store.upgrade()
     assert store.state() == saved
@@ -348,41 +338,22 @@ def test_template_copy_and_restored_skill_use_the_same_file(tmp_path):
     store.close()
 
 
-def test_legacy_deleted_receipt_is_removed_and_missing_item_restored(tmp_path):
-    import json
-
+def test_obsolete_receipt_cannot_block_startup_or_recreate_copies(tmp_path):
     store = old_directory(tmp_path)
     with store.db:
-        store.db.execute(
-            "INSERT OR REPLACE INTO metadata VALUES (?,?)",
-            (
-                bundled.RECEIPT,
-                json.dumps(
-                    {
-                        f"skills:{PPT}": {
-                            "version": bundled.fingerprint("skills", preset(PPT)),
-                            "deleted": True,
-                        }
-                    }
-                ),
-            ),
-        )
-        store.db.execute("DELETE FROM application_changes")
+        store.db.execute("INSERT INTO metadata VALUES ('builtinContent', 'invalid')")
+    store.close()
+    store = UserData(tmp_path)
     store.upgrade()
-    assert next(
-        s
-        for s in store.state()["value"]["questionResearch"]["skills"]
-        if s["id"] == PPT
-    )
-    assert all(set(item) == {"version"} for item in store.builtins.receipts().values())
+    assert not store.db.execute(
+        "SELECT 1 FROM metadata WHERE id='builtinContent'"
+    ).fetchone()
     assert not store.needs_upgrade()
     store.close()
 
 
 @pytest.mark.parametrize("edited", [None, "instructions", "template", "title", "draft"])
-def test_catalog_update_preserves_user_edits_and_updates_only_unchanged_skill(
-    tmp_path, monkeypatch, edited
-):
+def test_catalog_update_preserves_every_existing_skill(tmp_path, monkeypatch, edited):
     store = old_directory(tmp_path)
     store.upgrade()
     value = store.state()["value"]
@@ -403,24 +374,13 @@ def test_catalog_update_preserves_user_edits_and_updates_only_unchanged_skill(
                 }
             }
         store.save(value, store.state()["revision"])
-    original = deepcopy(skill)
+    saved = store.state()
     catalog = deepcopy(bundled.CATALOG)
     next(e for e in catalog if e["value"]["id"] == PPT)["value"]["instructions"][
         "content"
     ] += "\n后续版本"
     monkeypatch.setattr(bundled, "CATALOG", catalog)
-    store.upgrade()
-    skills = store.state()["value"]["questionResearch"]["skills"]
-    assert len(skills) == 3
-    result = next(s for s in skills if s["id"] == PPT)
-    if edited:
-        assert result == original
-        assert store.state()["value"].get("skillDrafts") == value.get("skillDrafts")
-    else:
-        assert result["instructions"]["content"].endswith("后续版本")
-        assert result["updatedAt"] > original["updatedAt"]
     assert not store.needs_upgrade()
-    saved = store.state()
     store.upgrade()
     assert store.state() == saved
     store.close()

@@ -19,6 +19,7 @@ import {
   skillDraftConflicts,
 } from "./state";
 import {
+  resolveSendSkill,
   restoreRobotWorkspaceChat,
   skillDialogueContext,
 } from "./skill-dialogue";
@@ -52,6 +53,28 @@ describe("skill editor", () => {
     );
     return { data, skill, draft };
   }
+
+  it("发送优先读取当前编辑器，切换技能后使用对应草稿，删除后不沿用旧快照", () => {
+    const { data, skill, draft } = conflictingDraft();
+    const attached = skillDialogueContext(
+      skill.id,
+      skillDraft(skill),
+      "skill-trial",
+      skill,
+    );
+    const editing = { id: skill.id, draft: { ...draft, template: "刚刚输入" } };
+    expect(resolveSendSkill(data, attached, editing)?.template.content).toBe(
+      "刚刚输入",
+    );
+    expect(
+      resolveSendSkill(data, attached, { ...editing, id: "other" })?.template
+        .content,
+    ).toBe(draft.template);
+    expect(() =>
+      resolveSendSkill(createInitialData(), attached, { id: null }),
+    ).toThrow("已不存在");
+    expect(attached.template.content).toBe("已保存模板");
+  });
 
   it("requires explicit confirmation to replace a conflicting saved skill", () => {
     const { data, skill, draft } = conflictingDraft();

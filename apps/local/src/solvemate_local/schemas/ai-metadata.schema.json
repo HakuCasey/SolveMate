@@ -1577,6 +1577,10 @@
         },
         "files": {
           "$ref": "#/$defs/ChatFiles"
+        },
+        "waitingForProgress": {
+          "type": "boolean",
+          "description": "True after five minutes without Harness progress; generation remains running."
         }
       },
       "required": [
@@ -1708,6 +1712,10 @@
         },
         "errorCode": {
           "type": "string"
+        },
+        "waitingForProgress": {
+          "type": "boolean",
+          "description": "True after five minutes without Harness progress; generation remains running."
         }
       },
       "required": [

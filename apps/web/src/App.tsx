@@ -13,7 +13,7 @@ import {
   generatingReplyId,
   aiStudyEvent,
 } from "./study/policy";
-import { createQuestionMessage, recordQuestion } from "./state/questions";
+import { createQuestionMessage } from "./state/questions";
 import {
   consumeConversationDraft,
   conversationDraft,
@@ -186,7 +186,7 @@ import {
   restoreRobotWorkspaceChat,
   skillDialogueScope,
   skillDialogueContext,
-  canTrySkill,
+  resolveSendSkill,
 } from "./research/skill-dialogue";
 import { ResearchSkillPicker } from "./research/ResearchSkillPicker";
 import {
@@ -196,7 +196,7 @@ import {
   restoreResearchConversation,
 } from "./research/state";
 import styles from "./App.module.css";
-import { questionRequest } from "./ai/question-request";
+import { prepareQuestionSend, submitQuestion } from "./ai/question-send";
 import { useSendQueue } from "./ai/useSendQueue";
 import { appStorage } from "./storage/local-service";
 import { DraftWrites } from "./storage/draft-writes";
@@ -643,7 +643,7 @@ function Workspace({ content }: { content: OfficialContent }) {
       error instanceof Error ? error : new Error(String(error)),
     );
   }
-  const checkingService = useRef(false);
+  const preparingQuestion = useRef(false);
   const dismissedServiceChange = useRef("");
   const [pendingSwitch, setPendingSwitch] = useState<ConversationSwitch | null>(
     null,
@@ -1936,142 +1936,76 @@ function Workspace({ content }: { content: OfficialContent }) {
     restartBinding?: SessionBinding,
   ) {
     if (!currentRobot) throw new Error("请先选择机器人。");
-    let targetConversation = currentConversation;
-    let newTarget: Conversation | undefined;
-    const selectedContext = effectiveSkillContext;
-    let taskContext = selectedContext;
-    if (!retryMessageId && selectedContext?.skillId) {
-      const id = selectedContext.skillId;
-      const latestDraft =
-        skillEditor.id === id
-          ? skillEditor.draft
-          : data
-            ? getSkillDraft(data, id)
-            : undefined;
-      const skill = teachingSkills.items.find((item) => item.id === id);
-      if (!latestDraft)
-        throw new Error("引用的技能已不存在，请移除后重新选择技能。");
-      {
-        if (!canTrySkill(latestDraft))
-          throw new Error(
-            "请先填写技能名称、技能指令和输出模板，或移除技能后发送。",
-          );
-        const latest = skillDialogueContext(
-          id,
-          latestDraft,
-          "skill-trial",
-          skill,
-        );
-        taskContext = {
-          ...selectedContext,
-          skillTitle: latest.skillTitle,
-          instructions: latest.instructions,
-          template: latest.template,
-        };
-      }
-      const choice = await skillConfirmation.choose(
-        currentConversation,
-        taskContext,
-        (fresh) => {
-          if (fresh) {
-            newTarget = currentComposerContext(
-              createConversation(data!, null, currentRobot.id, ai.settings),
-            );
-            targetConversation = undefined;
-          }
-        },
-      );
-      if (choice === null) return;
-    }
-
-    const sendingConversation = targetConversation;
-    if (submitting.current) throw new Error("消息正在保存，请稍后重试。");
+    if (submitting.current || preparingQuestion.current)
+      throw new Error("消息正在保存，请稍后重试。");
     if (currentTab && savingConversationAi.current.has(currentTab.id))
       throw new Error("AI 选择正在保存，请稍后提问。");
-    if (sendingConversation?.status === "archived")
-      throw new Error("对话已归档，请先移回进行中。");
-    const generating = sendingConversation?.turns.some(
-      (turn) => turn.status === "running",
-    );
-    if (retryMessageId && generating)
-      throw new Error("此对话正在生成，请稍后重试。");
-    const queued =
-      !retryMessageId &&
-      !!sendingConversation &&
-      (generating || sendQueue.items.length > 0);
-    if (checkingService.current)
-      throw new Error("正在检查发送服务，请稍后重试。");
-    let dispatchPlan: ServicePlan | undefined;
-    let sendingSettings = ai.settings;
-    checkingService.current = true;
+    const taskContext = retryMessageId
+      ? undefined
+      : resolveSendSkill(data!, effectiveSkillContext, skillEditor);
+    let sendingConversation = currentConversation;
+    let newTarget: Conversation | undefined;
+    let prepared;
+    let supersededWriteId: string | undefined;
+    preparingQuestion.current = true;
     try {
-      if (sendingConversation) {
-        dispatchPlan = await servicePlan(sendingConversation.id);
-        if (!queued && dispatchPlan.needsConfirmation) {
-          const plan = dispatchPlan;
-          const accepted = await new Promise<boolean>((resolve) => {
+      if (taskContext?.skillId) {
+        const fresh = await skillConfirmation.choose(
+          currentConversation,
+          taskContext,
+        );
+        if (fresh === null) return;
+        if (fresh) {
+          newTarget = currentComposerContext(
+            createConversation(data!, null, currentRobot.id, ai.settings),
+          );
+          sendingConversation = undefined;
+        }
+      }
+      if (!retryMessageId) validateReferenceCount(draftReferences);
+      prepared = await prepareQuestionSend(
+        {
+          conversation: sendingConversation,
+          robot: currentRobot,
+          retryMessageId,
+          restartBinding,
+          hasQueued: sendQueue.items.length > 0,
+        },
+        ai.refreshOrThrow,
+        (plan, accept) =>
+          new Promise((resolve) => {
             setPendingSwitch({
               kind: "send",
               plan,
-              cancel: () => resolve(false),
+              cancel: () => resolve(null),
               confirm: async () => {
-                await servicePlan(sendingConversation.id, undefined, plan);
-                resolve(true);
+                resolve(await accept());
               },
             });
-          });
-          if (!accepted) return;
-        }
-      }
-      // 发送检查来自本机最新配置，确认弹窗之前的 React 闭包可能已过期。
-      // 本轮选择、记录校验和请求构造必须使用同一份最新快照。
-      sendingSettings = await ai.refreshOrThrow();
-      if (!sendingSettings) throw new Error("读取连接设置失败，请重试。");
-    } finally {
-      checkingService.current = false;
-    }
-    const aiSelection =
-      dispatchPlan?.selection ??
-      initialConversationAi(currentRobot, sendingSettings);
-    // 服务变化时使用服务重建流程；原服务丢失会话的重试只适用于同一服务。
-    const expectedBinding =
-      restartBinding?.connectionId === aiSelection.connectionId
-        ? restartBinding
-        : undefined;
-    if (
-      retryMessageId &&
-      !expectedBinding &&
-      sendingConversation &&
-      !dispatchPlan?.change
-    ) {
-      const previous = sendingConversation.turns.find(
-        (turn) =>
-          turn.id ===
-          sendingConversation.messages.find(
-            (message) => message.id === retryMessageId,
-          )?.turnId,
+          }),
       );
-      const binding = activeSessionBinding({
-        ...sendingConversation,
-        aiConfig: aiSelection,
-      });
-      if (
-        previous?.errorCode === "session_missing" &&
-        binding?.state === "missing" &&
-        previous.connectionId === binding.connectionId
-      ) {
+      if (!prepared) return;
+      if (prepared.kind === "restart") {
+        const { binding } = prepared;
         setPendingSwitch({
           kind: "session",
-          confirm: () =>
-            saveQuestion("", retryMessageId, structuredClone(binding)),
+          confirm: () => saveQuestion("", retryMessageId, binding),
         });
         return;
       }
+      if (!retryMessageId)
+        supersededWriteId = await draftWrites.prepareSubmission(chatDraftKey);
+      if (currentDraftState.current.key !== chatDraftKey)
+        throw new Error("对话已切换，请返回原对话后再发送。");
+    } finally {
+      preparingQuestion.current = false;
     }
-    if (!retryMessageId) validateReferenceCount(draftReferences);
-    const supersededWriteId = !retryMessageId
-      ? draftWrites.cancel(chatDraftKey)
-      : undefined;
+    const {
+      selection: aiSelection,
+      settings: sendingSettings,
+      queued,
+      expectedBinding,
+    } = prepared;
     const focusedInput =
       !retryMessageId &&
       !currentTab &&
@@ -2099,23 +2033,8 @@ function Workspace({ content }: { content: OfficialContent }) {
       const sentIds = new Set(draftReferences.map((item) => item.id));
       const sentImages = retryMessageId ? [] : (draft.imageIds ?? []);
       const sentFiles = retryMessageId ? [] : (draft.files ?? []);
-      const consumeDraft = !retryMessageId
-        ? {
-            key: chatDraftKey,
-            text,
-            referenceIds: [...sentIds],
-            imageIds: sentImages,
-            fileIds: sentFiles.map((f) => f.id),
-            supersededWriteId,
-          }
-        : undefined;
-      const original = retryMessageId
-        ? sendingConversation?.messages.find(
-            (message) => message.id === retryMessageId,
-          )
-        : undefined;
       const readingContext = retryMessageId
-        ? original?.readingContext
+        ? undefined
         : draft.readingContext !== undefined
           ? (draft.readingContext ?? undefined)
           : references.length
@@ -2123,7 +2042,6 @@ function Workspace({ content }: { content: OfficialContent }) {
             : isNotesView && note
               ? noteReference(note)
               : linkedReading?.contextReference(customizedContextPages);
-      if (retryMessageId) taskContext = original?.research;
       const questionInput = {
         messageId,
         turnId,
@@ -2140,27 +2058,28 @@ function Workspace({ content }: { content: OfficialContent }) {
           draftKey: chatDraftKey,
           message: createQuestionMessage(questionInput),
         });
-      if (queued) {
-        const question = createQuestionMessage({
-          ...questionInput,
-          readingContext,
-        });
-        const changes = await sendQueue.enqueue(
-          questionRequest(
-            selected,
-            currentRobot,
-            sendingSettings,
-            question,
-            turnId,
-            { queued: true },
-          ),
-          consumeDraft,
-        );
-        adoptSavedRecords(changes);
-        if (taskContext) skillConfirmation.acknowledge(selected, taskContext);
-        clearSentDraft();
-        return;
-      }
+      const result = await submitQuestion(
+        {
+          input: {
+            ...questionInput,
+            conversation: selected,
+            robotId: currentRobot.id,
+            draftKey: chatDraftKey,
+            draftReferenceIds: sentIds,
+            retry: !!retryMessageId,
+            create: !sendingConversation,
+            readingContext,
+            expectedBinding,
+            aiSelection,
+          },
+          settings: sendingSettings,
+          robot: currentRobot,
+          queued,
+          supersededWriteId,
+        },
+        saveScopedChanges,
+        sendQueue.enqueue,
+      );
       function clearSentDraft() {
         setChatDraftEdits((previous) => {
           if (previous[chatDraftKey] === undefined) return previous;
@@ -2176,50 +2095,12 @@ function Workspace({ content }: { content: OfficialContent }) {
           };
         });
       }
-      const saved = await saveScopedChanges(
-        (previous) =>
-          recordQuestion(
-            previous,
-            {
-              conversation: selected,
-              ...questionInput,
-              robotId: currentRobot.id,
-              draftKey: chatDraftKey,
-              draftReferenceIds: sentIds,
-              retry: !!retryMessageId,
-              create: !sendingConversation,
-              readingContext,
-              expectedBinding,
-              aiSelection,
-            },
-            sendingSettings,
-          ),
-        { consumeDraft },
-        (next) => {
-          const conversation = next.conversations.find(
-            (item) => item.id === selected.id,
-          )!;
-          if (
-            conversation.turns.find((item) => item.id === turnId)?.status !==
-            "running"
-          )
-            return undefined;
-          const teacher = next.robots.find(
-            (item) => item.id === currentRobot.id,
-          )!;
-          const question = conversation.messages.find(
-            (item) => item.id === messageId,
-          )!;
-          return questionRequest(
-            conversation,
-            teacher,
-            sendingSettings,
-            question,
-            turnId,
-            { restart: !!expectedBinding },
-          );
-        },
-      );
+      if (result.kind === "queued") {
+        adoptSavedRecords(result.changes);
+        if (taskContext) skillConfirmation.acknowledge(selected, taskContext);
+        clearSentDraft();
+        return;
+      }
       if (isResearchView) {
         updateData((previous) =>
           researchWorkspace(previous).conversationId === research.conversationId
@@ -2228,9 +2109,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         );
       }
       if (!retryMessageId) clearSentDraft();
-      const conversation = saved.conversations.find(
-        (item) => item.id === selected.id,
-      )!;
+      const { conversation } = result;
       if (currentPending) chatTabs.finish(conversation.id);
       else if (!sendingConversation) {
         // 没有打开页签时，首条消息会打开新对话并替换输入框。

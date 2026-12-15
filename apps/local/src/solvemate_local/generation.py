@@ -1,81 +1,108 @@
-"""统一按实际进展判断生成超时，协议适配器不限制整轮生成时长。"""
+"""监测生成进展，只通知等待较久，不取消第三方任务。"""
 
 import asyncio
-import logging
 
-from .errors import ConnectionError
+GENERATION_WAIT_NOTICE_DELAY = 300
 
-logger = logging.getLogger(__name__)
-GENERATION_IDLE_TIMEOUT = 300
-GENERATION_STOP_TIMEOUT = 15
+
+def apply_event(turn, params):
+    """将适配器事件应用到当前回复，返回需要保存的进度。"""
+    kind = params.get("kind")
+    if kind == "text":
+        if (
+            not params.get("text")
+            and not params.get("replace")
+            and "committed" not in params
+        ):
+            return
+        if "committed" in params:
+            turn["contentCommitted"] = params["committed"]
+        text = params.get("text", "")
+        turn["content"] = text if params.get("replace") else turn["content"] + text
+        phase = "responding"
+    elif kind == "received":
+        phase = "waiting"
+    elif kind == "thinking":
+        # 思考增量会重置计时，阶段未变化时无需重复保存。
+        if turn["phase"] == "thinking":
+            return
+        phase = "thinking"
+    elif kind == "turn":
+        turn["externalTurnId"] = params["externalTurnId"]
+        phase = "waiting"
+    elif kind == "tool":
+        tool_id = params.get("id")
+        found = next((tool for tool in turn["tools"] if tool["id"] == tool_id), None)
+        if not found:
+            found = {
+                "id": tool_id,
+                "title": params.get("title", "工具调用"),
+                "status": "pending",
+            }
+            turn["tools"].append(found)
+            turn["tools"] = turn["tools"][-30:]
+        found.update({key: params[key] for key in ["title", "status"] if key in params})
+        phase = "tool" if found["status"] in {"pending", "in_progress"} else "waiting"
+    else:
+        return
+    return phase
 
 
 class Generation:
-    def __init__(self, adapter, process, session_id):
+    def __init__(self, adapter, process, session_id, on_waiting=lambda _: None):
         self.adapter = adapter
         self.process = process
         self.session_id = session_id
-        self.deadline = None
+        self.on_waiting = on_waiting
+        self.timer = None
+        self.waiting = False
+
+    def schedule_notice(self):
+        if self.timer is not None:
+            self.timer.cancel()
+        self.timer = asyncio.get_running_loop().call_later(
+            GENERATION_WAIT_NOTICE_DELAY, self.show_notice
+        )
+
+    def pause_notice(self):
+        # 等待用户授权的时间不计入生成等待时间。
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        if self.waiting:
+            self.waiting = False
+            self.on_waiting(False)
+
+    def show_notice(self):
+        self.timer = None
+        self.waiting = True
+        self.on_waiting(True)
 
     def update(self, event):
-        # 只接收本轮会话的正文、思考增量和工具等进展；连接心跳不延长等待。
+        # 只认本轮会话的实际进展，心跳、空正文及其他会话不会推迟提示。
+        if self.timer is None and not self.waiting:
+            return
         if (
-            self.deadline is not None
-            and not self.deadline.expired()
-            and event.get("sessionId") == self.session_id
-            and event.get("kind") in {"text", "thinking", "tool", "turn", "received"}
+            event.get("sessionId") != self.session_id
+            or event.get("kind") not in {"text", "thinking", "tool", "turn", "received"}
+            or (event.get("kind") == "text" and not event.get("text"))
         ):
-            if event.get("kind") == "text" and not event.get("text"):
-                return
-            self.deadline.reschedule(
-                asyncio.get_running_loop().time() + GENERATION_IDLE_TIMEOUT
-            )
+            return
+        self.schedule_notice()
+        if self.waiting:
+            self.waiting = False
+            self.on_waiting(False)
 
     async def run(self, text, request_id, images=()):
-        task = asyncio.create_task(
-            self.adapter.prompt(
+        self.schedule_notice()
+        try:
+            # 提示计时与原生生成任务相互独立；只有手动停止或服务关闭会取消生成。
+            return await self.adapter.prompt(
                 self.process,
                 self.session_id,
                 text,
                 request_id=request_id,
                 **({"images": images} if images else {}),
             )
-        )
-        try:
-            async with asyncio.timeout(GENERATION_IDLE_TIMEOUT) as deadline:
-                self.deadline = deadline
-                # 超时先停止原生任务，让适配器收到结束确认，再清理本地等待。
-                return await asyncio.shield(task)
-        except TimeoutError:
-            if self.deadline is None or not self.deadline.expired():
-                raise
-            stop_confirmed = False
-            try:
-                async with asyncio.timeout(GENERATION_STOP_TIMEOUT):
-                    await self.adapter.cancel(self.process, self.session_id)
-                    await asyncio.shield(task)
-                    stop_confirmed = True
-            except asyncio.CancelledError:
-                if not task.cancelled():
-                    raise
-                stop_confirmed = True
-            except (ConnectionError, OSError, TimeoutError):
-                logger.warning(
-                    "Failed to confirm Harness stop after generation inactivity: adapter=%s",
-                    self.adapter.id,
-                )
-            raise ConnectionError(
-                "连续 5 分钟未收到 AI 回复或工具进展，本轮已中断，已收到的内容仍保留。"
-                + (
-                    "可恢复原会话后继续。"
-                    if stop_confirmed
-                    else "未能确认第三方任务已停止，请在原会话中检查后继续。"
-                ),
-                "execution_unconfirmed",
-            ) from None
         finally:
-            self.deadline = None
-            if not task.done():
-                task.cancel()
-            # 无论结束、超时还是取消，都取走任务结果，避免遗留后台等待或异常。
-            await asyncio.gather(task, return_exceptions=True)
+            self.pause_notice()

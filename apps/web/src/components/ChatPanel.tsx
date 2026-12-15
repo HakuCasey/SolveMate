@@ -554,8 +554,10 @@ export function ChatPanel({
                   : "waiting"
                 : "queued")
             }
-            startedAt={lastTurn.startedAt}
             received={!!currentReply?.content}
+            waitingForProgress={
+              turn?.waitingForProgress ?? lastTurn.waitingForProgress ?? false
+            }
             disconnected={!!connectionError}
           />
         </div>

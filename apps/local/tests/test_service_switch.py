@@ -2,13 +2,14 @@
 
 import asyncio
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from test_adapters import FakeHermes, completed
 from test_service import HEADERS, FakeAcp, fake_registry, settled
-from test_session_context import configure, question, run
+from test_session_context import configure, prompts, question, run
 from test_user_data import data, robot_record
 
 from solvemate_local.conversation_queue import ConversationQueue
@@ -365,3 +366,161 @@ def test_queue_checks_latest_robot_service_and_preserves_cancelled_message(
             ][-1]
         )
         assert client.get(queue).json()["items"] == []
+
+
+def test_direct_send_rejected_if_service_disappears_after_preflight(tmp_path):
+    app = create_app(
+        tmp_path / "ai", user_directory=tmp_path, registry=fake_registry(FakeHermes)
+    )
+    turn = question("服务变化时保留这个问题")
+    ident = turn.conversationId
+    with TestClient(app, headers=HEADERS) as client:
+        seed(client, ident)
+        client.portal.call(configure, app.state.ai)
+        url = f"/local-api/v1/user/send-queue/{ident}"
+        assert client.post(url + "/service-plan", json={}).is_success
+        set_robot(
+            client, {"connectionId": "hermes-local", "modelId": "custom:school:c-model"}
+        )
+
+        def insert(kind, value):
+            return {
+                "kind": kind,
+                "owner": ident,
+                "id": value["id"],
+                "before": None,
+                "after": {"position": 0, "value": value},
+            }
+
+        body = {
+            "storeId": app.state.user.store_id,
+            "changes": [
+                insert(
+                    "messages",
+                    {
+                        "id": turn.userMessageId,
+                        "turnId": turn.id,
+                        "role": "user",
+                        "content": turn.text,
+                        "createdAt": 1,
+                    },
+                ),
+                insert(
+                    "turns",
+                    {
+                        "id": turn.id,
+                        "userMessageId": turn.userMessageId,
+                        "status": "running",
+                        "submissionStatus": "pending",
+                        "phase": "queued",
+                        "startedAt": 1,
+                        "revision": 1,
+                        "connectionId": turn.connectionId,
+                        "model": turn.model,
+                        "snapshot": None,
+                        "dispatch": None,
+                        "reportedModelId": None,
+                    },
+                ),
+            ],
+            "turn": turn.model_dump(mode="json"),
+        }
+        saved = client.put("/local-api/v1/user/records", json=body)
+        assert saved.is_success, saved.text
+        conversation = client.get("/local-api/v1/user/state").json()["value"][
+            "conversations"
+        ][0]
+        assert conversation["messages"][0]["content"] == turn.text
+        result = conversation["turns"][0]
+        assert result["status"] == "failed" and result["submissionStatus"] == "rejected"
+        assert result["errorCode"] == "not_configured"
+        assert app.state.conversation_queue._items(ident) == []
+        assert client.get(f"/local-api/v1/turns/{turn.id}").status_code == 404
+
+
+def test_recover_claimed_non_head_item_in_paused_queue(tmp_path):
+    app = create_app(
+        tmp_path / "ai", user_directory=tmp_path, registry=fake_registry(FakeHermes)
+    )
+    first, selected = (
+        question("保留在队首"),
+        question(
+            "只发送这一条",
+            history=[
+                {"id": "before", "role": "assistant", "content": "已准备的上一条回复"}
+            ],
+        ),
+    )
+    ident = selected.conversationId
+    with TestClient(app, headers=HEADERS) as client:
+        seed(client, ident)
+        client.portal.call(configure, app.state.ai)
+        queue = app.state.conversation_queue
+        # 用户在暂停队列中点了第二条发送，保存请求后、本机执行受理前退出。
+        with queue.db:
+            queue.db.execute(
+                "INSERT INTO paused_conversation_queues(conversation) VALUES (?)",
+                (ident,),
+            )
+            for pos, item in enumerate([first, selected]):
+                queue.db.execute(
+                    "INSERT INTO pending_questions VALUES (?,?,?,1,?,?)",
+                    (
+                        item.id,
+                        ident,
+                        pos,
+                        "dispatching" if pos else "waiting",
+                        item.model_dump_json(),
+                    ),
+                )
+        client.portal.call(queue.recover)
+        sent = client.get(f"/local-api/v1/turns/{selected.id}")
+        assert sent.is_success, sent.text
+        assert settled(client, selected.id)["status"] == "completed"
+        client.portal.call(queue.recover)
+        state = client.get(f"/local-api/v1/user/send-queue/{ident}").json()
+        assert state["paused"]
+        assert [item["id"] for item in state["items"]] == [first.id]
+        sent_prompts = prompts(FakeAcp)
+        assert len(sent_prompts) == 1
+        assert "已准备的上一条回复" in sent_prompts[0]
+        assert "保留在队首" not in sent_prompts[0]
+
+
+def test_queue_waits_for_previous_result_if_recovery_write_fails(tmp_path, monkeypatch):
+    app = create_app(
+        tmp_path / "ai", user_directory=tmp_path, registry=fake_registry(FakeHermes)
+    )
+    first, second = question("第一轮"), question("请按上面的结果继续")
+    ident = first.conversationId
+    with TestClient(app, headers=HEADERS) as client:
+        seed(client, ident)
+        client.portal.call(configure, app.state.ai)
+        queue = app.state.conversation_queue
+
+        def unavailable(turn):
+            raise sqlite3.OperationalError("database is locked")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(queue.executions, "save", unavailable)
+            assert client.post(
+                "/local-api/v1/turns", json=first.model_dump()
+            ).is_success
+            assert settled(client, first.id)["status"] == "completed"
+            # 执行库有结果，恢复时正式对话仍不可写。
+            with queue.db:
+                queue.db.execute(
+                    "INSERT INTO pending_questions VALUES (?,?,-1,1,'dispatching',?)",
+                    (first.id, ident, first.model_dump_json()),
+                )
+                queue.db.execute(
+                    "INSERT INTO pending_questions VALUES (?,?,0,1,'waiting',?)",
+                    (second.id, ident, second.model_dump_json()),
+                )
+            client.portal.call(queue.recover)
+            assert queue.state(ident)["paused"]
+            assert client.get(f"/local-api/v1/turns/{second.id}").status_code == 404
+        client.portal.call(queue.resume, ident)
+        assert settled(client, second.id)["status"] == "completed"
+        assert queue.executions.turn(ident, first.id)["value"]["status"] == "completed"
+        assert len(prompts(FakeAcp)) == 2

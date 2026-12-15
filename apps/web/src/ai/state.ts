@@ -157,6 +157,7 @@ export function mergeAiTurn<T extends Pick<AppData, "conversations">>(
       userMessageId: turn.userMessageId,
       phase: turn.phase,
       lastActivityAt: turn.lastActivityAt,
+      waitingForProgress: !!turn.waitingForProgress,
       snapshot: structuredClone(turn.snapshot),
       dispatch: turn.dispatch ? structuredClone(turn.dispatch) : null,
       reportedModelId: turn.reportedModelId,

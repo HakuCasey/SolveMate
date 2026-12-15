@@ -146,9 +146,13 @@ class CodexProcess(JsonRpcProcess):
             return
         state.stop_requested = True
         if state.turn_id and not state.future.done():
-            await self.call(
-                "turn/interrupt", {"threadId": sid, "turnId": state.turn_id}
-            )
+            try:
+                await self.call(
+                    "turn/interrupt", {"threadId": sid, "turnId": state.turn_id}
+                )
+            except (ConnectionError, OSError, TimeoutError, asyncio.CancelledError):
+                state.stop_requested = False
+                raise
 
     @staticmethod
     def turn_id(method, params):

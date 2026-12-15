@@ -384,6 +384,7 @@ def test_interrupted_runs_are_preserved_on_restart(tmp_path):
         {
             "id": "run",
             "conversationId": "chat",
+            "waitingForProgress": True,
             "status": "running",
             "content": "partial",
             "permissions": [],
@@ -402,6 +403,7 @@ def test_interrupted_runs_are_preserved_on_restart(tmp_path):
     assert store.turn("run")["status"] == "interrupted"
     assert store.turn("run")["content"] == "partial"
     assert store.turn("run")["phase"] == "finished"
+    assert not store.turn("run").get("waitingForProgress")
     store.close()
 
 

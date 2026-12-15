@@ -147,7 +147,7 @@ def test_unreachable_skill_chat_drafts_are_backed_up_and_recovered(
     }
     before = deepcopy(old)
     with store.db:
-        store.builtins.adopt_initial(old)
+        store.builtins.prepare_assets(old)
         store.records.replace(old, 7)
     assert store.needs_upgrade()
     if fail:
@@ -221,7 +221,7 @@ def test_retired_lecture_drafts_do_not_return_after_upgrade(
     }
     before = deepcopy(old)
     with store.db:
-        store.builtins.adopt_initial(old)
+        store.builtins.prepare_assets(old)
         store.records.replace(old, 7)
         store.db.execute(
             "INSERT INTO draft_writers VALUES (?, ?)",

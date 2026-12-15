@@ -48,6 +48,23 @@ export function skillDialogueContext(
   };
 }
 
+/** 引用只确定技能编号。点击发送时优先读取编辑器尚未写回的输入。 */
+export function resolveSendSkill(
+  data: AppData,
+  context: QuestionResearchContext | undefined,
+  editor: { id: string | null; draft?: SkillDraft },
+): QuestionResearchContext | undefined {
+  if (!context?.skillId) return context;
+  const id = context.skillId;
+  const draft = editor.id === id ? editor.draft : getSkillDraft(data, id);
+  if (!draft) throw new Error("引用的技能已不存在，请移除后重新选择技能。");
+  if (!canTrySkill(draft))
+    throw new Error("请先填写技能名称、技能指令和输出模板，或移除技能后发送。");
+  const saved = researchWorkspace(data).skills.find((skill) => skill.id === id);
+  const latest = skillDialogueContext(id, draft, "skill-trial", saved);
+  return { ...latest, kind: context.kind };
+}
+
 export function canTrySkill(draft: SkillText) {
   return Boolean(
     draft.title.trim() && draft.instructions.trim() && draft.template.trim(),

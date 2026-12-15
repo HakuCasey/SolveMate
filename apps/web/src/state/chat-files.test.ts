@@ -23,7 +23,7 @@ describe("文件附件生命周期", () => {
       files: [other],
     });
   });
-  it("消息快照和补发历史保留附件，单附件发送不被判为空消息", () => {
+  it("仅发送本轮附件，附件消息保留独立快照", () => {
     const data = createInitialData();
     const conversation = createConversation(data);
     const robot = data.robots.find((r) => r.id === conversation.robotId)!;
@@ -53,7 +53,7 @@ describe("文件附件生命周期", () => {
       "next-turn",
     );
     expect(request.files).toEqual([file]);
-    expect(request.history[0].files).toEqual([file]);
+    expect(request.history).toEqual([]);
     file.name = "已修改显示名称";
     expect(message.files?.[0].name).toBe("测试 文件.txt");
   });

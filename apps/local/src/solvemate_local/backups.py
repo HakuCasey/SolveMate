@@ -528,9 +528,9 @@ class Backups:
                 prepare_file_retirement(folder, db)
                 records.create()
                 builtins = BuiltinContent(
-                    db, folder / "uploads/note-images", folder / "ai/workspace"
+                    folder / "uploads/note-images", folder / "ai/workspace"
                 )
-                value, builtin_versions, _ = builtins.plan(upgrade_records(original))
+                value = builtins.supplement(upgrade_records(original))
                 value = clean_links(value, deleted)
                 value["conversations"] = [
                     c for c in value["conversations"] if c["id"] not in deleted
@@ -541,7 +541,6 @@ class Backups:
                         **current_state["value"]["drafts"],
                     }
                 validate_data(value)
-                builtins.commit(value, builtin_versions)
                 db.execute(f"PRAGMA user_version={DATABASE_VERSION}")
                 records.replace(value, row[1])
             db.execute(

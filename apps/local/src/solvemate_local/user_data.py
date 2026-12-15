@@ -249,7 +249,6 @@ class UserData:
         from .builtin_content import BuiltinContent
 
         self.builtins = BuiltinContent(
-            self.db,
             note_images_directory or self.root / "uploads/note-images",
             workspace_directory or self.root / "ai/workspace",
         )
@@ -410,7 +409,7 @@ class UserData:
                 saved.get("schemaVersion") != RECORD_FORMAT
                 or upgrade_records(saved) is not saved
                 or bool(self.records.collection_root_changes())
-                or self.builtins.pending(upgrade_records(saved))
+                or self.builtins.pending(saved)
             )
 
     def upgrade(self, report=lambda _: None, ai_path=None):
@@ -460,24 +459,16 @@ class UserData:
                     < AI_DATABASE_VERSION
                 )
             upgrade_app = row is not None and json.loads(row["value"]) != RECORD_MARKER
+            migrated = upgrade_records(value) if row is not None else None
             upgrades_records = (
                 row is not None
                 and not upgrade_app
                 and (
-                    upgrade_records(value) is not value
+                    migrated is not value
                     or bool(self.records.collection_root_changes())
                 )
             )
-            builtin_value, builtin_versions, builtin_versions_changed = (
-                self.builtins.plan(upgrade_records(value))
-                if row is not None
-                else (None, {}, False)
-            )
-            upgrades_builtins = row is not None and (
-                builtin_versions_changed
-                or builtin_value != upgrade_records(value)
-                or self.builtins.needs_assets(builtin_value)
-            )
+            upgrades_builtins = migrated is not None and self.builtins.pending(migrated)
             if not (upgrade_app or upgrades_records or ai_pending or upgrades_builtins):
                 finish_file_retirement(self.root, self.db)
                 return
@@ -506,7 +497,9 @@ class UserData:
             )
             report("converting")
             deleted = retirement_ids(value, self.db, ai_db)
-            upgraded = builtin_value
+            upgraded = (
+                self.builtins.supplement(migrated) if upgrades_builtins else migrated
+            )
             if upgraded is not None and deleted:
                 upgraded = clean_links(upgraded, deleted)
                 upgraded["conversations"] = [
@@ -521,8 +514,6 @@ class UserData:
             retire_database(self.db, deleted)
             if ai_db is not None:
                 retire_database(ai_db, deleted, ai=True)
-            if upgraded is not None:
-                self.builtins.commit(upgraded, builtin_versions)
             if (
                 upgrade_app
                 or upgrades_records
@@ -574,7 +565,7 @@ class UserData:
                 )
             self._validate_transition(current["value"] or {}, value)
             if current["value"] is None:
-                self.builtins.adopt_initial(value)
+                self.builtins.prepare_assets(value)
             self.records.replace(value, expected + 1)
             return {"storeId": self.store_id, "revision": expected + 1, "value": value}
 

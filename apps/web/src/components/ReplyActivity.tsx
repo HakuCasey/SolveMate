@@ -25,26 +25,28 @@ export function ReplyTimer({
 
 export function ReplyActivity({
   phase,
-  startedAt,
   received,
   disconnected,
+  waitingForProgress,
 }: {
   phase: SessionTurn["phase"];
-  startedAt: number;
   received: boolean;
   disconnected: boolean;
+  waitingForProgress: boolean;
 }) {
-  const [longWait, setLongWait] = useState(
-    () => Date.now() - startedAt >= 20000,
-  );
-  useEffect(() => {
-    if (received || disconnected || longWait) return;
-    const timer = setTimeout(
-      () => setLongWait(true),
-      Math.max(0, startedAt + 20000 - Date.now()),
+  if (
+    waitingForProgress &&
+    !disconnected &&
+    phase !== "stopping" &&
+    phase !== "permission"
+  )
+    return (
+      <div className={styles.activity} aria-label="回复进度">
+        <p className={styles.waitHint} role="status" aria-live="polite">
+          已连续 5 分钟未收到新进展，可以继续等待，也可以停止生成。
+        </p>
+      </div>
     );
-    return () => clearTimeout(timer);
-  }, [received, disconnected, startedAt, longWait]);
   const label = disconnected
     ? "连接暂时中断，正在重连…"
     : {
@@ -67,11 +69,6 @@ export function ReplyActivity({
       {phase === "stopping" && !disconnected && (
         <p className={styles.waitHint}>
           正在等待 AI 服务确认停止，期间可能收到已生成的内容。
-        </p>
-      )}
-      {phase !== "stopping" && longWait && !received && !disconnected && (
-        <p className={styles.waitHint}>
-          还未收到回复正文，可以继续等待或停止生成。
         </p>
       )}
     </div>

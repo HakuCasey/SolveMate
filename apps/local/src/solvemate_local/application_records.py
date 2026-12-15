@@ -77,6 +77,8 @@ class ApplicationRecords:
         self.db = db
 
     def create(self):
+        # 启动与恢复旧备份时清理已停用的内置内容指纹，不读取旧值。
+        self.db.execute("DELETE FROM metadata WHERE id='builtinContent'")
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS application_records (
                 kind TEXT NOT NULL,

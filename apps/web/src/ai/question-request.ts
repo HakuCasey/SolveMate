@@ -20,33 +20,11 @@ export function questionRequest(
   settings: AiSettings | null,
   question: Message,
   turnId: string,
-  { restart = false, queued = false } = {},
+  { restart = false } = {},
 ): TurnInput {
   const resolved = resolveConversationAi(conversation, robot, settings);
   const binding = activeSessionBinding(conversation);
   const readingContext = question.readingContext;
-  const historyEnd = conversation.messages.findIndex(
-    (item) => item.id === question.id,
-  );
-  const history = queued
-    ? []
-    : conversation.messages
-        .slice(0, historyEnd < 0 ? undefined : historyEnd)
-        .slice(-24)
-        .map((item) => ({
-          id: item.id,
-          role: item.role,
-          content: item.content.slice(-5000),
-          ...(item.files?.length ? { files: item.files } : {}),
-          ...(item.research ? { research: item.research } : {}),
-          ...(item.readingContext &&
-          isSupportedReadingReference(item.readingContext)
-            ? { readingContext: item.readingContext }
-            : {}),
-          references: messageReferences(item).filter(
-            isSupportedReadingReference,
-          ),
-        }));
   return {
     id: turnId,
     conversationId: conversation.id,
@@ -82,6 +60,7 @@ export function questionRequest(
       ? { readingContext }
       : {}),
     references: messageReferences(question).filter(isSupportedReadingReference),
-    history,
+    // 本机服务在保存问题或领取排队消息时，从正式对话读取历史。
+    history: [],
   };
 }

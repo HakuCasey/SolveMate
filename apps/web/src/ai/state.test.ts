@@ -61,6 +61,45 @@ function setup() {
 }
 
 describe("AI conversation results", () => {
+  it("keeps the running reply through an idle notice and accepts later content and completion", () => {
+    const { data, turn } = setup();
+    const waiting = mergeAiTurn(data, {
+      ...turn,
+      revision: 2,
+      status: "running",
+      content: "已收到的正文。",
+      waitingForProgress: true,
+    });
+    expect(waiting.conversations[0].turns[0]).toMatchObject({
+      status: "running",
+      waitingForProgress: true,
+    });
+    const continued = mergeAiTurn(waiting, {
+      ...turn,
+      revision: 3,
+      status: "running",
+      content: "已收到的正文。后续正文和[课件](output/lesson.pptx)。",
+      waitingForProgress: false,
+    });
+    const finished = mergeAiTurn(continued, {
+      ...turn,
+      revision: 4,
+      status: "completed",
+      content: "已收到的正文。后续正文和[课件](output/lesson.pptx)。",
+      completedAt: 300,
+    });
+    expect(finished.conversations[0].messages).toHaveLength(2);
+    expect(finished.conversations[0].messages[1].content).toBe(
+      "已收到的正文。后续正文和[课件](output/lesson.pptx)。",
+    );
+    expect(finished.conversations[0].turns[0]).toMatchObject({
+      status: "completed",
+      waitingForProgress: false,
+    });
+    expect(finished.conversations[0].turns).toHaveLength(1);
+    assertAppData(finished);
+  });
+
   it("merges repeated snapshots without duplicating messages or bindings", () => {
     const { data, turn } = setup();
     const first = mergeAiTurn(data, turn);

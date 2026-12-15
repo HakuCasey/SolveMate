@@ -146,6 +146,46 @@ class SessionSwitches:
             )
         return plan["change"] is not None
 
+    def request_binding(self, request, ident):
+        """核对目标服务和请求中的原生会话编号。"""
+        switching = self.require(request.conversationId, ident)
+        binding = self.store.binding(request.conversationId, ident)
+        if (
+            request.externalSessionId
+            and binding
+            and binding["external_id"] != request.externalSessionId
+        ):
+            raise ConnectionError(
+                "本机保存的会话绑定与网页记录不一致，未新建或替换原会话。请恢复原本机数据或新建对话。",
+                "binding_mismatch",
+            )
+        if binding and not binding["external_id"]:
+            raise ConnectionError(
+                "上次建立原生会话的结果不明，已停止自动创建。请确认 Harness 中的记录，或明确新建一条对话。",
+                "session_creation_uncertain",
+            )
+        return binding, switching
+
+    @staticmethod
+    def validate_restart(request, binding, switching):
+        """连接可用后，再核对重新创建会话的确认是否仍然有效。"""
+        if (
+            request.restartSession
+            and not switching
+            and (
+                not binding
+                or binding["state"] != "missing"
+                or request.externalSessionId != binding["external_id"]
+                or (
+                    request.bindingRevision is not None
+                    and request.bindingRevision != binding["revision"]
+                )
+            )
+        ):
+            raise ConnectionError(
+                "原会话状态已变化，请重新读取后再确认。", "binding_mismatch"
+            )
+
     def begin(self, ident, connection, turn):
         # 保留原绑定，单独登记创建中的请求，进程中断后不盲目重复创建。
         with self.db:
