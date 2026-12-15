@@ -55,11 +55,20 @@ jobs:
         id: windows_upgrade
         if: runner.os == 'Windows' && env.SOLVEMATE_WINDOWS_INSTALL != ''
         timeout-minutes: 9
-        run: npm run test:desktop -- e2e/desktop-native.spec.ts -g DESK-05
-      - name: Check Explorer selection and Windows maximize and restore
-        if: runner.os == 'Windows' && env.SOLVEMATE_WINDOWS_INSTALL != ''
-        timeout-minutes: 6
-        run: npm run test:desktop -- e2e/desktop-native.spec.ts -g 'DN-FILE-01|DESK-07'
+        run: npm run test:desktop -- e2e/desktop-native.spec.ts -g DESK-05 --reporter=github
+      - name: Check Windows maximize and restore
+        if: steps.windows_upgrade.outcome == 'success'
+        timeout-minutes: 4
+        run: npm run test:desktop -- e2e/desktop-native.spec.ts -g DESK-07 --reporter=github
+      - name: Verify the selected file in Explorer
+        if: "!cancelled() && steps.windows_upgrade.outcome == 'success'"
+        timeout-minutes: 4
+        run: |
+          $session = (Get-Process -Id $PID).SessionId
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
+            Start-Process explorer.exe
+          }
+          npm run test:desktop -- e2e/desktop-native.spec.ts -g DN-FILE-01 --reporter=github
       - name: Install LibreOffice for Windows
         id: windows_office
         if: "!cancelled() && steps.windows_upgrade.outcome == 'success'"
@@ -77,4 +86,4 @@ jobs:
       - name: Import PPTX and reopen the last page in the packaged app
         if: "!cancelled() && (steps.windows_office.outcome == 'success' || steps.mac_office.outcome == 'success')"
         timeout-minutes: 6
-        run: npm run test:desktop -- e2e/subjects-materials.spec.ts -g DN-MAT-02
+        run: npm run test:desktop -- e2e/subjects-materials.spec.ts -g DN-MAT-02 --reporter=github

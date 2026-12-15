@@ -1108,6 +1108,7 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       }, workArea);
       await expect.poll(async () => (await windowState()).id).toBe(id);
       const before = await windowState();
+      expect(before.maximized).toBe(false);
       await desktopApp.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()[0].maximize(),
       );
@@ -1144,30 +1145,35 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       });
       expect(opened.ok()).toBe(true);
       if (process.platform === "win32") {
-        // 查询资源管理器实际选中的文件，避免只打开了上级目录也通过。
+        // 资源管理器的选中项由 Shell 返回。只对比实际选中的完整路径，保留文件名中的空格。
+        const selectedFiles = () => {
+          const output = execFileSync(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-STA",
+              "-Command",
+              `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            $shell = New-Object -ComObject Shell.Application
+            foreach ($window in $shell.Windows()) {
+              if ($window.FullName -notlike '*\\explorer.exe') { continue }
+              $selected = $window.Document.SelectedItems()
+              for ($i = 0; $i -lt $selected.Count; $i++) {
+                [Console]::WriteLine($selected.Item($i).Path)
+              }
+            }`,
+            ],
+            { encoding: "utf8", timeout: 5000 },
+          );
+          return output
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map((file) => resolve(file).toLowerCase());
+        };
         await expect
-          .poll(
-            () =>
-              execFileSync(
-                "powershell.exe",
-                [
-                  "-NoProfile",
-                  "-NonInteractive",
-                  "-Command",
-                  `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-          (New-Object -ComObject Shell.Application).Windows() | ForEach-Object {
-            if ($_.FullName -like '*\\explorer.exe') {
-              $_.Document.SelectedItems() | ForEach-Object { $_.Path }
-            }
-          }`,
-                ],
-                { encoding: "utf8", timeout: 5000 },
-              )
-                .trim()
-                .split(/\r?\n/),
-            { timeout: 20000 },
-          )
-          .toContain(path);
+          .poll(selectedFiles, { timeout: 20000 })
+          .toContain(path.toLowerCase());
         return;
       }
       // 向 Finder 查询实际选中项，不能仅凭接口 200 断定打开正确。
