@@ -10,6 +10,7 @@ export function PwaControls({
   reloadBlocker,
   saveFailure,
   saveConflict,
+  saveRetry,
   onRetrySave,
   onReviewSave,
 }: {
@@ -17,7 +18,8 @@ export function PwaControls({
   reloadBlocker: string;
   saveFailure: string;
   saveConflict: boolean;
-  onRetrySave: () => Promise<boolean>;
+  saveRetry?: { key: string; label: string };
+  onRetrySave: (key: string) => Promise<boolean>;
   onReviewSave: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -143,14 +145,14 @@ export function PwaControls({
       )}
       {ready && !!saveFailure && (
         <div className={styles.actions}>
-          {!saveConflict && (
+          {!saveConflict && saveRetry && (
             <button
               className={styles.primary}
               disabled={retryingSave}
               onClick={async () => {
                 setRetryingSave(true);
                 try {
-                  if (await onRetrySave()) {
+                  if (await onRetrySave(saveRetry.key)) {
                     showNotice("记录已保存，可以继续更新应用。");
                   }
                 } catch {
@@ -160,7 +162,7 @@ export function PwaControls({
                 }
               }}
             >
-              {retryingSave ? "正在保存…" : "重试保存"}
+              {retryingSave ? "正在保存…" : `重试${saveRetry.label}`}
             </button>
           )}
           <button

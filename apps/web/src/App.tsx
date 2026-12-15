@@ -276,6 +276,7 @@ function Workspace({ content }: { content: OfficialContent }) {
     saveState,
     conflict,
     retrySave,
+    singleRetry,
     saveChanges: persistChanges,
     saveScopedChanges,
     adoptSavedRecords,
@@ -1299,7 +1300,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         ? "正在保存当前内容，请稍后再更新应用。"
         : conflict
           ? "记录存在修改冲突，请点击“处理修改冲突”。"
-          : saveError || "用户数据未能保存，请点击下方“重试保存”。";
+          : saveError || "用户数据未能保存，请在「备份与恢复 → 诊断」中查看。";
     if (hasRobotChanges)
       return "机器人配置尚未保存，请先保存或取消修改，再更新应用。";
     if (formCount > 0)
@@ -2631,8 +2632,9 @@ function Workspace({ content }: { content: OfficialContent }) {
                       : ""
                   }
                   saveConflict={conflict}
-                  onRetrySave={async () => {
-                    await retrySave();
+                  saveRetry={singleRetry}
+                  onRetrySave={async (key) => {
+                    await retrySave(key);
                     return readSaveState() === "saved";
                   }}
                   onReviewSave={() => setBackupOpen(true)}

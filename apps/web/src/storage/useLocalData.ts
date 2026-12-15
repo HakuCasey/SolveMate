@@ -1,5 +1,11 @@
 import { operations } from "../operations/store";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import type { AppData, Course } from "@solvemate/contracts";
 import {
   courses,
@@ -10,6 +16,7 @@ import {
 import { upgradeRobotCatalog } from "../state/robots";
 import { appStorage, userStorageStatus } from "./local-service";
 import { LocalDataController } from "./controller";
+import { recoveryOperation } from "./recovery";
 import { logError } from "../logger";
 import { initializeTeachingSkills } from "../research/initialize";
 import { initializeNotes } from "../state/notes";
@@ -78,11 +85,7 @@ export function useLocalData(available: Course[] = courses) {
         store.initialize(saved);
         if (operation) operations.finish(operation);
         else operations.resolve("records:load");
-        await store
-          .restoreRecoveries()
-          .catch((error: unknown) =>
-            logError("Failed to restore retained changes.", error),
-          );
+        await store.restoreRecoveries();
       } catch (error) {
         logError("Failed to open local learning data.", error);
         store.failLoad(error);
@@ -112,6 +115,13 @@ export function useLocalData(available: Course[] = courses) {
     saveScopedChanges: store.commitScoped,
     adoptSavedRecords: store.adoptRecords,
     saveReadingProgress: store.saveReadingProgress,
+    singleRetry: useMemo(
+      () =>
+        snapshot.recoveries.length === 1
+          ? recoveryOperation(snapshot.recoveries[0])
+          : undefined,
+      [snapshot.recoveries],
+    ),
     retrySave: (key?: string) =>
       store.snapshot().loadState !== "ready" ? load() : store.retry(key),
     retryRead: refresh,

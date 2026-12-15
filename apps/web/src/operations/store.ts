@@ -112,6 +112,7 @@ export class OperationStore {
   ) {
     const result = completedOperation(operation, error, failures);
     const newer = this.latestAttempts.get(result.key) !== result.id;
+    if (!newer) this.latestAttempts.delete(result.key);
     this.publish({
       pending: this.state.pending.filter((item) => item.id !== result.id),
       latest: newer ? this.state.latest : result,
@@ -154,6 +155,20 @@ export class OperationStore {
       throw error;
     }
   }
+  /** 同一操作在读取或备份时遇到新故障，只更新当前提示，保留原始诊断。 */
+  updateFailure(
+    key: string,
+    change: Pick<OperationResult, "error" | "guidance">,
+  ) {
+    const update = (item: OperationResult) =>
+      item.key === key && item.status === "failed"
+        ? { ...item, ...change }
+        : item;
+    this.publish({
+      failures: this.state.failures.map(update),
+      latest: this.state.latest && update(this.state.latest),
+    });
+  }
   resolve(key: string) {
     this.publish({
       failures: this.state.failures.filter((item) => item.key !== key),
@@ -174,6 +189,19 @@ export class OperationStore {
           ? this.state.latest
           : null,
     });
+  }
+  /** 只恢复仍有待保存内容的操作，不把重开窗口记成一次新的失败。 */
+  restoreFailure(operation: Operation, id: string, createdAt: number) {
+    if (this.state.failures.some((item) => item.key === operation.key)) return;
+    const failure: OperationResult = {
+      ...operation,
+      id,
+      startedAt: createdAt,
+      finishedAt: createdAt,
+      status: "failed",
+      error: "上次修改尚未保存。",
+    };
+    this.publish({ failures: [...this.state.failures, failure] });
   }
   restoreDiagnostics(rows: OperationResult[]) {
     const current = this.state.diagnostics;

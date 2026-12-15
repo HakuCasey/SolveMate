@@ -223,6 +223,7 @@ export function resolveDataConflict(
   data: AppData,
   conflict: DataConflict,
   choice: "local" | "remote",
+  latest?: AppData | null,
 ): AppData {
   if (choice === "local") return data;
   const result = structuredClone(data);
@@ -243,6 +244,17 @@ export function resolveDataConflict(
     if (index >= 0) {
       if (conflict.remote === undefined) target.splice(index, 1);
       else target[index] = structuredClone(conflict.remote);
+    } else if (conflict.remote !== undefined) {
+      // 本页删除失败而另一窗口已编辑时，用户可以选择保留已保存的条目。
+      const list = valueAt(latest, conflict.path.slice(0, -1));
+      const position = Array.isArray(list)
+        ? list.findIndex((item) => item.id === last.slice(1))
+        : -1;
+      target.splice(
+        position < 0 ? target.length : position,
+        0,
+        structuredClone(conflict.remote),
+      );
     }
   } else if (conflict.remote === undefined)
     delete (target as Record<string, unknown>)[last];
@@ -250,6 +262,18 @@ export function resolveDataConflict(
     (target as Record<string, unknown>)[last] = structuredClone(
       conflict.remote,
     );
+  // 合并先推进修订号。用户选用已保存内容后若已没有实际差异，沿用正式版本。
+  if (object(target) && typeof target.revision === "number") {
+    const saved = valueAt(latest, conflict.path.slice(0, -1));
+    if (object(saved)) {
+      const normalized = {
+        ...target,
+        revision: saved.revision,
+        updatedAt: saved.updatedAt,
+      };
+      if (same(normalized, saved)) Object.assign(target, saved);
+    }
+  }
   return result;
 }
 export const dataEqual = same;

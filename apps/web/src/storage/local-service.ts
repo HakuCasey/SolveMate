@@ -57,7 +57,7 @@ export class LocalAppStorage implements AppStorage {
       .toArray();
     return rows
       .map((row) => row.value as UnsavedRecord)
-      .filter((record) => record.storeId && record.storeId === this.storeId);
+      .filter((record) => record?.storeId && record.storeId === this.storeId);
   }
   async forget(id: string) {
     await userCache.records.delete(`unsaved:${id}`);
