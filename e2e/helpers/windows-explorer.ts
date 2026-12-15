@@ -1,39 +1,51 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname } from "node:path";
 import { expect } from "../desktop-fixture";
 
-function explorerState() {
+// 只检查目标目录的窗口。系统可能隐藏扩展名，通过该目录的 Shell 条目取得显示名和完整路径。
+function explorerSelection(path: string) {
   const output = execFileSync(
     "powershell.exe",
     [
       "-NoProfile",
       "-NonInteractive",
-      "-STA",
+      "-MTA",
       "-Command",
       `$ErrorActionPreference = 'Stop'
       [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-      $session = (Get-Process -Id $PID).SessionId
-      $processes = @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
       $shell = New-Object -ComObject Shell.Application
       $windows = $shell.Windows()
-      $folders = @()
-      $files = @()
+      $result = @{ folder = $null; selected = @(); items = @() }
       for ($i = 0; $i -lt $windows.Count; $i++) {
         $window = $windows.Item($i)
-        if (!$window -or !$window.Document.Folder) { continue }
-        $folders += $window.Document.Folder.Self.Path
-        $selected = $window.Document.SelectedItems()
-        for ($j = 0; $j -lt $selected.Count; $j++) {
-          $files += $selected.Item($j).Path
+        if (!$window) { continue }
+        $view = $window.Document
+        if (!$view.Folder -or $view.Folder.Self.Path -ne $env:EXPLORER_FOLDER) { continue }
+        $result.folder = $view.Folder.Self.Path
+        foreach ($file in $view.SelectedItems()) { $result.selected += $file.Path }
+        if ($result.selected.Count) { break }
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.HWND)
+        $filter = [System.Windows.Automation.PropertyCondition]::new(
+          [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+          [System.Windows.Automation.ControlType]::ListItem)
+        $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $filter)
+        foreach ($item in $items) {
+          $name = $item.Current.Name
+          $selected = $item.GetCurrentPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty)
+          $result.items += @{ name = $name; selected = $selected }
+          if ($selected -ne $true) { continue }
+          $matchesByName = @($view.Folder.Items() | Where-Object { $_.Name -eq $name -or [IO.Path]::GetFileName($_.Path) -eq $name })
+          if ($matchesByName.Count -eq 1) { $result.selected += $matchesByName[0].Path }
         }
       }
-      [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @{
-        session = $session; processes = $processes.Count; windows = $windows.Count
-        folders = $folders; selected = $files
-      }))`,
+      [Console]::WriteLine((ConvertTo-Json -Depth 4 -Compress -InputObject $result))`,
     ],
-    { encoding: "utf8", timeout: 5000 },
+    {
+      env: { ...process.env, EXPLORER_FOLDER: dirname(path) },
+      encoding: "utf8",
+      timeout: 8000,
+    },
   );
   return JSON.parse(output) as { selected: string[] };
 }
@@ -42,35 +54,14 @@ export async function expectExplorerSelection(path: string) {
   await expect
     .poll(
       () => {
-        const state = explorerState();
-        const selected = state.selected.some(
-          (item) => item.toLowerCase() === path.toLowerCase(),
+        const state = explorerSelection(path);
+        return (
+          state.selected.some(
+            (item) => item.toLowerCase() === path.toLowerCase(),
+          ) || state
         );
-        if (selected || process.env.RUNNER_ENVIRONMENT !== "github-hosted")
-          return selected;
-        return state;
       },
       { timeout: 20000, message: `Explorer should select ${path}` },
     )
     .toBe(true);
-}
-
-// 托管运行器可能没有就绪的桌面。用另一目录中的文件先验证系统能打开窗口并读回选中项。
-export async function checkExplorerSession(directory: string) {
-  const control = join(directory, "control");
-  await mkdir(control, { recursive: true });
-  const file = join(control, "probe.txt");
-  await writeFile(file, "Explorer selection control\n");
-  execFileSync(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$ErrorActionPreference = 'Stop'
-    Start-Process explorer.exe -ArgumentList ('/select,"' + $env:EXPLORER_PROBE + '"')`,
-    ],
-    { env: { ...process.env, EXPLORER_PROBE: file }, timeout: 5000 },
-  );
-  await expectExplorerSelection(file);
 }

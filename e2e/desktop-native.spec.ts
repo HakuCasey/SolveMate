@@ -10,10 +10,7 @@ import {
   writableInstance,
   createDesktopTestDirectory,
 } from "./desktop-fixture";
-import {
-  checkExplorerSession,
-  expectExplorerSelection,
-} from "./helpers/windows-explorer";
+import { expectExplorerSelection } from "./helpers/windows-explorer";
 import { downloadTestUpdate } from "./helpers/windows-update";
 import { mockAiSettings } from "./helpers/conversation";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -1135,15 +1132,9 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       test.skip(!desktop, "仅安装版：系统文件定位");
       const path = resolve(info.outputPath(filename));
       await mkdir(resolve(info.outputDir), { recursive: true });
+      if (process.platform === "win32")
+        await writeFile(info.outputPath("another.txt"), "unrelated file\n");
       await writeFile(path, "SolveMate desktop file acceptance\n");
-      if (
-        process.platform === "win32" &&
-        process.env.RUNNER_ENVIRONMENT === "github-hosted"
-      ) {
-        test.setTimeout(90000);
-        await test.step("核对 Windows 自带文件定位和选中项读取", () =>
-          checkExplorerSession(info.outputDir));
-      }
       const target = pathToFileURL(path).href;
       const resolved = await page.request.post(
         "/local-api/v1/user/paths/resolve",
