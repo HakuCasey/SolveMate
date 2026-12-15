@@ -10,6 +10,7 @@ import {
   writableInstance,
   createDesktopTestDirectory,
 } from "./desktop-fixture";
+import { downloadTestUpdate } from "./helpers/windows-update";
 import { mockAiSettings } from "./helpers/conversation";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -58,6 +59,104 @@ test.describe("桌面启动生命周期、端口占用与旧库升级恢复", ()
       )
       .toBe(false);
   }
+
+  test("DESK-05 Windows 安装后取消下载、重试和覆盖升级保留草稿", async ({}, info) => {
+    test.skip(
+      process.platform !== "win32" ||
+        process.env.GITHUB_ACTIONS !== "true" ||
+        process.env.RUNNER_ENVIRONMENT !== "github-hosted" ||
+        !process.env.SOLVEMATE_WINDOWS_INSTALL,
+      "只允许在独立的 Windows 托管运行器上安装",
+    );
+    test.setTimeout(360_000);
+    const directory = await createDesktopTestDirectory(info);
+    const profile = join(directory, "profile");
+    await mkdir(join(profile, "desktop-session"), { recursive: true });
+    const installDir = process.env.SOLVEMATE_WINDOWS_INSTALL!;
+    expect(installDir).toBe(join(process.env.RUNNER_TEMP!, "SolveMateInstall"));
+    expect(executable).toBe(join(installDir, "SolveMate.exe"));
+    const install = (path: string) =>
+      execFileSync(path, ["/S", "/currentuser", `/D=${installDir}`], {
+        timeout: 120000,
+      });
+    const launch = () =>
+      _electron.launch({
+        executablePath: executable,
+        args: [
+          `--user-data-dir=${profile}`,
+          "--host-resolver-rules=MAP hakucasey.github.io ~NOTFOUND, MAP github.com ~NOTFOUND",
+        ],
+        env: {
+          ...process.env,
+          SOLVEMATE_DESKTOP_USER_DIR: join(directory, "application"),
+        },
+        timeout: 90000,
+      });
+    const headers = { "X-SolveMate-Client": "web", Origin: origin };
+    const endpoint = `${origin}/local-api/v1/user/state`;
+    const version = JSON.parse(
+      await readFile("apps/desktop/package.json", "utf8"),
+    ).version;
+    const draft = { text: `升级前草稿 ${crypto.randomUUID()}`, references: [] };
+    const ready = async (app: ElectronApplication, expected: string) => {
+      const page = await app.firstWindow();
+      await expect(
+        page.getByRole("navigation", { name: "功能菜单" }),
+      ).toBeVisible({ timeout: 60000 });
+      expect(
+        await app.evaluate(({ app }) => [app.isPackaged, app.getVersion()]),
+      ).toEqual([true, expected]);
+      return page;
+    };
+    await expect(stat(installDir)).rejects.toMatchObject({ code: "ENOENT" });
+    install(resolve("apps/desktop/out/SolveMate-0.0.0-x64-Setup.exe"));
+    const old = await launch();
+    let installer: string;
+    let storeId: string;
+    try {
+      const page = await ready(old, "0.0.0");
+      const initial = await (
+        await page.request.get(endpoint, { headers })
+      ).json();
+      storeId = initial.storeId;
+      expect(storeId).toBeTruthy();
+      const saved = await page.request.put(
+        `${origin}/local-api/v1/user/records`,
+        {
+          headers,
+          data: {
+            storeId,
+            draftWriteId: "upgrade-draft",
+            changes: [
+              {
+                kind: "drafts",
+                owner: "",
+                id: "question-research",
+                before: null,
+                after: { position: 0, value: draft },
+              },
+            ],
+          },
+        },
+      );
+      expect(saved.ok(), await saved.text()).toBe(true);
+      installer = await downloadTestUpdate(old, page, version, directory);
+    } finally {
+      await stop(old);
+    }
+    install(installer);
+    const upgraded = await launch();
+    try {
+      const page = await ready(upgraded, version);
+      const after = await (
+        await page.request.get(endpoint, { headers })
+      ).json();
+      expect(after.storeId).toBe(storeId);
+      expect(after.value.drafts["question-research"]).toEqual(draft);
+    } finally {
+      await stop(upgraded);
+    }
+  });
 
   for (const [index, kind] of ["future", "corrupt"].entries()) {
     test(`DN-LIFE-0${index + 1} ${kind} 数据启动失败保留原件，恢复文件后重新启动`, async ({}, info) => {
@@ -975,15 +1074,60 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     expect(after.value.noteLibrary).toEqual(before.value.noteLibrary);
   });
 
+  test("DESK-07 Windows 窗口在当前显示器最大化和还原", async ({
+    desktopApp,
+  }, info) => {
+    test.skip(process.platform !== "win32" || !desktop, "仅 Windows 桌面版");
+    const displays = await desktopApp.evaluate(({ screen }) =>
+      screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+    );
+    expect(displays.length).toBeGreaterThan(0);
+    info.annotations.push({
+      type: "displays",
+      description: JSON.stringify(displays),
+    });
+    const windowState = () =>
+      desktopApp.evaluate(({ BrowserWindow, screen }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        const bounds = win.getBounds();
+        return {
+          id: screen.getDisplayMatching(bounds).id,
+          maximized: win.isMaximized(),
+          bounds,
+        };
+      });
+    for (const { id, workArea } of displays) {
+      await desktopApp.evaluate(({ BrowserWindow }, area) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.setBounds({
+          x: area.x,
+          y: area.y,
+          width: Math.min(1100, area.width),
+          height: Math.min(700, area.height),
+        });
+      }, workArea);
+      await expect.poll(async () => (await windowState()).id).toBe(id);
+      const before = await windowState();
+      await desktopApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].maximize(),
+      );
+      await expect.poll(windowState).toMatchObject({ id, maximized: true });
+      await desktopApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].unmaximize(),
+      );
+      await expect.poll(windowState).toEqual(before);
+    }
+  });
+
   for (const [index, filename] of [
     "中文 空格.txt",
     "百分%20号.txt",
-    "a#b?.txt",
+    process.platform === "win32" ? "a#b.txt" : "a#b?.txt",
   ].entries()) {
-    test(`DN-FILE-${String(index + 1).padStart(2, "0")} 本机文件解析和实际 Finder 定位 ${filename}`, async ({
+    test(`DN-FILE-${String(index + 1).padStart(2, "0")} 本机文件解析和系统文件定位 ${filename}`, async ({
       page,
     }, info) => {
-      test.skip(!desktop, "仅安装版：桌面文件在 Finder 中实际定位");
+      test.skip(!desktop, "仅安装版：系统文件定位");
       const path = resolve(info.outputPath(filename));
       await mkdir(resolve(info.outputDir), { recursive: true });
       await writeFile(path, "SolveMate desktop file acceptance\n");
@@ -999,6 +1143,33 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
         data: { target },
       });
       expect(opened.ok()).toBe(true);
+      if (process.platform === "win32") {
+        // 查询资源管理器实际选中的文件，避免只打开了上级目录也通过。
+        await expect
+          .poll(
+            () =>
+              execFileSync(
+                "powershell.exe",
+                [
+                  "-NoProfile",
+                  "-NonInteractive",
+                  "-Command",
+                  `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+          (New-Object -ComObject Shell.Application).Windows() | ForEach-Object {
+            if ($_.FullName -like '*\\explorer.exe') {
+              $_.Document.SelectedItems() | ForEach-Object { $_.Path }
+            }
+          }`,
+                ],
+                { encoding: "utf8", timeout: 5000 },
+              )
+                .trim()
+                .split(/\r?\n/),
+            { timeout: 20000 },
+          )
+          .toContain(path);
+        return;
+      }
       // 向 Finder 查询实际选中项，不能仅凭接口 200 断定打开正确。
       await expect
         .poll(() =>

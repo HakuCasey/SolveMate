@@ -85,7 +85,7 @@ Mac 和 Windows 从「应用更新」检查并下载安装包，下载完成后�
 ## 当前限制
 
 - Mac 安装包适用于搭载 Apple 芯片的 Mac。
-- macOS 和 Windows 的 CI 执行 `desktop:package`，检查未压缩应用的构建。Windows 安装程序须另用 `desktop:make` 生成，并在 Windows 上验收。
+- macOS 和 Windows 的 CI 执行 `desktop:package`。主分支和手动触发的 Check 还会在打包应用中验证 PPTX 导入。Windows 运行器另建两个隔离测试安装包，验证安装、应用内下载与覆盖升级、文件定位及窗口还原。验收边界见[桌面测试说明](../../docs/testing.md#桌面安装与更新验收)。
 - 社区内容服务不装入客户端。可在“发现 → 社区内容 → 社区设置”保存服务地址；未连接服务时仍可使用已保存的资料和技能。
 - PPTX 转换仍需另装 LibreOffice；PDF 不需要。
 

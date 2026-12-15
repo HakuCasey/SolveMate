@@ -54,6 +54,12 @@ npx playwright test e2e/navigation-layout.spec.ts
 - 指定其他隔离端口时，通过 `SOLVEMATE_E2E_BASE_URL` 传入完整地址（禁止指向日常使用的 `4173` 实例；写入型用例需同时设置 `SOLVEMATE_E2E_ISOLATED=1`）。
 - 并行运行多组 Playwright 进程时，为各进程指定独立的 `--output test-results/<名称>`，避免互相清理产物。
 
+### 桌面安装与更新验收
+
+主分支推送或手动运行 Check 时，Windows 托管运行器从同一份源码构建版本号为 `0.0.0` 的测试包和当前版本安装包。两者只在运行器内使用。安装测试包后写入一条草稿，通过应用的更新接口检查版本、取消下载、重新下载。测试用本机 HTTP 服务提供清单和安装包，指定独立保存路径。校验 SHA-256 后静默运行下载的安装包，核对应用版本、用户数据目录编号和草稿。该测试不验证公网下载、历史版本数据结构或安装向导的手动操作。
+
+Windows 用资源管理器的选中项核对文件定位，并在每个可用显示器上验证最大化和还原。单屏运行结果只覆盖单屏。macOS 和 Windows 都使用实际打包应用与 LibreOffice，导入三页 PPTX 并在重开后核对阅读位置。正式安装包的签名、历史版本升级、真实双屏拖动和手动操作仍需实机验收。
+
 ### 桌面端到端测试
 
 桌面测试通过 `playwright.desktop.config.ts` 启动实际打包应用（`npm run desktop:package` 产物），并校验 `app.isPackaged`、独立用户数据目录与冻结 Python 服务：
