@@ -97,6 +97,14 @@ def windows_reveal_file(path):
         ctypes.POINTER(ctypes.c_uint32),
     ]
     shell.SHParseDisplayName.restype = ctypes.c_int32
+    shell.ILFindLastID.argtypes = [ctypes.c_void_p]
+    shell.ILFindLastID.restype = ctypes.c_void_p
+    shell.ILClone.argtypes = [ctypes.c_void_p]
+    shell.ILClone.restype = ctypes.c_void_p
+    shell.ILRemoveLastID.argtypes = [ctypes.c_void_p]
+    shell.ILRemoveLastID.restype = ctypes.c_int
+    shell.ILFree.argtypes = [ctypes.c_void_p]
+    shell.ILFree.restype = None
     shell.SHOpenFolderAndSelectItems.argtypes = [
         ctypes.c_void_p,
         ctypes.c_uint32,
@@ -115,6 +123,7 @@ def windows_reveal_file(path):
     if not initialized and status & 0xFFFFFFFF != 0x80010106:  # RPC_E_CHANGED_MODE
         checked(status, "CoInitializeEx")
     item = ctypes.c_void_p()
+    folder = None
     try:
         checked(
             shell.SHParseDisplayName(str(path), None, ctypes.byref(item), 0, None),
@@ -122,12 +131,23 @@ def windows_reveal_file(path):
         )
         if not item.value:
             raise OSError("SHParseDisplayName returned an empty item identifier")
-        # cidl=0 时传完整文件 PIDL，系统负责打开父目录并选中该文件。
+        # 明确指定父目录与选中项。子项借用完整 PIDL 的末段，只裁剪副本。
+        child = shell.ILFindLastID(item)
+        if not child:
+            raise OSError("ILFindLastID returned no child")
+        folder = shell.ILClone(item)
+        if not folder:
+            raise OSError("ILClone failed to copy the item identifier")
+        if not shell.ILRemoveLastID(folder):
+            raise OSError("ILRemoveLastID could not resolve the parent folder")
+        children = (ctypes.c_void_p * 1)(child)
         checked(
-            shell.SHOpenFolderAndSelectItems(item, 0, None, 0),
+            shell.SHOpenFolderAndSelectItems(folder, 1, children, 0),
             "SHOpenFolderAndSelectItems",
         )
     finally:
+        if folder:
+            shell.ILFree(folder)
         if item.value:
             ole.CoTaskMemFree(item)
         if initialized:

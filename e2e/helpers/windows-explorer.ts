@@ -65,7 +65,7 @@ export async function expectExplorerDirectory(path: string) {
 }
 
 // 只在托管机上用独立目录做对照。能看到列表却未选中、选错或窗口没打开都不能跳过。
-async function missingExplorerList(directory: string) {
+async function explorerControl(directory: string) {
   const control = join(directory, "control");
   await mkdir(control, { recursive: true });
   const file = join(control, "probe.txt");
@@ -83,13 +83,13 @@ async function missingExplorerList(directory: string) {
   );
   await expectExplorerDirectory(file);
   const deadline = Date.now() + 10000;
+  let state;
   do {
-    const state = explorerSelection(file);
-    if (!state.folder || state.items.length || state.selected.length)
-      return false;
+    state = explorerSelection(file);
+    if (state.selected.length) break;
     await delay(500);
   } while (Date.now() < deadline);
-  return true;
+  return state;
 }
 
 export async function expectExplorerSelection(path: string) {
@@ -105,11 +105,15 @@ export async function expectExplorerSelection(path: string) {
     if (state.selected.length || state.items.length) listObserved = true;
     await delay(500);
   } while (Date.now() < deadline);
+  const control =
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" && state.folder
+      ? await explorerControl(dirname(path))
+      : null;
   if (
-    process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
-    state.folder &&
     !listObserved &&
-    (await missingExplorerList(dirname(path)))
+    control?.folder &&
+    !control.items.length &&
+    !control.selected.length
   ) {
     const reason =
       "Explorer exposed no file list in either the Windows control or SolveMate window. File selection remains unverified.";
@@ -117,6 +121,6 @@ export async function expectExplorerSelection(path: string) {
     test.skip(true, reason);
   }
   throw new Error(
-    `Explorer did not select ${path}. Last state: ${JSON.stringify(state)}`,
+    `Explorer did not select ${path}. Last state: ${JSON.stringify({ state, control })}`,
   );
 }

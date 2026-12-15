@@ -24,8 +24,10 @@ def shell_api(monkeypatch):
         ctypes.cast(result, ctypes.POINTER(ctypes.c_void_p))[0] = status["item"]
         return status["parse"]
 
+    status.update(child=0x123456789CD, folder=0x223456789AB, remove=1)
+
     def select(item, count, children, flags):
-        calls.append(("select", item.value, count, children, flags))
+        calls.append(("select", item, count, list(children), flags))
         return status["select"]
 
     def free(item):
@@ -34,7 +36,18 @@ def shell_api(monkeypatch):
     def uninitialize():
         calls.append(("uninitialize",))
 
-    shell = SimpleNamespace(SHParseDisplayName=parse, SHOpenFolderAndSelectItems=select)
+    def shell_call(name, value):
+        calls.append((name, value))
+        return status.get(name)
+
+    shell = SimpleNamespace(
+        SHParseDisplayName=parse,
+        ILFindLastID=lambda item: shell_call("child", item.value),
+        ILClone=lambda item: shell_call("folder", item.value),
+        ILRemoveLastID=lambda folder: shell_call("remove", folder),
+        ILFree=lambda folder: shell_call("free_folder", folder),
+        SHOpenFolderAndSelectItems=select,
+    )
     ole = SimpleNamespace(
         CoInitializeEx=initialize, CoTaskMemFree=free, CoUninitialize=uninitialize
     )
@@ -57,7 +70,11 @@ def test_full_unicode_path_reaches_shell_without_command_parsing(shell_api, name
     assert calls == [
         ("initialize", (None, 2)),
         ("parse", path),
-        ("select", 0x123456789AB, 0, None, 0),
+        ("child", 0x123456789AB),
+        ("folder", 0x123456789AB),
+        ("remove", 0x223456789AB),
+        ("select", 0x223456789AB, 1, [0x123456789CD], 0),
+        ("free_folder", 0x223456789AB),
         ("free", 0x123456789AB),
         ("uninitialize",),
     ]
@@ -74,6 +91,22 @@ def test_hresult_failure_is_not_reported_as_success_and_resources_are_freed(
     assert calls[-2:] == [("free", 0x123456789AB), ("uninitialize",)]
     if phase == "parse":
         assert not any(c[0] == "select" for c in calls)
+    else:
+        assert calls[-3] == ("free_folder", status["folder"])
+
+
+@pytest.mark.parametrize("phase", ["child", "folder", "remove"])
+def test_invalid_shell_item_releases_only_owned_identifiers(shell_api, phase):
+    calls, status = shell_api
+    status[phase] = 0
+    with pytest.raises(OSError):
+        system_paths.windows_reveal_file(r"C:\资料\结果.pptx")
+    assert not any(call[0] == "select" for call in calls)
+    assert [call for call in calls if call[0].startswith("free")] == (
+        ([("free_folder", status["folder"])] if phase == "remove" else [])
+        + [("free", status["item"])]
+    )
+    assert calls[-1] == ("uninitialize",)
 
 
 @pytest.mark.parametrize("code,uninitialize", [(1, True), (-2147417850, False)])
