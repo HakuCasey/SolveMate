@@ -1,5 +1,6 @@
 import ctypes
 import os
+import subprocess
 import sys
 from pathlib import Path
 from uuid import UUID
@@ -66,8 +67,6 @@ def documents_directory():
             raise OSError("Windows Documents folder is unavailable.")
         return Path(value)
     if sys.platform == "darwin":
-        import subprocess
-
         result = subprocess.run(
             ["osascript", "-e", "POSIX path of (path to documents folder)"],
             capture_output=True,
@@ -79,7 +78,7 @@ def documents_directory():
     return Path.home() / "Documents"
 
 
-def windows_reveal_file(path):
+def _request_windows_reveal(path):
     """用完整 Unicode 路径定位文件；Shell API 的 HRESULT 表示请求是否成功。"""
     shell = ctypes.WinDLL("shell32", use_last_error=True)
     ole = ctypes.WinDLL("ole32", use_last_error=True)
@@ -152,3 +151,78 @@ def windows_reveal_file(path):
             ole.CoTaskMemFree(item)
         if initialized:
             ole.CoUninitialize()
+
+
+# 首次打开目录时，Shell 可能在文件列表就绪前接受定位请求。只在目标目录的
+# 视图中补选一次，随后只读核对，避免反复抢回用户的选择。
+_CONFIRM_SELECTION = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$path = $env:SOLVEMATE_REVEAL_FILE
+$directory = [IO.Path]::GetDirectoryName($path)
+$name = [IO.Path]::GetFileName($path)
+$shell = New-Object -ComObject Shell.Application
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$requested = $false
+do {
+    $views = [Collections.Generic.List[object]]::new()
+    foreach ($window in $shell.Windows()) {
+        $view = $window.Document
+        if (!$window.Busy -and $view.Folder.Self.Path -eq $directory) { $views.Add($view) }
+    }
+    foreach ($view in $views) {
+        $selected = $view.SelectedItems()
+        if ($selected.Count -eq 1) {
+            $actual = $selected.Item(0).Path
+            if ($actual -eq $path) {
+                [Console]::Write($actual)
+                return
+            }
+        }
+        if ($requested -or $views.Count -ne 1 -or $selected.Count -ne 0) { continue }
+        $item = $view.Folder.ParseName($name)
+        if ($item.Path -eq $path -and $view.Folder.Self.Path -eq $directory) {
+            # SVSI_SELECT | SVSI_DESELECTOTHERS | SVSI_ENSUREVISIBLE | SVSI_FOCUSED
+            $view.SelectItem($item, 1 -bor 4 -bor 8 -bor 16)
+            $requested = $true
+        }
+    }
+    Start-Sleep -Milliseconds 75
+} while ($watch.ElapsedMilliseconds -lt 8000)
+throw "Explorer selection not confirmed. Views: $($views.Count), requested: $requested"
+"""
+
+
+def windows_reveal_file(path):
+    """请求定位后按完整路径核对资源管理器实际选中的文件。"""
+    _request_windows_reveal(path)
+    powershell = (
+        Path(os.environ["SystemRoot"])
+        / "System32"
+        / "WindowsPowerShell"
+        / "v1.0"
+        / "powershell.exe"
+    )
+    try:
+        # 文件路径仅作为数据传给系统自带的 PowerShell，不拼入命令。
+        result = subprocess.run(
+            [
+                str(powershell),
+                "-NoProfile",
+                "-NonInteractive",
+                "-STA",
+                "-Command",
+                _CONFIRM_SELECTION,
+            ],
+            env={**os.environ, "SOLVEMATE_REVEAL_FILE": str(path)},
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            capture_output=True,
+            check=False,
+            timeout=12,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise TimeoutError("Explorer selection check timed out") from error
+    actual = result.stdout.decode("utf-8", errors="replace")
+    if result.returncode or os.path.normcase(actual) != os.path.normcase(str(path)):
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise OSError(f"Explorer did not confirm file selection. {detail}")

@@ -1134,6 +1134,14 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
     if (process.platform === "win32")
       await writeFile(info.outputPath("another.txt"), "unrelated file\n");
     await writeFile(path, "SolveMate desktop file acceptance\n");
+    await locateFile(page, path);
+    return path;
+  }
+
+  async function locateFile(
+    page: import("@playwright/test").Page,
+    path: string,
+  ) {
     const target = pathToFileURL(path).href;
     const resolved = await page.request.post(
       "/local-api/v1/user/paths/resolve",
@@ -1145,8 +1153,7 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       headers,
       data: { target },
     });
-    expect(opened.ok()).toBe(true);
-    return path;
+    expect(opened.ok(), await opened.text()).toBe(true);
   }
 
   test("DN-FILE-05 Windows 打开文件所在目录，不能停在上一级目录", async ({
@@ -1171,6 +1178,10 @@ test.describe("桌面窗口管理、服务自愈、本机文件打开与原生�
       const path = await revealDocument(page, info, filename);
       if (process.platform === "win32") {
         await expectExplorerSelection(path);
+        // 已打开的目录中再次定位，不能沿用之前的选中项。
+        const other = info.outputPath("another.txt");
+        await locateFile(page, other);
+        await expectExplorerSelection(other);
         return;
       }
       // 向 Finder 查询实际选中项，不能仅凭接口 200 断定打开正确。

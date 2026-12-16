@@ -2,6 +2,7 @@
 
 import asyncio
 import ctypes
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -57,6 +58,22 @@ def shell_api(monkeypatch):
         lambda name, **kwargs: shell if name == "shell32" else ole,
         raising=False,
     )
+
+    def confirm(argv, *, env, creationflags, capture_output, check, timeout):
+        path = env["SOLVEMATE_REVEAL_FILE"]
+        assert all(path not in argument for argument in argv)
+        assert creationflags == subprocess.CREATE_NO_WINDOW
+        assert capture_output and not check and 0 < timeout < 15
+        calls.append(("confirm", path))
+        if status.get("timeout"):
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(
+            argv, status.get("exit", 0), status.get("selected", path).encode(), b""
+        )
+
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(subprocess, "run", confirm)
     return calls, status
 
 
@@ -77,7 +94,26 @@ def test_full_unicode_path_reaches_shell_without_command_parsing(shell_api, name
         ("free_folder", 0x223456789AB),
         ("free", 0x123456789AB),
         ("uninitialize",),
+        ("confirm", path),
     ]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"selected": ""},
+        {"selected": r"C:\其他\课件.pptx"},
+        {"exit": 1},
+        {"timeout": True},
+    ],
+)
+def test_shell_success_requires_confirmation_of_the_exact_file(shell_api, response):
+    calls, status = shell_api
+    status.update(response)
+    path = r"C:\资料\课件.pptx"
+    with pytest.raises(OSError, match="Explorer"):
+        system_paths.windows_reveal_file(path)
+    assert calls[-1] == ("confirm", path)
 
 
 @pytest.mark.parametrize("phase", ["parse", "select"])

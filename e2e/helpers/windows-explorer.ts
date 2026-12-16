@@ -98,7 +98,8 @@ export async function expectExplorerSelection(path: string) {
   do {
     state = explorerSelection(path);
     if (
-      state.selected.some((item) => item.toLowerCase() === path.toLowerCase())
+      state.selected.length === 1 &&
+      state.selected[0].toLowerCase() === path.toLowerCase()
     )
       return;
     await delay(500);
