@@ -24,6 +24,11 @@ jobs:
       - uses: ./.github/actions/python-environment
         with:
           python-version: "3.12"
+      - name: Compare Explorer selection on navigation and in a loaded view
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 2
+        run: ./.github/explorer-diagnostic.ps1
       - run: npm ci
       - run: npm run check
       - run: npm run format:check

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, test } from "../desktop-fixture";
+import { expect } from "../desktop-fixture";
 
 // 只检查目标目录的窗口。系统可能隐藏扩展名，通过该目录的 Shell 条目取得显示名和完整路径。
 function explorerSelection(path: string) {
@@ -95,31 +95,18 @@ async function explorerControl(directory: string) {
 export async function expectExplorerSelection(path: string) {
   const deadline = Date.now() + 20000;
   let state;
-  let listObserved = false;
   do {
     state = explorerSelection(path);
     if (
       state.selected.some((item) => item.toLowerCase() === path.toLowerCase())
     )
       return;
-    if (state.selected.length || state.items.length) listObserved = true;
     await delay(500);
   } while (Date.now() < deadline);
   const control =
     process.env.RUNNER_ENVIRONMENT === "github-hosted" && state.folder
       ? await explorerControl(dirname(path))
       : null;
-  if (
-    !listObserved &&
-    control?.folder &&
-    !control.items.length &&
-    !control.selected.length
-  ) {
-    const reason =
-      "Explorer exposed no file list in either the Windows control or SolveMate window. File selection remains unverified.";
-    console.warn("::warning::" + reason);
-    test.skip(true, reason);
-  }
   throw new Error(
     `Explorer did not select ${path}. Last state: ${JSON.stringify({ state, control })}`,
   );
