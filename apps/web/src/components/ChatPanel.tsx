@@ -82,6 +82,7 @@ const stoppedReplyNote = "已停止生成，内容可能不完整。";
 const MessageMarkdown = memo(Markdown);
 
 interface ChatPanelProps extends ConversationActionsProps {
+  readOnlyReason: string;
   researchMode?: boolean;
   selectedSkill?: { title: string; clearLabel?: string; onClear: () => void };
   fontSize: number;
@@ -128,6 +129,7 @@ interface ChatPanelProps extends ConversationActionsProps {
 }
 
 export function ChatPanel({
+  readOnlyReason,
   researchMode = false,
   selectedSkill,
   fontSize,
@@ -266,7 +268,7 @@ export function ChatPanel({
   const composer = useComposerHeight(
     composerText,
     displayedSize,
-    !archived,
+    !archived && !readOnlyReason,
     inputRef,
   );
   const composerInputId = useId();
@@ -274,12 +276,14 @@ export function ChatPanel({
   const lastObservedTurn = useRef(lastTurn);
   const running = lastTurn?.status === "running";
   const composingBlocked =
+    !!readOnlyReason ||
     submitting ||
     !!pendingQuestion ||
     retrying ||
     (!!activeTabId && closingTabs.has(activeTabId));
   const busy = running || composingBlocked;
-  const showStop = running && !hasSendContent;
+  const showStop =
+    running && lastTurn.phase !== "recovering" && !hasSendContent;
   const canStop =
     showStop &&
     lastTurn.submissionStatus === "accepted" &&
@@ -363,14 +367,21 @@ export function ChatPanel({
       lastTurn.errorCode === "session_missing" &&
       lastTurn.connectionId === conversation?.aiConfig.connectionId &&
       lastTurn.userMessageId &&
-      !archived
+      !archived &&
+      !readOnlyReason
     )
       void onRetryMessage(lastTurn.userMessageId).catch((error: unknown) =>
         setNotice(
           error instanceof Error ? error.message : "无法重新发起会话，请重试。",
         ),
       );
-  }, [lastTurn, archived, onRetryMessage, conversation?.aiConfig.connectionId]);
+  }, [
+    lastTurn,
+    archived,
+    readOnlyReason,
+    onRetryMessage,
+    conversation?.aiConfig.connectionId,
+  ]);
   useEffect(() => {
     if (followReply.current)
       history.current?.scrollTo({ top: history.current.scrollHeight });
@@ -588,6 +599,7 @@ export function ChatPanel({
           <div>
             {permission.options.map((option) => (
               <button
+                disabled={!!readOnlyReason}
                 key={option.optionId}
                 onClick={() =>
                   void ai.decide(turn.id, permission.id, option.optionId)
@@ -617,10 +629,13 @@ export function ChatPanel({
           <p>{failure}</p>
           {!busy &&
           !archived &&
-          lastTurn?.submissionStatus === "uncertain" &&
+          (lastTurn?.status === "unconfirmed" ||
+            lastTurn?.submissionStatus === "uncertain") &&
           conversation ? (
             <button
-              onClick={() => void ai.restore(conversation.id, [lastTurn.id])}
+              onClick={() =>
+                void ai.restore(conversation.id, [lastTurn.id], true)
+              }
             >
               重新查询
             </button>
@@ -1020,13 +1035,16 @@ export function ChatPanel({
                     {!busy &&
                       !archived &&
                       !!robot &&
-                      (associatedTurn.submissionStatus === "uncertain" ? (
+                      (associatedTurn.status === "unconfirmed" ||
+                      associatedTurn.submissionStatus === "uncertain" ? (
                         <button
                           onClick={() => {
                             if (conversation)
-                              void ai.restore(conversation.id, [
-                                associatedTurn.id,
-                              ]);
+                              void ai.restore(
+                                conversation.id,
+                                [associatedTurn.id],
+                                true,
+                              );
                           }}
                         >
                           重新查询
@@ -1061,7 +1079,11 @@ export function ChatPanel({
               </article>
             )}
         </div>
-        {archived ? (
+        {readOnlyReason ? (
+          <p className={styles.archivedNotice} role="status">
+            {readOnlyReason}
+          </p>
+        ) : archived ? (
           <ArchivedNotice
             key={conversation.id}
             conversation={conversation}

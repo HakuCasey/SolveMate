@@ -127,6 +127,14 @@ def test_waiting_questions_can_be_edited_reordered_and_resumed(
         ids = [second["id"], third["id"]]
         assert [item["id"] for item in snapshot["items"]] == ids
         assert client.post(queue, json={"turn": third}).json() == snapshot
+        before_open = client.get(queue).json()
+        # 另一服务启动不能暂停队列，也不能替正在生成的会话发送下一条。
+        with TestClient(
+            create_app(tmp_path / "ai", registry=fake_registry()), headers=HEADERS
+        ) as observer:
+            assert observer.get(queue).json() == before_open
+            assert observer.get(f"{turns}/{first['id']}").json()["status"] == "running"
+            assert sum(method == "session/prompt" for method, _ in FakeAcp.calls) == 1
         # 取回是从队列到普通草稿的事务；并发草稿不一致时原件不变。
         rejected = client.put(
             f"{queue}/{second['id']}",

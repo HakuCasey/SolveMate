@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -60,6 +60,7 @@ from .translation import Translations
 from .translation import router as translation_router
 from .user_data import UserData, UserDataError, migrate_uploads
 from .user_routes import router as user_router
+from .window_access import edit_conversation
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -134,6 +135,7 @@ def create_app(
                 app.state.ai.store.close()
                 app.state.ai = None
             if app.state.user is not None:
+                await app.state.user.access.disconnect_all()
                 app.state.user.close()
                 app.state.user = None
 
@@ -146,7 +148,9 @@ def create_app(
             user_root = root
             ai_directory = root / "ai" if configurable else directory
             uploads = root / "uploads" if configurable else default_uploads
-            app.state.backups = Backups(root, ai_directory, uploads)
+            app.state.backups = Backups(
+                root, ai_directory, uploads, lease=app.state.data_lease
+            )
             if not uploads_override:
                 migrate_uploads(root)
             try:
@@ -204,7 +208,7 @@ def create_app(
                 activate_resources()
 
         def activate_resources():
-            app.state.ai.store.recover_interrupted()
+            app.state.ai.recover_turns()
             app.state.conversation_queue.recover()
 
         app.state.open_resources = open_resources
@@ -365,6 +369,20 @@ def create_app(
             {"detail": str(error), "code": error.code}, status_code=error.status
         )
 
+    @app.websocket("/local-api/v1/user/window")
+    async def window(socket: WebSocket):
+        host = urlsplit("http://" + socket.headers.get("host", "")).hostname
+        user = app.state.user
+        if (
+            host not in {"127.0.0.1", "localhost", "testserver"}
+            or socket.headers.get("origin") not in origins
+            or user is None
+            or app.state.upgrade.required
+        ):
+            await socket.close()
+            return
+        await user.access.serve(socket, user.store_id)
+
     @app.middleware("http")
     async def local_browser_boundary(request: Request, call_next):
         # 同源代理保留网页 Origin；拒绝其他站点通过浏览器调用本机 AI。
@@ -524,15 +542,17 @@ def create_app(
 
     @app.put("/local-api/v1/conversations/{ident}/native-title")
     async def rename_session(ident: str, body: SessionRename, request: Request):
-        return await request.app.state.ai.rename_session(ident, body)
+        with edit_conversation(request, ident):
+            return await request.app.state.ai.rename_session(ident, body)
 
     @app.post("/local-api/v1/turns", status_code=202)
     async def start_turn(body: TurnRequest, request: Request):
-        return request.app.state.ai.create_turn(body)
+        with edit_conversation(request, body.conversationId):
+            return request.app.state.ai.create_turn(body)
 
     @app.get("/local-api/v1/turns/{ident}")
     async def get_turn(ident: str, request: Request):
-        turn = request.app.state.ai.store.turn(ident)
+        turn = request.app.state.ai.observe_turn(ident)
         if not turn:
             raise HTTPException(404, "没有找到这次提问。")
         return request.app.state.ai.public_turn(turn)
@@ -552,22 +572,36 @@ def create_app(
         )
 
     @app.get("/local-api/v1/conversations/{ident}/turns")
-    async def get_conversation(ident: str, request: Request):
-        return [
-            request.app.state.ai.public_turn(turn)
-            for turn in request.app.state.ai.store.conversation_turns(ident)
-        ]
+    async def get_conversation(
+        ident: str, request: Request, recheck: str | None = None
+    ):
+        service = request.app.state.ai
+        turns = service.store.conversation_turns(ident)
+        for index, turn in enumerate(turns):
+            if turn["status"] == "running" or turn["id"] == recheck:
+                turns[index] = service.observe_turn(
+                    turn["id"], recheck=turn["id"] == recheck
+                )
+        return [service.public_turn(turn) for turn in turns]
 
     @app.post("/local-api/v1/turns/{ident}/cancel")
     async def cancel(ident: str, request: Request):
-        turn = request.app.state.ai.store.turn(ident)
-        if turn and turn["status"] == "running":
-            request.app.state.conversation_queue.pause(turn["conversationId"])
-        return await request.app.state.ai.cancel(ident)
+        turn = request.app.state.ai.store.current_turn(ident)
+        if not turn:
+            raise HTTPException(404, "没有找到这次提问。")
+        with edit_conversation(request, turn["conversationId"]):
+            if turn["status"] == "running":
+                request.app.state.ai.require_local_control(ident)
+                request.app.state.conversation_queue.pause(turn["conversationId"])
+            return await request.app.state.ai.cancel(ident)
 
     @app.post("/local-api/v1/turns/{ident}/permission")
     async def permission(ident: str, body: PermissionDecision, request: Request):
-        request.app.state.ai.decide(ident, body.requestId, body.optionId)
+        turn = request.app.state.ai.store.turn(ident)
+        if not turn:
+            raise HTTPException(404, "没有找到这次提问。")
+        with edit_conversation(request, turn["conversationId"]):
+            request.app.state.ai.decide(ident, body.requestId, body.optionId)
         return {"status": "accepted"}
 
     original_openapi = app.openapi

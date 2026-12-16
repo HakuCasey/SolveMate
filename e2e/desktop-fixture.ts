@@ -362,3 +362,15 @@ export async function openSecondWindow(
   }, `${origin}/`);
   return ready;
 }
+
+/** 内存数据用例没有对应的本机目录，同样隔离窗口连接，避免占用真实对象。 */
+export async function mockMemoryWindow(page: Page) {
+  await page.routeWebSocket("**/local-api/v1/user/window", (socket) => {
+    socket.onMessage((raw) => {
+      const { sequence } = JSON.parse(raw.toString());
+      socket.send(
+        JSON.stringify({ sequence, token: "memory-window", busy: [] }),
+      );
+    });
+  });
+}

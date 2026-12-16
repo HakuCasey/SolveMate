@@ -32,7 +32,8 @@
         "completed",
         "failed",
         "cancelled",
-        "interrupted"
+        "interrupted",
+        "unconfirmed"
       ],
       "title": "TurnStatus"
     },
@@ -41,6 +42,7 @@
       "enum": [
         "queued",
         "connecting",
+        "recovering",
         "waiting",
         "thinking",
         "responding",

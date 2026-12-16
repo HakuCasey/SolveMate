@@ -236,7 +236,8 @@ def test_no_receipt_is_inferred_when_prompt_disconnects_without_acknowledgment(
             )
             service.create_turn(req)
             turn = await completed(service, req.id)
-            assert turn["status"] == "failed"
+            assert turn["status"] == "unconfirmed"
+            assert "completedAt" not in turn
             assert turn["submissionStatus"] == "uncertain"
             assert "receivedAt" not in turn["dispatch"]
             assert not store.receipts("deepseek-local", turn["externalSessionId"]).get(

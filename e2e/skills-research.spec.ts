@@ -1,4 +1,5 @@
 import {
+  mockMemoryWindow,
   test,
   expect,
   type Page,
@@ -1140,6 +1141,7 @@ test.describe("已完成教研对话重开状态恢复", () => {
     page: Page,
     configure?: (value: AppData) => void,
   ) {
+    await mockMemoryWindow(page);
     let value: AppData;
     let revision = 1;
     await page.route("**/local-api/**", (route) =>

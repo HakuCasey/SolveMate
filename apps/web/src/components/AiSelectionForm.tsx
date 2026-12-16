@@ -9,12 +9,14 @@ import styles from "./AiSettings.module.css";
 
 export function AiSelectionForm({
   scopeId,
+  readOnlyReason,
   saved,
   canApply,
   settings,
   onSave,
 }: {
   scopeId: string;
+  readOnlyReason: string;
   saved: RobotAiDefaults;
   canApply: boolean;
   settings: AiSettings | null;
@@ -46,13 +48,15 @@ export function AiSelectionForm({
         stacked
         config={config}
         settings={settings}
-        disabled={saving}
+        disabled={saving || !!readOnlyReason}
         onChange={(value) => {
           setConfig(value);
           setStatus("");
         }}
       />
-      {status && <p role="status">{status}</p>}
+      {(readOnlyReason || status) && (
+        <p role="status">{readOnlyReason || status}</p>
+      )}
       <div className={styles.actions}>
         <button
           disabled={!changed || saving}
@@ -67,7 +71,9 @@ export function AiSelectionForm({
         </button>
         <button
           className={styles.primary}
-          disabled={(!changed && !canApply) || !!error || saving}
+          disabled={
+            !!readOnlyReason || (!changed && !canApply) || !!error || saving
+          }
           onClick={async () => {
             setSaving(true);
             try {

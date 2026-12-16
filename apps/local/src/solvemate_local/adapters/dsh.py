@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from ..acp import AcpProcess, describe_options, find_executable
 from ..errors import ConnectionError
 from ..installation import default_installation_path
@@ -125,6 +127,29 @@ class DshAdapter(DshAcpAdapter):
 
     async def resume(self, process, sid, workspace):
         return await process.resume(sid, workspace)
+
+    @asynccontextmanager
+    async def turn_reader(self, executable, workspace, sid, native_id, request_id):
+        from websockets.exceptions import WebSocketException
+
+        from .dsh_stream import read_native_turn
+
+        process = self.process(executable, workspace)
+        await process.start()
+        host = await process.host(workspace)
+
+        async def read():
+            try:
+                return await read_native_turn(host, sid, native_id, request_id)
+            except WebSocketException as error:
+                raise ConnectionError(
+                    "无法读取 DSH 会话。", "native_transport_lost"
+                ) from error
+
+        try:
+            yield read
+        finally:
+            await host.close()
 
     async def rename_session(self, executable, sid, title, workspace):
         process = self.process(executable, workspace)

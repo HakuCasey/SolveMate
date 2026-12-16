@@ -378,9 +378,10 @@ def test_untrusted_requests_cannot_start_a_program(tmp_path, headers):
         assert not FakeAcp.calls
 
 
-def test_interrupted_runs_are_preserved_on_restart(tmp_path):
+@pytest.mark.parametrize("watching", [False, True])
+def test_interrupted_runs_are_preserved_on_restart(tmp_path, watching):
     store = Store(tmp_path)
-    store.save_turn(
+    execution = store.start_turn(
         {
             "id": "run",
             "conversationId": "chat",
@@ -398,8 +399,18 @@ def test_interrupted_runs_are_preserved_on_restart(tmp_path):
             "tools": [],
         }
     )
+    if watching:
+        observer = Store(tmp_path)
+        assert observer.current_turn("run")["status"] == "running"
     store.close()
+    execution.release()
+    if watching:
+        recovered = observer.current_turn("run")
+        assert recovered["status"] == "interrupted"
+        observer.close()
     store = Store(tmp_path)
+    if watching:
+        assert store.current_turn("run") == recovered
     assert store.turn("run")["status"] == "interrupted"
     assert store.turn("run")["content"] == "partial"
     assert store.turn("run")["phase"] == "finished"
@@ -1064,3 +1075,146 @@ def test_delayed_probe_failure_does_not_damage_reconfigured_connection(
             store.close()
 
     asyncio.run(exercise())
+
+
+def test_second_service_follows_active_reply_without_sending_or_stopping_it(tmp_path):
+    path = tmp_path / "ai"
+    with client_for(path) as first:
+        connect(first)
+        question = payload("wait-test")
+        url = "/local-api/v1/turns/" + question["id"]
+        assert first.post("/local-api/v1/turns", json=question).status_code == 202
+        for _ in range(100):
+            current = first.get(url).json()
+            if current["content"]:
+                break
+            sleep(0.01)
+        assert current["content"] == "partial "
+        with client_for(path) as other:
+            assert other.get(url).json() == current
+            assert first.get(url).json() == current
+            assert other.post("/local-api/v1/turns", json=question).json() == current
+            competing = payload("different", question["conversationId"])
+            assert other.post("/local-api/v1/turns", json=competing).status_code == 409
+            assert other.post(url + "/cancel", json={}).status_code == 409
+            assert first.get(url).json()["status"] == "running"
+            first.post(url + "/cancel", json={})
+            result = settled(first, question["id"])
+            assert result["status"] == "cancelled"
+            assert other.get(url).json() == result
+        assert sum(method == "session/prompt" for method, _ in FakeAcp.calls) == 1
+
+
+def test_other_service_stream_gets_final_text_after_permission(tmp_path):
+    import json
+
+    path = tmp_path / "ai"
+    with client_for(path) as first:
+        connect(first)
+        question = payload("permission-test")
+        ident = question["id"]
+        url = "/local-api/v1/turns/" + ident
+        first.post("/local-api/v1/turns", json=question)
+        for _ in range(100):
+            turn = first.get(url).json()
+            if turn["permissions"]:
+                break
+            sleep(0.01)
+        decision = {"requestId": turn["permissions"][0]["id"], "optionId": "once"}
+        with client_for(path) as other:
+            assert other.get("/local-api/v1/settings").json()["busy"]
+            assert other.post(url + "/permission", json=decision).status_code == 409
+            stream = other.app.state.ai.stream(ident)
+            assert other.portal.call(anext, stream).startswith("event: turn")
+            assert first.post(url + "/permission", json=decision).status_code == 200
+            result = settled(first, ident)
+            assert result["status"] == "completed" and "once" in result["content"]
+
+            async def read_end():
+                async with asyncio.timeout(3):
+                    async for event in stream:
+                        if event.startswith("event: turn"):
+                            return json.loads(event.split("data: ", 1)[1])
+
+            assert other.portal.call(read_end) == result
+            other.portal.call(stream.aclose)
+            assert not other.get("/local-api/v1/settings").json()["busy"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["complete", "unavailable", "running", "wrong_binding"]
+)
+def test_restart_queries_exact_native_turn_without_resubmitting(
+    tmp_path, monkeypatch, mode
+):
+    from contextlib import asynccontextmanager
+
+    from solvemate_local.adapters.types import HarnessTurn
+
+    body = payload("wait-test")
+    ident = body["id"]
+    with client_for(tmp_path) as client:
+        connect(client)
+        assert client.post("/local-api/v1/turns", json=body).status_code == 202
+        for _ in range(100):
+            partial = client.get("/local-api/v1/turns/" + ident).json()
+            if partial["content"]:
+                break
+            sleep(0.01)
+        assert partial["content"] == "partial "
+        directory = client.app.state.ai.store.directory
+
+    # 还原进程退出前已落盘的运行中快照，不执行正常退出时的取消流程。
+    store = Store(directory)
+    partial["externalTurnId"] = "native-1"
+    if mode == "wrong_binding":
+        partial["externalSessionId"] = "another-session"
+    store.save_turn(partial)
+    store.close()
+    calls = []
+    closed = []
+
+    @asynccontextmanager
+    async def reader(self, executable, workspace, sid, native_id, request_id):
+        async def read():
+            calls.append((sid, native_id, request_id))
+            if mode == "unavailable" and len(calls) == 1:
+                raise ConnectionError("Unavailable", "session_missing")
+            if mode == "running" and len(calls) == 1:
+                return HarnessTurn("native-1", "running", "partial answer")
+            return HarnessTurn("native-1", "completed", "final answer")
+
+        try:
+            yield read
+        finally:
+            closed.append(sid)
+
+    monkeypatch.setattr(FakeDshAdapter, "turn_reader", reader, raising=False)
+    history = f"/local-api/v1/conversations/{body['conversationId']}/turns"
+    with client_for(tmp_path) as client:
+        if mode == "running":
+            with client_for(tmp_path) as observer:
+                stream = observer.get(f"/local-api/v1/turns/{ident}/events")
+                assert "partial answer" in stream.text and "final answer" in stream.text
+        result = settled(client, ident)
+        if mode in {"wrong_binding", "unavailable"}:
+            assert result["submissionStatus"] == "accepted"
+            assert result["content"] == "partial "
+            assert result["status"] == "unconfirmed"
+            assert client.get(history).json()[-1]["revision"] == result["revision"]
+            if mode == "wrong_binding":
+                assert not calls
+                return
+            assert (
+                client.get(history, params={"recheck": ident}).json()[-1]["status"]
+                == "running"
+            )
+            result = settled(client, ident)
+        assert result["status"] == "completed"
+        assert result["content"] == "final answer"
+        assert result["submissionStatus"] == "accepted" and not result.get("errorCode")
+        assert client.get(history).json()[-1] == result
+    sid = partial["externalSessionId"]
+    assert calls == [(sid, "native-1", ident)] * (1 if mode == "complete" else 2)
+    assert closed == [sid] * (2 if mode == "unavailable" else 1)
+    assert sum(method == "session/prompt" for method, _ in FakeAcp.calls) == 1

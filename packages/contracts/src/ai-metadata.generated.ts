@@ -49,10 +49,16 @@ export type HarnessProtocol =
   | "hermes"
   | "api";
 export type TurnStatus =
-  "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted"
+  | "unconfirmed";
 export type TurnPhase =
   | "queued"
   | "connecting"
+  | "recovering"
   | "waiting"
   | "thinking"
   | "responding"

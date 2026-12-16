@@ -1,6 +1,7 @@
 """按原生序号合并持久化消息和生成增量，不展示思考正文。"""
 
 from ..errors import ConnectionError
+from .types import HarnessTurn
 
 
 class StreamGap(Exception):
@@ -226,6 +227,8 @@ class DshStream:
         if not self.reason:
             return None
         kind = self.reason.get("kind")
+        if kind == "interrupted":
+            return "interrupted"
         if kind not in {"completed", "max-tokens", "error", "aborted"}:
             raise ConnectionError(
                 "DSH 返回了无法识别的结束原因，已保留正文。", "protocol_invalid"
@@ -237,3 +240,106 @@ class DshStream:
             if kind in {"error", "aborted"}
             else "completed"
         )
+
+
+async def read_native_turn(host, sid, native_id, request_id):
+    """只合并指定轮次内的连续事件，后续提问和当前其他轮次的增量不能混入。"""
+    snapshot = await host.snapshot(sid, max_messages=500)
+    header = snapshot.get("header", {})
+    if header.get("id", header.get("sessionId")) != sid:
+        return None
+    rows = records(snapshot)
+    for _ in range(32):
+        if not rows:
+            return None
+        # user/message 不带轮次编号，按请求编号在同一段连续事件中找 turn/start。
+        if native_id:
+            starts = [
+                i
+                for i, row in enumerate(rows)
+                if row["type"] == "turn/start" and str(row["data"]["turn"]) == native_id
+            ]
+        else:
+            starts = []
+            start = None
+            for i, row in enumerate(rows):
+                if row["type"] == "turn/start":
+                    start = i
+                elif row["type"] == "turn/end":
+                    start = None
+                elif (
+                    start is not None
+                    and row["type"] == "user/message"
+                    and row["data"].get("source", {}).get("rpcId") == request_id
+                ):
+                    starts.append(start)
+        if starts:
+            break
+        first = rows[0]["seq"]
+        if first <= 1:
+            return None
+        older = await host.rpc(
+            "session/events",
+            {
+                "address": {"kind": "session", "sessionId": sid},
+                "maxMessages": 500,
+                "throughSeq": first - 1,
+            },
+        )
+        if older.get("header", {}).get("id", sid) != sid:
+            return None
+        earlier = records(older)
+        if not earlier or earlier[-1]["seq"] != first - 1:
+            return None
+        rows = earlier + rows
+    else:
+        return None
+    if len(starts) != 1:
+        return None
+    first = starts[0]
+    native_id = str(rows[first]["data"]["turn"])
+    events = []
+    for row in rows[first:]:
+        if events and (
+            row["type"] == "turn/start" or row["seq"] != events[-1]["seq"] + 1
+        ):
+            return None
+        turn = row.get("data", {}).get("turn")
+        if turn is not None and str(turn) != native_id:
+            return None
+        events.append(row)
+        if row["type"] == "turn/end":
+            break
+    requests = {
+        row["data"].get("source", {}).get("rpcId")
+        for row in events
+        if row["type"] == "user/message"
+    } - {None}
+    if requests and request_id not in requests:
+        return None
+    stream = snapshot["assistantStream"]
+    if events[-1]["type"] == "turn/end":
+        stream = {}
+    else:
+        active = stream.get("activeAttempt") or {}
+        if events[-1]["seq"] != snapshot["cursor"]:
+            return None
+        if active:
+            if str(active.get("turn")) != native_id:
+                return None
+        else:
+            state = await host.rpc("session/state", {"sessionId": sid})
+            if (
+                state.get("cursor") != snapshot["cursor"]
+                or state.get("running") is not True
+            ):
+                return None
+    fold = DshStream(sid, lambda _: None)
+    fold.cut = events[0]["seq"] - 1
+    fold.snapshot({**snapshot, "records": events, "assistantStream": stream})
+    status = fold.result
+    if not status and events[-1]["type"] == "turn/end":
+        return None
+    return HarnessTurn(
+        native_id, status or "running", fold.content, tuple(fold.tools.values())
+    )

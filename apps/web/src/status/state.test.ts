@@ -68,6 +68,11 @@ describe("status bar derives current business state", () => {
       conversationTasks(data.conversations, {}, data.conversations[0].id)[0]
         .label,
     ).toBe("回复失败");
+    data.conversations[0].turns[0].status = "unconfirmed";
+    expect(
+      conversationTasks(data.conversations, {}, data.conversations[0].id)[0]
+        .label,
+    ).toBe("回复结果待确认");
     data.conversations[0].status = "deleted";
     expect(
       conversationTasks(data.conversations, {}, data.conversations[0].id),

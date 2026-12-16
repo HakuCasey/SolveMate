@@ -3,6 +3,19 @@ const { contextBridge, ipcRenderer } = require("electron");
 // 拖动区域交给 Electron/AppKit；不自行计算鼠标坐标或搬动窗口。
 // 启动页和业务页共用这一层桌面窗口外观，不影响 Web/PWA。
 if (process.platform === "darwin") {
+  let closed = false;
+  const listeners = new Set();
+  ipcRenderer.on("window:closed-to-dock", (_event, value) => {
+    closed = value;
+    for (const listener of listeners) listener(closed);
+  });
+  contextBridge.exposeInMainWorld("solvemateWindow", {
+    onCloseChange(listener) {
+      listeners.add(listener);
+      listener(closed);
+      return () => listeners.delete(listener);
+    },
+  });
   window.addEventListener(
     "DOMContentLoaded",
     () => {

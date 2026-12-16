@@ -26,13 +26,19 @@ export function ConversationStatus({
     turns,
     activeId,
     connectionErrors,
-  ).filter((item) => item.label !== "回复失败" || !dismissed.includes(item.id));
+  ).filter(
+    (item) =>
+      !["回复失败", "回复结果待确认"].includes(item.label) ||
+      !dismissed.includes(item.id),
+  );
   const first = tasks[0];
   const busy = !!first && !first.attention;
   const label = first?.attention
     ? first.label
     : tasks.length > 1
-      ? `${tasks.length} 个对话正在回复…`
+      ? tasks.every((task) => task.label === "正在回复…")
+        ? `${tasks.length} 个对话正在回复…`
+        : `${tasks.length} 个对话处理中…`
       : (first?.label ?? "AI 空闲");
   const tone =
     first?.label === "回复失败" ? "danger" : first ? "active" : "neutral";
@@ -73,13 +79,13 @@ export function ConversationStatus({
               {(task.error || task.label === "回复失败") && (
                 <div className={styles.taskDetails}>
                   {task.error && <p className={styles.error}>{task.error}</p>}
-                  {task.label === "回复失败" && (
+                  {["回复失败", "回复结果待确认"].includes(task.label) && (
                     <button
                       onClick={() =>
                         setDismissed((previous) => [...previous, task.id])
                       }
                     >
-                      关闭失败提示
+                      {task.label === "回复失败" ? "关闭失败提示" : "关闭提示"}
                     </button>
                   )}
                 </div>

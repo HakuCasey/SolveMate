@@ -254,7 +254,7 @@ class FakeHost:
     def is_running(self):
         return not self.closed
 
-    async def snapshot(self, sid):
+    async def snapshot(self, sid, *, max_messages=1):
         if sid != SID:
             raise ConnectionError("missing", "session_missing")
         return self.opening
@@ -642,7 +642,7 @@ def test_stop_failure_closes_owned_host_and_reports_unconfirmed_stop(tmp_path):
     asyncio.run(exercise())
 
 
-def test_service_marks_host_crash_interrupted_and_retains_binding(tmp_path):
+def test_host_crash_without_native_result_retains_binding_and_partial_reply(tmp_path):
     async def exercise():
         FakeHost.mode = "crash"
         store = Store(tmp_path)
@@ -665,7 +665,7 @@ def test_service_marks_host_crash_interrupted_and_retains_binding(tmp_path):
             service.create_turn(req)
             await service.jobs[req.id]["task"]
             turn = store.turn(req.id)
-            assert turn["status"] == "interrupted"
+            assert turn["status"] == "unconfirmed"
             assert turn["text"] == "保留问题" and turn["content"] == "部分"
             assert (
                 turn["assistantMessageId"]
@@ -940,3 +940,81 @@ def test_duplicate_create_id_closes_only_the_new_host(tmp_path):
             await p.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "other_turn",
+        "wrong_request",
+        "wrong_session",
+        "gap",
+        "active",
+        "cancelled",
+        "interrupted",
+        "no_ack",
+        "idle",
+    ],
+)
+def test_dsh_recovers_only_the_identified_native_reply(case):
+    from solvemate_local.adapters.dsh_stream import read_native_turn
+
+    events = [
+        event(1, "turn/start"),
+        {
+            "seq": 2,
+            "type": "user/message",
+            "data": {"source": {"rpcId": "other" if case == "wrong_request" else "r1"}},
+        },
+        event(
+            3,
+            "assistant/message",
+            message={"content": [{"type": "text", "text": "第一轮"}]},
+        ),
+    ]
+    if case not in ("active", "idle"):
+        reason = {"kind": "completed"}
+        if case == "cancelled":
+            reason = {"kind": "aborted", "reason": {"kind": "user"}}
+        if case == "interrupted":
+            reason = {"kind": "interrupted"}
+        events += [
+            event(4, "turn/end", reason=reason),
+            event(5, "turn/start", turn=2),
+            event(
+                6,
+                "assistant/message",
+                turn=2,
+                message={"content": [{"type": "text", "text": "后续问题的回答"}]},
+            ),
+            event(7, "turn/end", turn=2, reason={"kind": "completed"}),
+        ]
+    if case == "gap":
+        del events[2]
+
+    class Host:
+        async def snapshot(self, sid, *, max_messages):
+            value = snapshot(events[2:])
+            if case == "wrong_session":
+                value["header"]["id"] = "other"
+            return value
+
+        async def rpc(self, method, body):
+            if method == "session/state":
+                return {"running": case == "active", "cursor": 3}
+            assert method == "session/events" and body["address"]["sessionId"] == SID
+            return {"records": events[:2]}
+
+    result = asyncio.run(
+        read_native_turn(Host(), SID, None if case == "no_ack" else "1", "r1")
+    )
+    if case in {"wrong_request", "wrong_session", "gap", "idle"}:
+        assert result is None
+    else:
+        assert result.id == "1"
+        assert result.content == "第一轮"
+        assert result.status == {
+            "active": "running",
+            "cancelled": "cancelled",
+            "interrupted": "interrupted",
+        }.get(case, "completed")

@@ -1,9 +1,11 @@
 import {
+  mockMemoryWindow,
   test,
   expect,
   type Page,
   origin,
   writableInstance,
+  openSecondWindow,
   fetchInitializedState,
   desktop,
   resizeWindow,
@@ -58,6 +60,7 @@ test.describe("聊天栏机器人切换与专属模型配置", () => {
 
   test.afterEach(async ({ page }) => {
     if (!originalRobots) return;
+    await page.goto("about:blank");
     const response = await page.request.get("/local-api/v1/user/state", {
       headers,
     });
@@ -303,6 +306,52 @@ test.describe("机器人跨条目草稿、设默认、复制与默认回退", ()
     ).value as AppData;
   }
 
+  test("机器人和自定义技能分别占用，切换配置与关闭窗口释放", async ({
+    page,
+    nativeApp,
+  }) => {
+    await page.goto("/");
+    const second = await openSecondWindow(page, nativeApp);
+    const nav = (target: Page) =>
+      target
+        .getByRole("navigation", { name: "功能菜单" })
+        .getByRole("button", { name: "机器人", exact: true })
+        .click();
+    const name = (target: Page) =>
+      target
+        .getByRole("region", { name: "机器人配置" })
+        .getByRole("textbox", { name: "名称", exact: true });
+    const skills = (target: Page) =>
+      target.getByRole("button", { name: "技能", exact: true }).click();
+    const skill = (target: Page) =>
+      target.getByLabel("技能名称", { exact: true });
+    try {
+      await nav(page);
+      await expect(name(page)).toBeEditable();
+      await nav(second);
+      await expect(
+        second
+          .getByRole("region", { name: "机器人配置" })
+          .getByText("已在其他窗口打开，当前只读。"),
+      ).toBeVisible();
+      await expect(name(second)).not.toBeEditable();
+      await skills(page);
+      await expect(skill(page)).toBeEditable();
+      await expect(name(second)).toBeEditable();
+      await skills(second);
+      await expect(
+        second
+          .getByRole("region", { name: "技能管理" })
+          .getByText("已在其他窗口打开，当前只读。"),
+      ).toBeVisible();
+      await expect(skill(second)).not.toBeEditable();
+      await page.goto("about:blank");
+      await expect(skill(second)).toBeEditable();
+    } finally {
+      await second.close();
+    }
+  });
+
   test("DN-MAN-05 机器人修改、跨条目草稿、设默认、复制及删除默认对象", async ({
     page,
   }) => {
@@ -377,6 +426,7 @@ test.describe("机器人跨条目草稿、设默认、复制与默认回退", ()
           .getByRole("button", { name: "选择机器人", exact: true }),
       ).toContainText(draft);
     } finally {
+      await page.goto("about:blank");
       await seed(page, (data) => {
         data.robots = data.robots.map((value) =>
           value.id === robot.id ? robot : value,
@@ -408,6 +458,7 @@ test.describe("新建保存期间输入锁定与多端冲突恢复", () => {
         release = resolve;
       });
       const writes: RecordChange[][] = [];
+      await mockMemoryWindow(page);
       // 写入全部拦截，测试不触碰用户资料；初始数据只读取一次。
       await page.route("**/local-api/**", async (route) => {
         if (route.request().method() === "GET") return route.continue();
@@ -506,6 +557,7 @@ test.describe("新建保存期间输入锁定与多端冲突恢复", () => {
     page: Page,
     configure?: (value: AppData) => void,
   ) {
+    await mockMemoryWindow(page);
     let value: AppData;
     let revision = 1;
     await page.route("**/local-api/**", (route) =>

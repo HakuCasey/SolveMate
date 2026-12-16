@@ -22,11 +22,13 @@ import type { SkillWorkspace } from "./useSkillWorkspace";
 import styles from "./SkillEditor.module.css";
 
 export function SkillEditor({
+  readOnlyReason,
   workspace,
   workspaceSwitch,
   skills,
   onTest,
 }: {
+  readOnlyReason: string;
   workspace: SkillWorkspace;
   workspaceSwitch: ReactNode;
   skills: TeachingSkills;
@@ -63,6 +65,7 @@ export function SkillEditor({
   const fileInput = useRef<HTMLInputElement>(null);
   const importTarget = useRef<"instructions" | "template">("instructions");
   const inactive = !!skills.busy;
+  const readOnly = !!readOnlyReason;
   const activeError =
     (error?.id === id ? error.message : undefined) || skills.error;
 
@@ -227,7 +230,7 @@ export function SkillEditor({
                 技能名称
                 <input
                   value={draft.title}
-                  readOnly={!canEdit || inactive}
+                  readOnly={!canEdit || inactive || readOnly}
                   maxLength={80}
                   onChange={(event) =>
                     workspace.edit({ title: event.target.value })
@@ -284,7 +287,7 @@ export function SkillEditor({
                     <button
                       type="button"
                       className={styles.import}
-                      disabled={inactive}
+                      disabled={inactive || readOnly}
                       aria-label={`导入${label}`}
                       onClick={() => {
                         importTarget.current = field;
@@ -297,7 +300,7 @@ export function SkillEditor({
                   input: {
                     value: draft[field],
                     maxLength: 20000,
-                    readOnly: !canEdit || inactive,
+                    readOnly: !canEdit || inactive || readOnly,
                     onChange: (event) =>
                       workspace.edit({ [field]: event.target.value }),
                     onBlur: workspace.flush,
@@ -307,10 +310,14 @@ export function SkillEditor({
             </div>
             {canEdit && (
               <EditorSaveBar
-                status={activeError || (dirty ? "有未保存的修改" : "")}
+                status={
+                  readOnlyReason ||
+                  activeError ||
+                  (dirty ? "有未保存的修改" : "")
+                }
                 error={!!activeError}
-                cancelDisabled={inactive || !dirty}
-                saveDisabled={inactive || !dirty || !canTry}
+                cancelDisabled={readOnly || inactive || !dirty}
+                saveDisabled={readOnly || inactive || !dirty || !canTry}
                 onCancel={() => {
                   workspace.flush();
                   setDiscard({

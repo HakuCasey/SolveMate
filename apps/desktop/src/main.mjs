@@ -411,12 +411,27 @@ async function createMainWindow() {
     sizePath,
     process.platform === "darwin" ? preferredSize : bounds,
   );
+  // macOS 关闭主窗口仍保留渲染进程。只对真正的关闭和随后的重新显示交接编辑权。
+  let closedToDock = false;
+  const notifyClose = () => {
+    window.webContents.send("window:closed-to-dock", closedToDock);
+  };
+  window.webContents.on("did-finish-load", () => {
+    if (closedToDock) notifyClose();
+  });
+  window.on("show", () => {
+    if (!closedToDock) return;
+    closedToDock = false;
+    notifyClose();
+  });
   window.on("close", (event) => {
     // 只保存普通窗口尺寸，不保存屏幕编号和全屏状态。
     sizeWriter.save(normalSize());
     if (process.platform === "darwin" && !stopping) {
       event.preventDefault();
+      closedToDock = true;
       window.hide();
+      notifyClose();
     }
   });
   window.on("closed", () => {

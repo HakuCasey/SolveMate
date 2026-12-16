@@ -74,6 +74,8 @@ export function archiveCreatedConversations(origin: string, enabled: boolean) {
   test.afterEach(async ({ page }) => {
     const created = owned.get(page);
     if (!created?.size) return;
+    // 先关闭本例页面并释放对话，清理请求不冒用已关闭窗口的身份。
+    await page.goto("about:blank");
     const state = await read(page);
     const next = structuredClone(state.value);
     let changed = false;

@@ -1701,10 +1701,15 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     });
   }
 
-  async function openNote(page: Page, title: string, id?: string) {
+  async function unclassifiedNotes(page: Page) {
     await nav(page, "笔记");
     const list = page.getByRole("region", { name: "笔记列表" });
     await list.getByRole("button", { name: "未分类", exact: true }).click();
+    return list;
+  }
+
+  async function openNote(page: Page, title: string, id?: string) {
+    const list = await unclassifiedNotes(page);
     const entry = id ? list.locator(`[data-reorder-id="${id}"]`) : list;
     await entry.getByRole("button", { name: title, exact: true }).click();
   }
@@ -1760,11 +1765,8 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     page,
   }) => {
     await page.goto("/");
-    await nav(page, "笔记");
-    await page
-      .getByRole("region", { name: "笔记列表" })
-      .getByRole("button", { name: "新建笔记", exact: true })
-      .click();
+    const list = await unclassifiedNotes(page);
+    await list.getByRole("button", { name: "新建笔记", exact: true }).click();
     await page
       .getByRole("dialog", { name: "新建笔记", exact: true })
       .getByRole("button", { name: "开始编辑" })
@@ -1858,8 +1860,11 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
         .getByRole("heading", { name: "正文生成的标题", exact: true }),
     ).toBeVisible();
     await page.reload();
-    await openNote(page, "正文生成的标题");
+    await openNote(page, "正文生成的标题", original.id);
     await expect(reader).toContainText("正文继续保留。");
+    const beforeBlank = new Set(
+      snapshot.value.noteLibrary.notes.map((note: { id: string }) => note.id),
+    );
     await reader.getByRole("button", { name: "打开笔记", exact: true }).click();
     await page
       .getByRole("dialog", { name: "笔记选择", exact: true })
@@ -1876,11 +1881,11 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     snapshot = await fetchInitializedState(page, headers);
     const blank = snapshot.value.noteLibrary.notes.find(
       (note: { title: string; id: string }) =>
-        note.title === "未命名笔记" && note.id !== original.id,
+        note.title === "未命名笔记" && !beforeBlank.has(note.id),
     );
     expect(blank).toMatchObject({ content: "", revision: 1 });
     await page.reload();
-    await openNote(page, "未命名笔记");
+    await openNote(page, "未命名笔记", blank.id);
     await expect(
       reader.getByRole("heading", { name: "未命名笔记", exact: true }),
     ).toBeVisible();
@@ -1896,11 +1901,8 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     page,
   }) => {
     await page.goto("/");
-    await nav(page, "笔记");
-    await page
-      .getByRole("region", { name: "笔记列表" })
-      .getByRole("button", { name: "新建笔记", exact: true })
-      .click();
+    const list = await unclassifiedNotes(page);
+    await list.getByRole("button", { name: "新建笔记", exact: true }).click();
     await page
       .getByRole("dialog", { name: "新建笔记" })
       .getByRole("button", { name: "开始编辑" })
@@ -2024,7 +2026,7 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     await exit.getByRole("button", { name: "保存并离开", exact: true }).click();
     await expect(exit).toBeHidden();
     await page.reload();
-    await openNote(page, "重试前重新输入的正文");
+    await openNote(page, "重试前重新输入的正文", original.id);
     const after = await fetchInitializedState(page, headers);
     expect(
       after.value.noteLibrary.notes.find(
@@ -2051,9 +2053,8 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
         await page.goto("/");
         if (editing) await openNote(page, name);
         else {
-          await nav(page, "笔记");
-          await page
-            .getByRole("region", { name: "笔记列表" })
+          const list = await unclassifiedNotes(page);
+          await list
             .getByRole("button", { name: "新建笔记", exact: true })
             .click();
           await page
@@ -2078,11 +2079,15 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
           .fill(name);
         let loseReply = true;
         const attempts: unknown[] = [];
+        const windows: (string | null)[] = [];
         await page.route("**/local-api/v1/user/records", async (route) => {
           if (
             route.request().method() === "PUT" &&
             route.request().postData()?.includes(name)
           ) {
+            windows.push(
+              await route.request().headerValue("x-solvemate-window"),
+            );
             attempts.push(
               route
                 .request()
@@ -2152,6 +2157,9 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
             contentType: "application/json",
           });
         }
+        // 首次写入和回执丢失后的重试都必须由同一窗口持有编辑权。
+        expect(windows[0]).toBeTruthy();
+        expect(new Set(windows).size).toBe(1);
         await page.reload();
         await openNote(page, expectedTitle, saved[0].id);
         const after = await fetchInitializedState(page, headers);
@@ -2305,57 +2313,68 @@ test.describe("笔记空正文保存、多窗口冲突保护与真实 PDF 导出
     });
   });
 
-  for (const removed of [false, true]) {
-    test(`DN-EXTRA-${removed ? "08" : "07"} 两个桌面窗口${removed ? "删除" : "修改"}同一笔记，旧窗口拒绝覆盖并保留输入`, async ({
+  for (const disconnect of [false, true]) {
+    test(`DN-EXTRA-${disconnect ? "08" : "07"} 笔记跨窗口只读，${disconnect ? "断开窗口" : "确认关闭"}后接手最新内容`, async ({
       page,
       nativeApp,
     }) => {
       const title = `多窗口笔记 ${tag()}`;
-      await addNote(page, title, "两个窗口同时编辑的笔记。");
+      await addNote(page, title, "原来的内容。");
       await page.goto("/");
+      await openNote(page, title);
+      const edit = (target: Page) =>
+        target.getByRole("button", { name: "编辑笔记", exact: true });
+      await expect(edit(page)).toBeEnabled();
       const second = await openSecondWindow(page, nativeApp);
       try {
-        for (const target of [page, second]) {
-          await openNote(target, title);
-          const reader = target.getByRole("region", { name: "笔记阅读区" });
-          await reader
-            .getByRole("button", { name: "编辑笔记", exact: true })
-            .click();
-          await reader
-            .getByRole("textbox", { name: "笔记正文", exact: true })
-            .fill(target === page ? "先保存窗口正文" : "旧窗口未保存正文");
-        }
-        if (removed) {
-          await seed(page, (data) => {
-            data.noteLibrary!.notes = data.noteLibrary!.notes.filter(
-              (note) => note.title !== title,
-            );
-          });
-        } else {
-          await page
-            .getByRole("region", { name: "笔记阅读区" })
-            .getByRole("button", { name: "保存", exact: true })
-            .click();
-          await expect(
-            page.getByRole("button", { name: "编辑笔记", exact: true }),
-          ).toBeVisible();
-        }
+        await openNote(second, title);
         const reader = second.getByRole("region", { name: "笔记阅读区" });
-        await reader.getByRole("button", { name: "保存", exact: true }).click();
-        await expect(reader.getByRole("alert")).toContainText(
-          "其他窗口已更新记录，本页更改尚未保存",
+        await expect(
+          reader.getByText("已在其他窗口打开，当前只读。"),
+        ).toBeVisible();
+        await expect(edit(second)).toBeDisabled();
+        const before = await fetchInitializedState(second, headers);
+        const next: AppData = structuredClone(before.value);
+        next.noteLibrary!.notes = next.noteLibrary!.notes.filter(
+          (note) => note.title !== title,
         );
+        const deletion = await second.request.put(
+          "/local-api/v1/user/records",
+          {
+            headers,
+            data: {
+              storeId: before.storeId,
+              changes: recordChanges(before.value, next),
+            },
+          },
+        );
+        expect((await deletion.json()).code).toBe("item_in_use");
+        await edit(page).click();
+        await page
+          .getByRole("textbox", { name: "笔记正文", exact: true })
+          .fill("交接后必须读到的正文");
+        if (disconnect) {
+          await page.getByRole("button", { name: "保存", exact: true }).click();
+          await expect(edit(page)).toBeEnabled();
+          await nav(page, "机器人");
+          await expect(edit(second)).toBeDisabled();
+          await page.goto("about:blank");
+        } else {
+          const close = page.getByRole("button", {
+            name: `关闭笔记：${title}`,
+            exact: true,
+          });
+          await close.click();
+          await page.getByRole("button", { name: "继续编辑" }).click();
+          await expect(edit(second)).toBeDisabled();
+          await close.click();
+          await page.getByRole("button", { name: "保存并关闭" }).click();
+        }
+        await expect(edit(second)).toBeEnabled();
+        await edit(second).click();
         await expect(
           reader.getByRole("textbox", { name: "笔记正文", exact: true }),
-        ).toContainText("旧窗口未保存正文");
-        const data = await (
-          await page.request.get("/local-api/v1/user/state", { headers })
-        ).json();
-        const note = data.value.noteLibrary!.notes.find(
-          (n: { title: string }) => n.title === title,
-        );
-        if (removed) expect(note).toBeUndefined();
-        else expect(note.content).toContain("先保存窗口正文");
+        ).toContainText("交接后必须读到的正文");
       } finally {
         await second.close();
       }

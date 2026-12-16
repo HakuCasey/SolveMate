@@ -1,3 +1,4 @@
+import { windowAccess } from "./window-access";
 import { migrateAppRecords } from "../data/migrate-app-records";
 import Dexie, { type Table } from "dexie";
 import type { AppData } from "@solvemate/contracts";
@@ -187,6 +188,7 @@ export async function localRequest(
       signal: init.signal ?? AbortSignal.timeout(60000),
       headers: {
         "X-SolveMate-Client": "web",
+        ...windowAccess.headers(),
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...init.headers,
       },

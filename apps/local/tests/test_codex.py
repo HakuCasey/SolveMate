@@ -60,6 +60,12 @@ for raw in sys.stdin.buffer:
   result={"data":[{"id":"opaque-picker-id-"+name,"model":name,"displayName":name.upper(),"isDefault":name=="model-a","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}],"nextCursor":None if params.get("cursor") else "page-2"}
  elif method=="thread/start":
   sid="native-中文-"+str(len(state["threads"])+1);state["threads"].append(sid);persist();result={"thread":{"id":sid}}
+ elif method=="thread/read":
+  assert params["includeTurns"] and params["threadId"]==state["threads"][0]
+  turns=[{"id":"later-turn","status":"completed","items":[item("later","其他问题的回复","later")]}]
+  if "recover-disconnect" in state["lastTurnParams"]["input"][0]["text"]:
+   turns.insert(0,{"id":"turn-1","status":"completed","items":[item("answer","完整回复","turn-1")]})
+  result={"thread":{"id":params["threadId"],"turns":turns}}
  elif method=="thread/resume":
   if params["threadId"] not in state["threads"]:
    send({"id":req["id"],"error":{"code":-32600,"message":"Thread not found"}});continue
@@ -201,7 +207,13 @@ def test_stream_reconciles_final_messages_and_restores_same_thread_after_restart
 
 
 @pytest.mark.parametrize(
-    "text,status", [("wait", "cancelled"), ("disconnect", "failed"), ("fail", "failed")]
+    "text,status",
+    [
+        ("wait", "cancelled"),
+        ("disconnect", "unconfirmed"),
+        ("recover-disconnect", "completed"),
+        ("fail", "failed"),
+    ],
 )
 def test_stop_disconnect_and_native_error_keep_received_text(tmp_path, text, status):
     with client_for(tmp_path) as client:
@@ -213,11 +225,20 @@ def test_stop_disconnect_and_native_error_keep_received_text(tmp_path, text, sta
             client.post(f"/local-api/v1/turns/{req['id']}/cancel", json={})
         result = wait_for(client, req["id"])
         assert result["status"] == status
-        assert result["content"] == "初稿"
+        assert result["content"] == (
+            "完整回复" if text == "recover-disconnect" else "初稿"
+        )
         if text == "fail":
             assert "sk-private" not in result["error"]
-        if text == "disconnect":
-            assert result["errorCode"] == "process_stopped"
+        if "disconnect" in text:
+            state = json.loads(
+                (tmp_path / "store/workspace/fake-codex.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            assert state["calls"].count("thread/read") == 1
+            assert state["turns"] == 1
+            assert "thread/resume" not in state["calls"]
         if text == "wait":
             state = json.loads(
                 (tmp_path / "store/workspace/fake-codex.json").read_text(
@@ -499,3 +520,54 @@ def test_configured_custom_model_is_kept_when_not_in_builtin_catalog():
         }
 
     asyncio.run(exercise())
+
+
+def test_read_native_turn_does_not_resume_or_read_latest_reply(tmp_path):
+    class Reader:
+        def __init__(self, *args):
+            self.closed = False
+
+        async def start(self):
+            pass
+
+        async def close(self):
+            self.closed = True
+
+        async def call(self, method, body):
+            assert method == "thread/read" and body["includeTurns"] is True
+            return {
+                "thread": {
+                    "id": "thread",
+                    "turns": [
+                        {
+                            "id": "turn1",
+                            "status": "completed",
+                            "items": [
+                                {"type": "agentMessage", "text": "前文"},
+                                {"type": "reasoning", "text": "隐藏"},
+                                {"type": "agentMessage", "text": "最终回复"},
+                            ],
+                        },
+                        {
+                            "id": "turn2",
+                            "status": "inProgress",
+                            "items": [{"type": "agentMessage", "text": "另一轮"}],
+                        },
+                    ],
+                }
+            }
+
+    async def run():
+        reader = Reader()
+        adapter = CodexAdapter(lambda *args: reader)
+        async with adapter.turn_reader(
+            "fake", tmp_path, "thread", "turn1", "r"
+        ) as read:
+            result = await read()
+            assert result.content == "前文\n\n最终回复" and result.status == "completed"
+        assert reader.closed
+        for sid, tid in [("wrong", "turn1"), ("thread", "missing")]:
+            async with adapter.turn_reader("fake", tmp_path, sid, tid, "r") as read:
+                assert await read() is None
+
+    asyncio.run(run())

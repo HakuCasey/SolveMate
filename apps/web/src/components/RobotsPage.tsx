@@ -57,6 +57,7 @@ import type { EntryMove } from "../state/entry-order";
 
 interface RobotsPageProps {
   selectedId: string | null;
+  readOnlyReason: string;
   onSelect: (id: string | null) => void;
   workspaceSwitch: ReactNode;
   robots: Robot[];
@@ -94,7 +95,20 @@ function RobotAvatar({
   return <Icon className={className} aria-hidden="true" />;
 }
 
+export function selectedRobot(
+  robots: Robot[],
+  selectedId: string | null,
+  drafts: Record<string, Robot>,
+) {
+  return (
+    robots.find((robot) => robot.id === selectedId) ??
+    (selectedId ? drafts[selectedId] : undefined) ??
+    robots[0]
+  );
+}
+
 export function RobotsPage({
+  readOnlyReason,
   selectedId,
   onSelect: setSelectedId,
   workspaceSwitch,
@@ -128,10 +142,8 @@ export function RobotsPage({
   const promptId = useId();
   const textFieldLayout = useTextFieldSizes();
 
-  const selected =
-    robots.find((robot) => robot.id === selectedId) ??
-    (selectedId ? drafts[selectedId] : undefined) ??
-    robots[0];
+  const selected = selectedRobot(robots, selectedId, drafts);
+  const readOnly = !!readOnlyReason;
   const removed =
     !!selected && !robots.some((robot) => robot.id === selected.id);
   const draft = selected ? (drafts[selected.id] ?? selected) : undefined;
@@ -478,7 +490,9 @@ export function RobotsPage({
                     </ContextMenu.Item>
                     <ContextMenu.Item
                       className={styles.menuItem}
-                      disabled={disabled}
+                      disabled={
+                        disabled || (robot.id === selected?.id && readOnly)
+                      }
                       onSelect={() => restoreDefaults(robot)}
                     >
                       <RotateCcw aria-hidden="true" />
@@ -487,7 +501,9 @@ export function RobotsPage({
                     <ContextMenu.Separator className={styles.menuSeparator} />
                     <ContextMenu.Item
                       className={`${styles.menuItem} ${styles.deleteItem}`}
-                      disabled={disabled}
+                      disabled={
+                        disabled || (robot.id === selected?.id && readOnly)
+                      }
                       onSelect={() => setDeletingRobot(robot)}
                     >
                       <Trash2 aria-hidden="true" />
@@ -516,7 +532,7 @@ export function RobotsPage({
             <button
               type="button"
               className={styles.startChatButton}
-              disabled={disabled || removed}
+              disabled={disabled || readOnly || removed}
               title="保存当前配置并新建对话"
               onClick={async () => {
                 const saved = await saveRobot();
@@ -554,7 +570,10 @@ export function RobotsPage({
               </Tabs.Trigger>
             </Tabs.List>
             <div className={styles.fields}>
-              <fieldset className={styles.fieldset} disabled={disabled}>
+              <fieldset
+                className={styles.fieldset}
+                disabled={disabled || readOnly}
+              >
                 <Tabs.Content
                   value="persona"
                   className={`${styles.panel} ${styles.personaPanel}`}
@@ -616,7 +635,7 @@ export function RobotsPage({
                   <AiSelectionFields
                     config={draft.aiDefaults}
                     settings={aiSettings}
-                    disabled={disabled}
+                    disabled={disabled || readOnly}
                     onChange={(config) =>
                       setDraft({ ...draft, aiDefaults: config })
                     }
@@ -675,13 +694,14 @@ export function RobotsPage({
           </Tabs.Root>
           <EditorSaveBar
             status={
-              removed
+              readOnlyReason ||
+              (removed
                 ? "机器人已删除，请先复制当前输入，再选择其他机器人。"
-                : status || (hasChanges ? "有未保存的修改" : "")
+                : status || (hasChanges ? "有未保存的修改" : ""))
             }
             error={!!invalidField}
             cancelDisabled={disabled || !hasChanges}
-            saveDisabled={disabled || removed || !hasChanges}
+            saveDisabled={disabled || readOnly || removed || !hasChanges}
             saveLabel={saving ? "保存中…" : undefined}
             onCancel={cancelChanges}
             onSave={() => void saveRobot()}

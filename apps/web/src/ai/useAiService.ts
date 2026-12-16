@@ -226,11 +226,11 @@ export function useAiService(
   }, [refresh]);
 
   const restore = useCallback(
-    (conversationId: string, pendingIds: string[] = []) => {
+    (conversationId: string, pendingIds: string[] = [], recheck = false) => {
       const existing = restoreRequests.current.get(conversationId);
       if (existing) return existing;
       const promise = localAi
-        .history(conversationId)
+        .history(conversationId, recheck ? pendingIds[0] : undefined)
         .then(async (items) => {
           for (const turn of items) {
             if (turn.status === "running") watch(turn.id);

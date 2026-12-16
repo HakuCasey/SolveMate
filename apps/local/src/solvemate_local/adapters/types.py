@@ -20,3 +20,13 @@ class HarnessEvent(TypedDict, total=False):
     title: str
     status: str
     externalTurnId: str
+
+
+@dataclass(frozen=True)
+class HarnessTurn:
+    """适配器已按原生会话和本轮编号核对的结果。无法确认时不返回结果。"""
+
+    id: str
+    status: Literal["running", "completed", "failed", "cancelled", "interrupted"]
+    content: str = ""
+    tools: tuple[dict, ...] = ()

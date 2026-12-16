@@ -6,6 +6,19 @@ import sys
 
 
 class FinalReplyMixin:
+    async def _admission_from_receipt(self, client, held_id, session_id, receipt):
+        # 在等待最终回复前保存 Gateway 的受理编号。
+        aid = receipt.get("admission_id")
+        if aid and held_id == session_id and self._conn:
+            import acp
+
+            update = acp.update_agent_message_text("")
+            update.field_meta = {"solvemate": {"admissionId": aid}}
+            await self._conn.session_update(session_id=held_id, update=update)
+        return await super()._admission_from_receipt(
+            client, held_id, session_id, receipt
+        )
+
     async def _finish_reply(self, sid, editor_id, aid, payload):
         # 原生完成事件携带最终正文，可能已修订流式正文或附加工具失败说明。
         # 保留原生的取消、重放与工具收尾判断，用明确的完整正文事件代替再次追加。

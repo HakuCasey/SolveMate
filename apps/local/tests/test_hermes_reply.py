@@ -127,3 +127,69 @@ def test_native_suppression_and_failure_do_not_emit_or_leave_a_final_snapshot(fa
     else:
         asyncio.run(agent._finish_reply("session", "editor", "a", {"text": "正文"}))
     assert agent._settled_replies == {}
+
+
+def test_recovery_uses_gateway_admission_and_exact_session(tmp_path, monkeypatch):
+    import sys
+
+    from solvemate_local.adapters.hermes import HermesAdapter
+
+    received = []
+    monkeypatch.setitem(
+        sys.modules,
+        "acp",
+        SimpleNamespace(
+            update_agent_message_text=lambda text: SimpleNamespace(text=text)
+        ),
+    )
+
+    class Native:
+        async def _admission_from_receipt(self, *args):
+            return "admission"
+
+        async def session_update(self, session_id, update):
+            acp_update(received.append)(
+                {
+                    "sessionId": session_id,
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "_meta": update.field_meta,
+                        "content": {"type": "text", "text": update.text},
+                    },
+                }
+            )
+
+    class Agent(FinalReplyMixin, Native):
+        async def native_request(self, operation, **args):
+            assert operation == "receipt" and args["admissionId"] == "admission"
+            return {
+                "ref": {"session_id": "s"},
+                "admission_id": "admission",
+                "status": "terminal",
+                "outcome": "completed",
+                "result": {"final_response": "已完成"},
+            }
+
+    async def run():
+        agent = Agent()
+        agent._conn = agent
+        await agent._admission_from_receipt(
+            None, "s", "s", {"admission_id": "admission"}
+        )
+        assert received[0] == {
+            "kind": "turn",
+            "sessionId": "s",
+            "externalTurnId": "admission",
+        }
+        adapter = HermesAdapter(lambda *args: agent)
+        for sid in ["s", "different"]:
+            async with adapter.turn_reader(
+                "fake", tmp_path, sid, received[0]["externalTurnId"], "r"
+            ) as read:
+                result = await read()
+                if sid == "s":
+                    assert result.status == "completed" and result.content == "已完成"
+                else:
+                    assert result is None
+
+    asyncio.run(run())

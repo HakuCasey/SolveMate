@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
@@ -144,7 +144,7 @@ class MaintenanceMiddleware:
 
 
 class Backups:
-    def __init__(self, root, ai_directory, uploads):
+    def __init__(self, root, ai_directory, uploads, *, lease=None):
         self.root = Path(root)
         self.directory = self.root / "backups"
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -164,7 +164,10 @@ class Backups:
         self.journal = self.directory / "restore.json"
         self.tokens = {}
         self.working = set()
-        self.recover()
+        if self.journal.exists():
+            # 崩溃后的回退也会替换正式文件，与用户手动恢复采用相同的保护。
+            with lease.replacing() if lease else nullcontext():
+                self.recover()
         self.temporary = tempfile.TemporaryDirectory(
             prefix=".backup-", dir=self.directory
         )
@@ -203,7 +206,7 @@ class Backups:
     def assert_idle(self, app, action="备份或恢复"):
         ai, materials = app.state.ai, app.state.materials
         if (
-            ai.jobs
+            ai.connection_busy()
             or ai.configuring
             or ai.disabling_all
             or ai.renaming
@@ -610,10 +613,16 @@ class Backups:
         finally:
             user.close()
 
-    async def restore(self, app, token):
-        folder = self.token(token) / "data"
+    @asynccontextmanager
+    async def _restore_access(self, app):
         async with app.state.maintenance.exclusive():
             self.assert_idle(app)
+            with app.state.data_lease.replacing():
+                yield
+
+    async def restore(self, app, token):
+        folder = self.token(token) / "data"
+        async with self._restore_access(app):
             # 自动备份与待恢复文件分别保存；恢复失败时仍能手动使用这份备份。
             with tempfile.TemporaryDirectory(dir=self.stage) as temporary:
                 safety = (

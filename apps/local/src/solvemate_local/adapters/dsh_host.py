@@ -273,13 +273,13 @@ class DshHost:
             raise
         return socket
 
-    async def snapshot(self, sid):
+    async def snapshot(self, sid, *, max_messages=1):
         socket = await self.subscribe(
             "session/follow",
             {
                 "address": {"kind": "session", "sessionId": sid},
                 "assistantStream": True,
-                "maxMessages": 1,
+                "maxMessages": max_messages,
             },
         )
         try:

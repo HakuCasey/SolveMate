@@ -91,6 +91,13 @@ async def _native(request):
             return {"error": "hermes_sdk_unavailable"}
         if operation == "check":
             return {"ready": True}
+        if operation == "receipt":
+            return await client.rpc(
+                "prompt.receipt",
+                session_id=request["sessionId"],
+                admission_id=request["admissionId"],
+                include_result=True,
+            )
         if operation != "create":
             raise ValueError("Unsupported Hermes operation")
         from hermes_cli.models import parse_model_input

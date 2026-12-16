@@ -2,6 +2,7 @@ import asyncio
 import os
 import shutil
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from ..errors import ConnectionError
 from ..transport import AcpTransport
 from .base import AcpAdapter, acp_permission, acp_update
 from .hermes_reasoning import session_reasoning
-from .types import HarnessSession
+from .types import HarnessSession, HarnessTurn
 
 
 def hermes_home():
@@ -125,6 +126,37 @@ class HermesAdapter(AcpAdapter):
         return self.factory(
             executable, workspace, acp_update(on_update), acp_permission(on_permission)
         )
+
+    @asynccontextmanager
+    async def turn_reader(self, executable, workspace, sid, native_id, request_id):
+        process = self.process(executable, workspace)
+
+        async def read():
+            if not native_id:
+                return None
+            receipt = await process.native_request(
+                "receipt", sessionId=sid, admissionId=native_id
+            )
+            if (
+                receipt.get("ref", {}).get("session_id") != sid
+                or receipt.get("admission_id") != native_id
+            ):
+                return None
+            if receipt.get("status") in {"queued", "started"}:
+                return HarnessTurn(native_id, "running")
+            outcome = receipt.get("outcome")
+            if receipt.get("status") != "terminal" or outcome not in {
+                "completed",
+                "failed",
+                "interrupted",
+                "cancelled",
+            }:
+                return None
+            text = (receipt.get("result") or {}).get("final_response") or ""
+            return HarnessTurn(native_id, outcome, text)
+
+        # 只查询 Gateway 回执，不启动 ACP。
+        yield read
 
     async def probe_options(self, process, model=""):
         result = await process.native_request("catalog", model=model)

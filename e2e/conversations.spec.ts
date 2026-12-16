@@ -4,6 +4,7 @@ import {
   type Page,
   origin,
   writableInstance,
+  openSecondWindow,
   type Locator,
   fetchInitializedState,
   desktop,
@@ -389,7 +390,21 @@ test.describe("对话草稿独立保存与切换恢复", () => {
     const input = chat.getByRole("textbox", { name: "向阅读助手提问" });
     const send = chat.getByRole("button", { name: "提问", exact: true });
     await input.fill("第一条已经落盘的提问");
+    const firstSave = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(writesPath) &&
+        response.request().postDataJSON()?.turn?.conversationId === id,
+    );
     await send.click();
+    // 模拟配置没有真实连接。首次提交即被拒绝时，回执不能同时包含“正在回复”。
+    const { changes: firstChanges } = (await (await firstSave).json()) as {
+      changes: RecordChange[];
+    };
+    expect(
+      firstChanges.filter(
+        (entry) => entry.kind === "turns" && entry.owner === id,
+      ),
+    ).toMatchObject([{ after: { value: { status: "failed" } } }]);
     await expect(
       chat.getByRole("article").getByText("第一条已经落盘的提问"),
     ).toBeVisible();
@@ -533,15 +548,26 @@ test.describe("对话草稿独立保存与切换恢复", () => {
         readingContext: null,
       },
     ];
-    await page.route("**/local-api/v1/user/send-queue/*", (route) => {
+    await page.route("**/local-api/v1/user/send-queue/*", async (route) => {
+      let changes: RecordChange[] = [];
       if (route.request().method() === "POST") {
+        // 模拟队列也要消费已提交的草稿，并返回真实写入结果。
+        const { consumeDraft } = route.request().postDataJSON();
+        const state = await fetchInitializedState(page, recordsHeaders);
+        const response = await route.fetch({
+          url: new URL(writesPath, route.request().url()).href,
+          method: "PUT",
+          postData: { storeId: state.storeId, changes: [], consumeDraft },
+        });
+        expect(response.ok(), await response.text()).toBe(true);
+        changes = (await response.json()).changes;
         const { id, text } = route.request().postDataJSON().turn;
         items = [
           ...items,
           { ...items[0], id, text, submitted: items.length + 1 },
         ];
       }
-      return route.fulfill({ json: { items, paused: false } });
+      return route.fulfill({ json: { items, paused: false, changes } });
     });
     await page.goto("/");
     const chat = page.getByRole("region", { name: "聊天栏" });
@@ -1570,6 +1596,52 @@ test.describe("对话标签、未配置重试、Markdown 渲染与进行中归�
   test.skip(!writableInstance, "需要 SOLVEMATE_E2E_ISOLATED=1 的独立测试数据");
 
   archiveCreatedConversations(origin, !desktop);
+
+  test("跨窗口打开对话，切换页签不释放，关闭后接手最后输入", async ({
+    page,
+    nativeApp,
+  }) => {
+    await page.goto("/");
+    const text = "窗口交接 " + randomUUID();
+    const input = (target: Page) =>
+      target.getByRole("textbox", { name: "向阅读助手提问" });
+    const row = (target: Page) =>
+      target
+        .getByRole("region", { name: "会话列表" })
+        .getByRole("button")
+        .filter({ hasText: text });
+    const add = page.getByRole("button", { name: "在聊天栏新建对话" });
+    await add.click();
+    const tab = page.getByRole("tab", { selected: true });
+    const title = await tab.getAttribute("aria-label");
+    await input(page).fill(text);
+    await page
+      .getByRole("button", { name: "关闭对话：" + title, exact: true })
+      .click();
+    await row(page).click();
+    await expect(input(page)).toHaveValue(text);
+    const second = await openSecondWindow(page, nativeApp);
+    try {
+      await row(second).click();
+      const chat = second.getByRole("region", { name: "聊天栏" });
+      await expect(
+        chat.getByText("已在其他窗口打开，当前只读。"),
+      ).toBeVisible();
+      await expect(input(second)).toHaveCount(0);
+      const name = await tab.getAttribute("aria-label");
+      await input(page).fill("最后一次修改");
+      await add.click();
+      await expect(
+        chat.getByText("已在其他窗口打开，当前只读。"),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "关闭对话：" + name, exact: true })
+        .click();
+      await expect(input(second)).toHaveValue("最后一次修改");
+    } finally {
+      await second.close();
+    }
+  });
 
   const tag = () => randomUUID().slice(0, 8);
 

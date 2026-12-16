@@ -1,8 +1,11 @@
+import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from time import time
+
+from filelock import FileLock, Timeout
 
 from .errors import ConnectionError
 from .metadata import (
@@ -34,6 +37,8 @@ class Store:
                 id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, value TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation_id);
+            CREATE INDEX IF NOT EXISTS turns_running ON turns(conversation_id,id)
+                WHERE json_extract(value, '$.status')='running';
             CREATE TABLE IF NOT EXISTS connections (id TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS deleted_connections (
                 id TEXT PRIMARY KEY, revision INTEGER NOT NULL, deleted_at INTEGER NOT NULL
@@ -81,22 +86,121 @@ class Store:
         if not defer_recovery:
             self.recover_interrupted()
 
+    def _turn_lock(self, ident):
+        # 只锁定本次提问。服务退出时系统释放锁，遗留文件本身不表示仍在运行。
+        key = hashlib.sha256(ident.encode()).hexdigest()
+        return FileLock(self.directory / f".turn-{key}.lock", timeout=0)
+
+    def _running_ids(self, conversation=None):
+        sql = "SELECT id FROM turns WHERE json_extract(value, '$.status')='running'"
+        if conversation is None:
+            return self.db.execute(sql).fetchall()
+        return self.db.execute(
+            sql + " AND conversation_id=?", (conversation,)
+        ).fetchall()
+
+    def running_turns(self, conversation=None):
+        for row in self._running_ids(conversation):
+            turn = self.current_turn(row["id"])
+            if turn and turn["status"] == "running":
+                yield turn
+
     def recover_interrupted(self):
-        # 进程中断后不能把旧请求当作仍在生成，也不能自动重复调用模型。
-        for row in self.db.execute("SELECT id, value FROM turns").fetchall():
-            turn = json.loads(row["value"])
-            if turn["status"] == "running":
+        for row in self._running_ids():
+            self.current_turn(row["id"])
+
+    def claim_turn(self, ident):
+        lock = self._turn_lock(ident)
+        try:
+            lock.acquire()
+        except Timeout:
+            return None
+        return lock
+
+    def current_turn(self, ident):
+        turn = self.turn(ident)
+        # 发出前先保存 dispatch。已发出的执行必须由适配器核对，存储层不能判定结果。
+        if not turn or turn["status"] != "running" or turn.get("dispatch"):
+            return turn
+        lock = self.claim_turn(ident)
+        if lock is None:
+            return self.turn(ident)
+        try:
+            turn = self.turn(ident)
+            if turn and turn["status"] == "running" and not turn.get("dispatch"):
                 turn.pop("waitingForProgress", None)
-                if turn.get("dispatch") and not turn["dispatch"].get("receivedAt"):
-                    turn["submissionStatus"] = "uncertain"
                 turn.update(
                     status="interrupted",
                     phase="finished",
-                    error="本机服务在生成期间停止。已收到的内容仍保留，请确认后重新提问。",
+                    error="本机服务在发送前中断，请重试回复。",
                     permissions=[],
                     completedAt=int(time() * 1000),
                 )
                 self.save_turn(turn)
+            return turn
+        finally:
+            lock.release()
+
+    def latest_turn_id(self, conversation):
+        row = self.db.execute(
+            "SELECT id FROM turns WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1",
+            (conversation,),
+        ).fetchone()
+        return row["id"] if row else None
+
+    def begin_recovery(self, ident, *, recheck=False):
+        lock = self.claim_turn(ident)
+        if lock is None:
+            return None
+        try:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                turn = self.turn(ident)
+                if not turn or not turn.get("dispatch"):
+                    return None
+                if turn["status"] != "running":
+                    if not recheck or turn["status"] != "unconfirmed":
+                        return None
+                    if self._running_ids(turn["conversationId"]):
+                        return None
+                # 已断开的本机权限请求不再有效，不能把旧按钮交给新的连接。
+                for key in ("errorCode", "completedAt", "waitingForProgress"):
+                    turn.pop(key, None)
+                turn.update(
+                    status="running", phase="recovering", error="", permissions=[]
+                )
+                self.save_turn(turn)
+            claimed, lock = lock, None
+            return turn, claimed
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def start_turn(self, turn):
+        # 登记执行与检查同一对话的并发请求必须在同一写事务中完成。
+        lock = self._turn_lock(turn["id"])
+        try:
+            lock.acquire()
+        except Timeout as error:
+            raise ConnectionError(
+                "这次提问正在处理，请稍后查看。", "conversation_busy"
+            ) from error
+        try:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if self.turn(turn["id"]):
+                    raise ConnectionError(
+                        "这次提问已提交，请刷新对话。", "request_conflict"
+                    )
+                if self._running_ids(turn["conversationId"]):
+                    raise ConnectionError(
+                        "这个会话正在生成，请等待完成或先停止。", "conversation_busy"
+                    )
+                self.save_turn(turn)
+            return lock
+        except BaseException:
+            lock.release()
+            raise
 
     def close(self):
         self.db.close()
@@ -508,7 +612,11 @@ class Store:
             "SELECT value FROM turns WHERE conversation_id=? ORDER BY rowid DESC LIMIT 100",
             (ident,),
         ).fetchall()
-        return [json.loads(row[0]) for row in reversed(rows)]
+        turns = [json.loads(row[0]) for row in reversed(rows)]
+        return [
+            self.current_turn(turn["id"]) if turn["status"] == "running" else turn
+            for turn in turns
+        ]
 
     def turn_revisions(self):
         return self.db.execute(

@@ -125,6 +125,8 @@ export function useLocalData(available: Course[] = courses) {
     retrySave: (key?: string) =>
       store.snapshot().loadState !== "ready" ? load() : store.retry(key),
     retryRead: refresh,
+    refreshForOpen: store.refreshForOpen,
+    waitForWrites: store.waitForWrites,
     restoreRecovery: store.restoreRecovery,
     resolveConflict: store.resolve,
   };

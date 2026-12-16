@@ -17,7 +17,7 @@ import {
 } from "./application-records";
 import type { RecordChange } from "./application-records";
 import type { TurnInput } from "@solvemate/contracts";
-import { isStaleData } from "../refresh/errors";
+import { DataRequestError, isStaleData } from "../refresh/errors";
 import {
   dataEqual,
   mergeData,
@@ -73,6 +73,8 @@ export class LocalDataController {
   private scopedGeneration = 0;
   private locked = false;
   private deferred: Change[] = [];
+  private unlocked = new Set<() => void>();
+  private appliedReads = 0;
   private refreshPromise?: Promise<void>;
   private refreshWanted = false;
   private refreshSkipped = false;
@@ -236,7 +238,12 @@ export class LocalDataController {
       if (confirmed(item, latest)) this.forget(item);
     }
   }
-  private persist(data: AppData, previous?: AppData, retry?: UnsavedRecord) {
+  private persist(
+    data: AppData,
+    previous?: AppData,
+    retry?: UnsavedRecord,
+    commit = false,
+  ) {
     if (!this.base)
       return Promise.reject(
         new Error(
@@ -301,6 +308,16 @@ export class LocalDataController {
         return applied;
       })
       .catch(async (error: unknown) => {
+        // 列表操作在成功后才更新界面。明确拒绝的删除或改名不能留作以后重放的修改。
+        if (
+          commit &&
+          error instanceof DataRequestError &&
+          error.code === "item_in_use"
+        ) {
+          if (operation) operations.finish(operation);
+          this.publish(this.saveResult(this.state.conflicts));
+          throw error;
+        }
         const failed =
           operation ??
           operations.start({
@@ -332,10 +349,11 @@ export class LocalDataController {
     data: AppData,
     previous?: AppData,
     retry?: UnsavedRecord,
+    commit = false,
   ) {
     const task = this.lastWrite
       .catch(() => undefined)
-      .then(() => this.persist(data, previous, retry));
+      .then(() => this.persist(data, previous, retry, commit));
     this.lastWrite = task;
     return task;
   }
@@ -390,7 +408,12 @@ export class LocalDataController {
           "用户数据尚未读取成功，输入已保留。请在“备份与恢复”中加载用户数据。",
         );
       }
-      const applied = await this.schedulePersist(next, previous);
+      const applied = await this.schedulePersist(
+        next,
+        previous,
+        undefined,
+        true,
+      );
       const committed =
         applied && this.state.data
           ? applyRecords(this.state.data, applied)
@@ -464,6 +487,8 @@ export class LocalDataController {
   };
   private unlock() {
     this.locked = false;
+    for (const resolve of this.unlocked) resolve();
+    this.unlocked.clear();
     for (const change of this.deferred.splice(0)) this.update(change);
     if (this.refreshWanted && !this.refreshPromise) {
       this.refreshWanted = false;
@@ -587,6 +612,25 @@ export class LocalDataController {
       ...this.saveResult(conflicts),
     });
   };
+  // 已进入保存队列的修改结束后，其他窗口才可接手。失败由原保存流程报告并保留输入。
+  waitForWrites = async () => {
+    if (this.locked)
+      await new Promise<void>((resolve) => this.unlocked.add(resolve));
+    await this.lastWrite.catch(() => undefined);
+  };
+  // 交接之前发出的读取可能尚未返回，不能用它确认交接后的内容。
+  refreshForOpen = async () => {
+    if (this.refreshPromise) await this.refreshPromise.catch(() => undefined);
+    const before = this.appliedReads;
+    while (this.appliedReads === before) {
+      if (this.locked)
+        await new Promise<void>((resolve) => this.unlocked.add(resolve));
+      if (!this.base || !this.state.data)
+        throw new Error("用户数据尚未读取完成。");
+      // 并发提交会使在途快照失效。只在快照确实被跳过时补读，读取失败直接交给上层。
+      await this.refresh();
+    }
+  };
   refresh = (): Promise<void> => {
     if (this.refreshPromise) return this.refreshPromise;
     const task = (async () => {
@@ -634,6 +678,7 @@ export class LocalDataController {
         }
         const working = this.state.data;
         if (!working || !this.base) return;
+        this.appliedReads++;
         if (
           changes?.length === 0 &&
           !this.refreshSkipped &&

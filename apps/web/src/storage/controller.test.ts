@@ -1,3 +1,4 @@
+import { DataRequestError } from "../refresh/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalDataController } from "./controller";
 import { LocalDataConflictError } from "./index";
@@ -545,4 +546,34 @@ it("reports the robot operation on a stale-window save and preserves that window
       .snapshot()
       .diagnostics.find((item) => item.label === "重命名机器人配置")?.status,
   ).toBe("failed");
+});
+
+it("接手时等待本页未完成的提交，明确被其他窗口拒绝的操作不留待重放", async () => {
+  const base = createStudyFixture();
+  const gate = deferred();
+  const refresh = vi.fn(async () => ({ value: base }));
+  const preserve = vi.fn();
+  const controller = new LocalDataController({
+    load: async () => base,
+    save: async () => {},
+    refresh,
+    preserve,
+    saveRecords: async () => {
+      await gate.promise;
+      throw new DataRequestError("busy", "item_in_use", 409);
+    },
+  });
+  controller.initialize(base);
+  const pending = controller.commit((data) => ({
+    ...data,
+    robots: data.robots.slice(1),
+  }));
+  const reading = controller.refreshForOpen();
+  expect(refresh).not.toHaveBeenCalled();
+  gate.resolve();
+  await expect(pending).rejects.toThrow("busy");
+  await reading;
+  expect(refresh).toHaveBeenCalled();
+  expect(preserve).not.toHaveBeenCalled();
+  expect(controller.snapshot().recoveries).toEqual([]);
 });

@@ -28,6 +28,7 @@ from .application_records import (
     ORDERED,
     RECORD_MARKER,
     ApplicationRecords,
+    partition,
 )
 from .metadata import APP_SCHEMA, SCHEMA, validate_metadata
 from .question_retirement import (
@@ -257,11 +258,14 @@ class UserData:
         ).fetchone()[0]
         from .discovery_entries import DiscoveryEntries
         from .discovery_favorites import DiscoveryFavorites
+        from .window_access import WindowAccess
 
+        self.access = WindowAccess(self.root)
         self.discovery = DiscoveryEntries(self)
         self.discovery_favorites = DiscoveryFavorites(self)
 
     def close(self):
+        self.access.close()
         self.db.close()
 
     def is_initialized(self):
@@ -533,7 +537,7 @@ class UserData:
             self.db.commit()
             finish_file_retirement(self.root, self.db)
 
-    def save(self, value, expected):
+    def save(self, value, expected, *, window=None):
         from .material_locations import unify_locations
 
         if (
@@ -548,7 +552,7 @@ class UserData:
             value = self.builtins.normalize_initial(value)
         validate_data(value)
         serialized = encoded(value)
-        with self.lock, self.db:
+        with self.lock, ExitStack() as access, self.db:
             self.db.execute("BEGIN IMMEDIATE")
             current = self.state()
             if current["revision"] != expected:
@@ -563,6 +567,16 @@ class UserData:
                     "revision_conflict",
                     409,
                 )
+            if current["value"] is not None:
+                from .window_access import object_key
+
+                before, after = partition(current["value"]), partition(value)
+                keys = {
+                    object_key(*key)
+                    for key in before.keys() | after.keys()
+                    if before.get(key, (0, None))[1] != after.get(key, (0, None))[1]
+                }
+                access.enter_context(self.access.write(window, keys - {None}))
             self._validate_transition(current["value"] or {}, value)
             if current["value"] is None:
                 self.builtins.prepare_assets(value)

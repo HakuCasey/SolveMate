@@ -11,8 +11,10 @@ import {
 export function useSkillWorkspace(
   data: AppData | null,
   update: (change: (previous: AppData) => AppData) => void,
+  waitForWrites: () => Promise<void>,
 ) {
   const [requestedId, setId] = useState<string | null>(null);
+  const [writing, setWriting] = useState<{ id: string }[]>([]);
   const pending = useRef<{
     id: string;
     draft: SkillDraft;
@@ -51,6 +53,11 @@ export function useSkillWorkspace(
         ? writeSkillDraft(previous, entry.id, entry.draft)
         : previous,
     );
+    // 切换技能时，失焦刚提交的草稿可能还没到达本机服务。
+    setWriting((current) => [...current, entry]);
+    void waitForWrites().then(() =>
+      setWriting((current) => current.filter((item) => item !== entry)),
+    );
     setLocal(null);
   }
 
@@ -87,6 +94,7 @@ export function useSkillWorkspace(
     edit,
     flush,
     pendingInput: !!local,
+    writing,
   };
 }
 export type SkillWorkspace = ReturnType<typeof useSkillWorkspace>;

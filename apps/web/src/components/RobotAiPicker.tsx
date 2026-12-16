@@ -27,6 +27,7 @@ export function RobotAiPicker({
   canUse,
   open,
   target,
+  readOnlyReason,
   canApply,
   settings,
   onOpenChange,
@@ -39,6 +40,7 @@ export function RobotAiPicker({
   canUse: boolean;
   open: boolean;
   target: RobotAiTarget | null;
+  readOnlyReason: string;
   canApply: boolean;
   settings: AiSettings | null;
   onOpenChange: (open: boolean) => void;
@@ -173,6 +175,7 @@ export function RobotAiPicker({
                   }}
                 >
                   <AiSelectionForm
+                    readOnlyReason={readOnlyReason}
                     key={`${editing.id}:${target.action}`}
                     scopeId={editing.id}
                     saved={editing.aiDefaults}

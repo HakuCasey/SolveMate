@@ -32,6 +32,8 @@ DSH 保留原有桌面模型补丁处理。Hermes 通过 `hermes acp` 启动，�
 
 各服务的进度与权限通知按“连接编号 + 原生会话编号”定位，避免编号相同的服务互相干扰。停止只发送给该轮所属进程；关闭 SolveMate 只关闭自身持有的 ACP 客户端，不直接终止用户的 Hermes Gateway。当前 DSH、Hermes 与 Codex 均支持按原生编号同步会话名称；归档仍是本地对话状态，不修改第三方会话。改名须核对原生结果，不用本地成功替代原生确认。公共会话结果、执行事件与 Codex app-server 接口见 [005 设计](../005-codex-harness-adapter/design.md)。
 
+Hermes 接受提问后，ACP 适配器将 Gateway 返回的 `admission_id` 保存为本轮原生编号。恢复时用 `prompt.receipt` 查询原会话的指定编号，核对会话与受理编号后读取执行状态和最终回复。缺少受理编号的旧执行不能用会话最后一条回复代替。
+
 ## 连接检测
 
 Hermes 通过安装自身提供的原生目录 SDK 读取模型列表，不创建、恢复或命名原生会话。DSH 使用临时 Host 读取 `session/modelCatalog`，Codex 查询账号、配置与模型；三项服务的界面使用同一套连接状态和检测结果，协议差异只保留在各自适配器中。

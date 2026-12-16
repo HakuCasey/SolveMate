@@ -37,6 +37,7 @@ export function NoteReader({
   tags,
   referenceLinks,
   onEdit,
+  readOnlyReason,
   positions,
   draft,
   paper,
@@ -53,6 +54,7 @@ export function NoteReader({
   tags: string[];
   referenceLinks: ReactNode;
   onEdit: () => void;
+  readOnlyReason: string;
   positions: Map<string, number>;
   draft?: NoteDraft;
   paper: NotePaper;
@@ -63,6 +65,7 @@ export function NoteReader({
   onSave: () => void;
   onChooseNotebook?: () => void;
 }) {
+  const readOnly = !!readOnlyReason;
   const body = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const command = useRef<NoteFormatCommand | null>(null);
@@ -101,6 +104,7 @@ export function NoteReader({
     insert = imageTarget.current?.().insert,
   ) {
     if (
+      readOnly ||
       !files.length ||
       !draft ||
       draft.saving ||
@@ -144,7 +148,7 @@ export function NoteReader({
               <button
                 type="button"
                 className={styles.save}
-                disabled={draft.saving || insertingImage}
+                disabled={readOnly || draft.saving || insertingImage}
                 onClick={onSave}
               >
                 {draft.saving ? "保存中…" : "保存"}
@@ -154,6 +158,7 @@ export function NoteReader({
             <button
               type="button"
               className={styles.edit}
+              disabled={readOnly}
               onClick={() => {
                 setImageError("");
                 onEdit();
@@ -165,6 +170,11 @@ export function NoteReader({
           )}
         </div>,
       )}
+      {readOnlyReason && (
+        <p className={styles.editNotice} role="status">
+          {readOnlyReason}
+        </p>
+      )}
       {draft && (
         <>
           <NoteFormatBar
@@ -173,7 +183,7 @@ export function NoteReader({
               fileInsertion.current = imageTarget.current?.().insert;
               if (fileInsertion.current) imageInput.current?.click();
             }}
-            disabled={draft.saving || insertingImage}
+            disabled={readOnly || draft.saving || insertingImage}
           />
           <input
             ref={imageInput}
@@ -244,7 +254,7 @@ export function NoteReader({
                 aria-label="笔记标题"
                 placeholder="标题"
                 value={draft.title}
-                readOnly={draft.saving}
+                readOnly={readOnly || draft.saving}
                 onChange={(event) =>
                   onDraftChange({
                     title: truncateNoteTitle(event.target.value),
@@ -340,7 +350,7 @@ export function NoteReader({
                   focusBody={focusBody}
                   imageTarget={imageTarget}
                   insertingImage={insertingImage}
-                  disabled={draft.saving}
+                  disabled={readOnly || draft.saving}
                   onChange={(content) => onDraftChange({ content })}
                   onUnsupported={() =>
                     onDraftChange({
@@ -363,7 +373,7 @@ export function NoteReader({
             mode={draft?.mode ?? "visual"}
             onPaper={onPaper}
             onMode={onMode}
-            disabled={!!draft?.saving || insertingImage}
+            disabled={readOnly || !!draft?.saving || insertingImage}
           />
         }
         end={referenceLinks}

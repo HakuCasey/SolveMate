@@ -161,6 +161,8 @@ class DataLocation:
                 for suffix in ("-shm", "-wal", "-journal")
             }
 
+            sidecars.add(self.current / ".open-items")
+
             def copy_file(source, destination):
                 if Path(source) in databases:
                     with (

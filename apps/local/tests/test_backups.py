@@ -481,3 +481,34 @@ def test_preparation_crash_only_removes_staged_files(tmp_path):
     assert target.read_bytes() == b"current"
     assert not recovered.siblings("app.sqlite3", ident)[0].exists()
     recovered.close()
+
+
+def test_restore_never_leaves_a_writable_connection_to_a_replaced_database(tmp_path):
+    path = tmp_path / "ai"
+    with TestClient(create_app(path, registry=fake_registry()), headers=HEADERS) as a:
+        original = data()
+        saved = a.put(STATE, json={"value": original, "expectedRevision": 0}).json()
+        token = inspected(a, exported(a))
+        url = f"{BASE}/{token}/restore"
+        with TestClient(
+            create_app(path, registry=fake_registry()), headers=HEADERS
+        ) as b:
+            result = a.post(url, json={})
+            assert result.status_code == 409
+            assert result.json()["code"] == "data_busy"
+            assert not list((tmp_path / "backups").glob("before-restore-*.zip"))
+            edited = deepcopy(original)
+            edited["noteLibrary"]["notes"][0]["content"] = "still shared"
+            assert (
+                b.put(
+                    STATE, json={"value": edited, "expectedRevision": saved["revision"]}
+                ).status_code
+                == 200
+            )
+            assert a.get(STATE).json()["value"] == edited
+        assert a.post(url, json={}).status_code == 200
+        assert a.get(STATE).json()["value"] == original
+        with TestClient(
+            create_app(path, registry=fake_registry()), headers=HEADERS
+        ) as b:
+            assert b.get(STATE).json() == a.get(STATE).json()

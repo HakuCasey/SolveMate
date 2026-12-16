@@ -21,6 +21,7 @@ it("shows a deleted connection before sending without replacing the robot bindin
       canUse: true,
       open: false,
       target: null,
+      readOnlyReason: "",
       canApply: true,
       settings,
       onOpenChange: () => {},

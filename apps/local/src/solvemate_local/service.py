@@ -62,6 +62,7 @@ class AiService:
             store, self.registry, self.workspace, self.update, self.permission
         )
         self.jobs = {}
+        self.recoveries = {}
         self.generations = {}
         self.session_turns = {}
         self.permissions = {}
@@ -80,6 +81,33 @@ class AiService:
             or ident in self.configuring
             or ident in self.disconnecting
         )
+
+    def conversation_busy(self, ident):
+        return any(
+            turn["conversationId"] == ident for turn in self.jobs.values()
+        ) or any(self.store.running_turns(ident))
+
+    def connection_busy(self, connection=None, *, other_services_only=False):
+        def matches(turn):
+            return connection is None or turn["connectionId"] == connection
+
+        if not other_services_only and any(map(matches, self.jobs.values())):
+            return True
+        return any(
+            matches(turn) and turn["id"] not in self.jobs
+            for turn in self.store.running_turns()
+        )
+
+    def require_local_control(self, ident):
+        if ident not in self.jobs:
+            turn = self.store.current_turn(ident)
+            if turn and turn["status"] == "running":
+                raise ConnectionError(
+                    "正在查询原会话，请稍后查看结果。"
+                    if turn["phase"] == "recovering"
+                    else "请在发起这次提问的客户端操作。",
+                    "conversation_busy",
+                )
 
     def can_change_connection(self, ident):
         return (
@@ -110,7 +138,7 @@ class AiService:
         if (
             self.connection_changing(adapter.id)
             or ident in self.renaming
-            or any(turn["conversationId"] == ident for turn in self.jobs.values())
+            or self.conversation_busy(ident)
         ):
             raise ConnectionError(
                 "此会话或连接正在处理其他操作，请稍后重试改名。",
@@ -144,7 +172,7 @@ class AiService:
             self.renaming.pop(ident, None)
 
     def settings(self):
-        return self.connections.settings(busy=bool(self.jobs))
+        return self.connections.settings(busy=self.connection_busy())
 
     async def probe(self, request):
         adapter = self.registry.provider(request.provider)
@@ -176,6 +204,10 @@ class AiService:
     async def delete_connection(self, ident, revision, preferences_revision):
         if not self.can_change_connection(ident):
             raise ConnectionError("配置正在保存，请稍后删除。", "connection_busy")
+        if self.connection_busy(ident, other_services_only=True):
+            raise ConnectionError(
+                "另一端正在使用此连接，请等回复结束后再删除。", "connection_busy"
+            )
         self.configuring.add(ident)
         try:
             # 先检查版本，再断开；资源释放失败时仍保留配置以便重试。
@@ -212,6 +244,10 @@ class AiService:
                 )
             )
             return self.settings()
+        if self.connection_busy(ident, other_services_only=True):
+            raise ConnectionError(
+                "另一端正在使用此连接，请等回复结束后再断开。", "connection_busy"
+            )
         self.disconnecting.add(ident)
         try:
             self.store.set_connection_state(ident, False, revision)
@@ -234,7 +270,7 @@ class AiService:
             raise ConnectionError("连接配置正在保存，请稍后重试。", "connection_busy")
         self.configuring.add(adapter.id)
         try:
-            if any(turn["connectionId"] == adapter.id for turn in self.jobs.values()):
+            if self.connection_busy(adapter.id):
                 raise ConnectionError(
                     "有对话正在生成，请停止或等待完成后再保存连接配置。",
                     "connection_busy",
@@ -246,7 +282,7 @@ class AiService:
 
     async def disable(self, expected_revision=None):
         if (
-            self.jobs
+            self.connection_busy()
             or self.configuring
             or self.renaming
             or self.disabling_all
@@ -309,7 +345,7 @@ class AiService:
         request_hash = hashlib.sha256(
             request.model_dump_json(exclude=excluded).encode()
         ).hexdigest()
-        existing = self.store.turn(request.id)
+        existing = self.store.current_turn(request.id)
         if existing:
             hashes = {request_hash}
             if request._legacy_conversation_snapshot is not None:
@@ -330,10 +366,7 @@ class AiService:
             return self.public_turn(existing)
         if request.conversationId in self.renaming:
             raise ConnectionError("此会话正在改名，请稍后提问。", "conversation_busy")
-        if any(
-            turn["conversationId"] == request.conversationId
-            for turn in self.jobs.values()
-        ):
+        if self.conversation_busy(request.conversationId):
             raise ConnectionError(
                 "这个会话正在生成，请等待完成或先停止。", "conversation_busy"
             )
@@ -448,10 +481,22 @@ class AiService:
             "permissions": [],
             "requestHash": request_hash,
         }
-        self.store.save_turn(turn)
+        lock = self.store.start_turn(turn)
+        try:
+            task = asyncio.create_task(self.run_turn(request, turn, saved["config"]))
+        except BaseException:
+            lock.release()
+            raise
         self.jobs[request.id] = turn
-        task = asyncio.create_task(self.run_turn(request, turn, saved["config"]))
         turn["task"] = task
+
+        def release(finished):
+            # 任务在第一次调度前取消时也必须释放。正常结束时队列可能已启动下一轮。
+            lock.release()
+            if self.jobs.get(request.id) is turn:
+                self.jobs.pop(request.id)
+
+        task.add_done_callback(release)
         return self.public_turn(turn)
 
     def public_turn(self, turn):
@@ -496,6 +541,163 @@ class AiService:
             turn["waitingForProgress"] = waiting
             self.persist(turn)
 
+    def _finish_reply(self, turn):
+        turn["phase"] = "finished"
+        turn.pop("waitingForProgress", None)
+        if turn["status"] != "unconfirmed":
+            turn["completedAt"] = now()
+        turn["permissions"] = []
+        self.resolve_permissions(turn["id"])
+        if (
+            turn.get("dispatch", {})
+            and turn["dispatch"].get("receivedAt")
+            and turn["content"]
+            and turn.get("contentCommitted", True)
+        ):
+            self.store.confirm_receipts(
+                turn["connectionId"],
+                turn["externalSessionId"],
+                [],
+                [turn["assistantMessageId"]],
+            )
+        self.persist(turn)
+
+    def recover_turns(self):
+        for turn in self.store.running_turns():
+            self.observe_turn(turn["id"])
+
+    def observe_turn(self, ident, *, recheck=False):
+        turn = self.store.current_turn(ident)
+        if (
+            self.closing
+            or not turn
+            or not turn.get("dispatch")
+            or ident in self.jobs
+            or ident in self.recoveries
+            or not (
+                turn["status"] == "running"
+                or recheck
+                and turn["status"] == "unconfirmed"
+            )
+        ):
+            return turn
+        claim = self.store.begin_recovery(ident, recheck=recheck)
+        if not claim:
+            return self.store.turn(ident)
+        turn, lock = claim
+        try:
+            task = asyncio.create_task(self._recover_turn(turn))
+        except BaseException:
+            lock.release()
+            raise
+        self.recoveries[ident] = task
+
+        def release(finished):
+            self.recoveries.pop(ident, None)
+            lock.release()
+            if not finished.cancelled() and finished.exception():
+                logger.error(
+                    "Failed to restore native reply", exc_info=finished.exception()
+                )
+
+        task.add_done_callback(release)
+        return turn
+
+    def _turn_reader(self, turn):
+        connection = turn["connectionId"]
+        adapter, saved = self.connections.resolve(connection)
+        binding = self.store.binding(turn["conversationId"], connection)
+        sid = turn.get("externalSessionId")
+        dispatch = turn["dispatch"]
+        if (
+            not sid
+            or not binding
+            or binding["external_id"] != sid
+            or dispatch["externalSessionId"] != sid
+            or dispatch["adapterId"] != connection
+            or turn["protocol"] != adapter.protocol
+        ):
+            raise ConnectionError("无法核对原会话编号。", "binding_mismatch")
+        self.store.require_session_owner(turn["conversationId"], connection, sid)
+        executable = adapter.resolve(saved["config"]["executablePath"])
+        return adapter.turn_reader(
+            executable, self.workspace, sid, turn.get("externalTurnId"), turn["id"]
+        )
+
+    async def _recover_turn(self, turn):
+        # 锁只决定谁负责查询。只有原会话中本轮的结果才能确认是否结束。
+        result = None
+        try:
+            async with self._turn_reader(turn) as read:
+                while True:
+                    async with asyncio.timeout(30):
+                        result = await read()
+                    if result is not None and (
+                        not isinstance(result.id, str)
+                        or not result.id
+                        or turn.get("externalTurnId") not in (None, result.id)
+                        or not isinstance(result.content, str)
+                    ):
+                        result = None
+                    if not result or result.status != "running":
+                        break
+                    before = {**turn, "tools": deepcopy(turn["tools"])}
+                    self._apply_native(turn, result)
+                    if turn != before:
+                        turn["lastActivityAt"] = now()
+                        self.persist(turn)
+                    await asyncio.sleep(3)
+        except (
+            ConnectionError,
+            TimeoutError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as error:
+            logger.warning(
+                "Could not read native reply: %s",
+                getattr(error, "code", type(error).__name__),
+            )
+            if result and result.status == "running":
+                result = None
+
+        if not result or (result.status == "completed" and not result.content.strip()):
+            # 结束的是本机订阅。保留已有正文和原生编号，允许用户再次查询，禁止自动重发。
+            if not turn["dispatch"].get("receivedAt"):
+                turn["submissionStatus"] = "uncertain"
+            turn.update(
+                status="unconfirmed", error="未能确认原会话的回复结果，请重新查询。"
+            )
+        else:
+            self._apply_native(turn, result)
+            turn["status"] = result.status
+            if result.status == "failed":
+                turn["error"] = "原会话生成失败，请检查后重试。"
+        self._finish_reply(turn)
+        if (
+            self.on_turn_finished
+            and not self.closing
+            and self.store.latest_turn_id(turn["conversationId"]) == turn["id"]
+        ):
+            self.on_turn_finished(self.public_turn(turn))
+
+    def _apply_native(self, turn, result):
+        turn["externalTurnId"] = result.id
+        turn["submissionStatus"] = "accepted"
+        if result.content and (
+            result.status == "completed" or result.content.startswith(turn["content"])
+        ):
+            turn["content"] = result.content
+            turn["contentCommitted"] = result.status == "completed"
+        for tool in result.tools:
+            apply_event(turn, {"kind": "tool", **tool})
+        if not turn["dispatch"].get("receivedAt"):
+            # 补查较早的回复时，不能把后续已确认的技能和模板改回旧版。
+            latest = self.store.latest_turn_id(turn["conversationId"]) == turn["id"]
+            self.confirm_delivery(turn, current=latest)
+
     async def stream(self, ident):
         """每次变更发送完整执行快照，断线后可按原编号恢复，不重新提问。"""
         listener = asyncio.Event()
@@ -503,7 +705,11 @@ class AiService:
         try:
             while True:
                 listener.clear()
-                turn = self.store.turn(ident)
+                turn = (
+                    self.store.turn(ident)
+                    if ident in self.jobs
+                    else self.observe_turn(ident)
+                )
                 if not turn:
                     return
                 yield (
@@ -515,8 +721,15 @@ class AiService:
                     return
                 while not listener.is_set():
                     try:
-                        await asyncio.wait_for(listener.wait(), 5)
+                        await asyncio.wait_for(
+                            listener.wait(), 5 if ident in self.jobs else 1
+                        )
                     except TimeoutError:
+                        # 其他服务的通知不会唤醒本进程，按同一提问的修订号补读。
+                        if ident not in self.jobs:
+                            latest = self.observe_turn(ident)
+                            if not latest or latest["revision"] != turn["revision"]:
+                                break
                         # 心跳只证明网页连接仍在，不代表模型已经产生了文字。
                         yield ": heartbeat\n\n"
         finally:
@@ -531,6 +744,7 @@ class AiService:
         sid = None
         rebuilding = False
         rebuild_started = False
+        recover = False
         try:
             if turn.get("stopRequested"):
                 turn["status"] = "cancelled"
@@ -731,9 +945,10 @@ class AiService:
             )
             if result not in {"failed", "cancelled"}:
                 self.confirm_delivery(turn)
-            cancelled = result == "cancelled"
-            turn["status"] = "cancelled" if cancelled else result
-            if not cancelled and (result == "failed" or not turn["content"].strip()):
+            turn["status"] = result
+            if result == "failed" or (
+                result == "completed" and not turn["content"].strip()
+            ):
                 turn.update(
                     status="failed",
                     error="Harness 未返回可显示的回答，请检查模型连接后重试。",
@@ -749,18 +964,19 @@ class AiService:
             )
             raise
         except Exception as error:  # noqa: BLE001 - 后台执行必须保存失败状态，日志只记录类别。
+            if turn.get("dispatch") and getattr(error, "code", None) in {
+                "host_stopped",
+                "execution_unconfirmed",
+                "process_stopped",
+                "request_timeout",
+                "stop_unconfirmed",
+                "permission_interrupted",
+            }:
+                # 传输断开并不能说明原会话已结束。释放旧连接后仍按本轮编号读取。
+                recover = True
+                return
             turn.update(
-                status="interrupted"
-                if getattr(error, "code", None)
-                in {
-                    "host_stopped",
-                    "execution_unconfirmed",
-                    "stop_unconfirmed",
-                    "permission_interrupted",
-                }
-                else "cancelled"
-                if turn.get("stopRequested")
-                else "failed",
+                status="cancelled" if turn.get("stopRequested") else "failed",
                 error="第三方 Harness 中的会话无法匹配。"
                 if getattr(error, "code", None) == "session_missing"
                 else str(error)
@@ -820,7 +1036,7 @@ class AiService:
         finally:
             self.generations.pop(turn["id"], None)
             # 异常路径可能在设置终态前进入 finally；补齐状态，避免持久化出 running + finished。
-            if turn["status"] == "running":
+            if turn["status"] == "running" and not recover:
                 turn.update(
                     status="interrupted",
                     error=turn.get("error") or "本机服务在生成期间停止。",
@@ -831,24 +1047,8 @@ class AiService:
                     turn.get("errorCode") or turn["status"],
                     turnId=turn["id"],
                 )
-            turn["phase"] = "finished"
-            turn.pop("waitingForProgress", None)
-            turn["completedAt"] = now()
-            turn["permissions"] = []
-            self.resolve_permissions(turn["id"])
-            if (
-                turn.get("dispatch", {})
-                and turn["dispatch"].get("receivedAt")
-                and turn["content"]
-                and turn.get("contentCommitted", True)
-            ):
-                self.store.confirm_receipts(
-                    turn["connectionId"],
-                    turn["externalSessionId"],
-                    [],
-                    [turn["assistantMessageId"]],
-                )
-            self.persist(turn)
+            if not recover:
+                self._finish_reply(turn)
             route = (turn["connectionId"], sid)
             if sid and self.session_turns.get(route) in {None, turn["id"]}:
                 self.session_turns.pop(route, None)
@@ -867,7 +1067,17 @@ class AiService:
                             turn["connectionId"],
                         )
             self.jobs.pop(turn["id"], None)
-            if self.on_turn_finished and not self.closing:
+            if recover:
+                turn.update(phase="recovering", permissions=[])
+                turn.pop("waitingForProgress", None)
+                self.resolve_permissions(turn["id"])
+                self.persist(turn)
+                self.recoveries[turn["id"]] = asyncio.current_task()
+                try:
+                    await self._recover_turn(turn)
+                finally:
+                    self.recoveries.pop(turn["id"], None)
+            elif self.on_turn_finished and not self.closing:
                 self.on_turn_finished(self.public_turn(turn))
 
     @staticmethod
@@ -933,7 +1143,7 @@ class AiService:
             instruction_keys=prepared.instruction_keys,
         )
 
-    def confirm_delivery(self, turn):
+    def confirm_delivery(self, turn, *, current=True):
         dispatch = turn.get("dispatch")
         if not dispatch or dispatch.get("receivedAt"):
             return
@@ -944,6 +1154,7 @@ class AiService:
             dispatch["contentKeys"],
             dispatch["messageIds"],
             turn,
+            instruction_keys=None if current else {},
         )
 
     def update(self, params: HarnessEvent, connection_id):
@@ -1002,6 +1213,7 @@ class AiService:
             self.progress(turn, "tool")
 
     def decide(self, ident, request_id, option_id):
+        self.require_local_control(ident)
         turn = self.jobs.get(ident)
         record = self.permissions.get(request_id)
         permission = next(
@@ -1021,6 +1233,7 @@ class AiService:
                 future.set_result(None)
 
     async def cancel(self, ident):
+        self.require_local_control(ident)
         turn = self.jobs.get(ident)
         if not turn:
             existing = self.store.turn(ident)
@@ -1064,6 +1277,7 @@ class AiService:
         # 先结束本应用的执行并保存中断状态，再关闭连接。反过来会让生成协程
         # 抢先收到 Harness 断线异常，把正常退出误记成实时连接恢复失败。
         tasks = [turn["task"] for turn in list(self.jobs.values())]
+        tasks.extend(self.recoveries.values())
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

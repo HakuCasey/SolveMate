@@ -93,7 +93,7 @@ class ExecutionRecords:
                 and previous["value"].get("snapshot")
                 and (
                     previous["value"]["revision"] >= turn["revision"]
-                    or previous["value"]["status"] != "running"
+                    or previous["value"]["status"] not in {"running", "unconfirmed"}
                     and turn["status"] == "running"
                 )
             ):

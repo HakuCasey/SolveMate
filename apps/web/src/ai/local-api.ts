@@ -1,3 +1,4 @@
+import { windowAccess } from "../storage/window-access";
 import { trackOperation } from "../operations/store";
 import type {
   AiSettings,
@@ -35,6 +36,7 @@ async function request<T>(
       method,
       headers: {
         "X-SolveMate-Client": "web",
+        ...windowAccess.headers(),
         ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -137,6 +139,7 @@ export async function readTurnEvents(
             "completed",
             "failed",
             "cancelled",
+            "unconfirmed",
             "interrupted",
           ].includes(turn.status)
         )
@@ -305,9 +308,11 @@ const api = {
   turn: async (id: string) =>
     decodeAiTurn(await request<unknown>(`/turns/${encodeURIComponent(id)}`)),
   stream: streamTurn,
-  history: async (id: string) =>
+  history: async (id: string, recheck?: string) =>
     (
-      await request<unknown[]>(`/conversations/${encodeURIComponent(id)}/turns`)
+      await request<unknown[]>(
+        `/conversations/${encodeURIComponent(id)}/turns${recheck ? "?recheck=" + encodeURIComponent(recheck) : ""}`,
+      )
     ).map(decodeAiTurn),
   cancel: async (id: string) =>
     decodeAiTurn(

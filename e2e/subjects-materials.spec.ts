@@ -1,4 +1,5 @@
 import {
+  mockMemoryWindow,
   test,
   expect,
   origin,
@@ -694,6 +695,7 @@ test.describe("相同资料重复上传复用提示", () => {
     page: Page,
     configure?: (value: AppData) => void,
   ) {
+    await mockMemoryWindow(page);
     let value: AppData;
     let revision = 1;
     await page.route("**/local-api/**", (route) =>

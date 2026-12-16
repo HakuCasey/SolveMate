@@ -52,6 +52,7 @@ export function ReplyActivity({
     : {
         queued: "正在发送问题…",
         connecting: "正在连接 AI…",
+        recovering: "正在查询原会话…",
         waiting: "正在等待回复…",
         thinking: "AI 正在思考…",
         responding: "正在接收回复…",

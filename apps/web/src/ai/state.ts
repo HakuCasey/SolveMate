@@ -49,7 +49,8 @@ export function shouldApplyTurn(
       (saved.status === "running" && saved.submissionStatus === "uncertain"))
   )
     return true;
-  if (saved.status !== "running" && received.status === "running") return false;
+  if (saved.status !== "running" && received.status === "running")
+    return saved.status === "unconfirmed" && received.revision > saved.revision;
   return !saved.snapshot || received.revision > saved.revision;
 }
 

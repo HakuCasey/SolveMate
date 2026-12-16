@@ -7,7 +7,10 @@ export default defineConfig({
   server: {
     proxy: {
       "/api/v1": `http://127.0.0.1:${process.env.SOLVEMATE_CONTENT_PORT ?? 8000}`,
-      "/local-api": `http://127.0.0.1:${process.env.SOLVEMATE_LOCAL_PORT ?? 8765}`,
+      "/local-api": {
+        target: `http://127.0.0.1:${process.env.SOLVEMATE_LOCAL_PORT ?? 8765}`,
+        ws: true,
+      },
     },
   },
   plugins: [

@@ -200,6 +200,37 @@ describe("AI conversation results", () => {
       id: turn.id,
     });
   });
+  it("accepts a newer native lookup after an unconfirmed result without duplicating replies", () => {
+    const { data, turn } = setup();
+    const unknown = mergeAiTurn(data, {
+      ...turn,
+      status: "unconfirmed",
+      error: "未能确认原会话的回复结果，请重新查询。",
+      revision: 3,
+    });
+    assertAppData(unknown);
+    expect(mergeAiTurn(unknown, turn).conversations[0].turns[0].status).toBe(
+      "unconfirmed",
+    );
+    const reading = mergeAiTurn(unknown, {
+      ...turn,
+      phase: "recovering",
+      revision: 4,
+    });
+    expect(reading.conversations[0].turns[0].phase).toBe("recovering");
+    const final = mergeAiTurn(reading, {
+      ...turn,
+      status: "completed",
+      content: "完整回复",
+      revision: 5,
+    });
+    expect(final.conversations[0].messages.map((m) => m.content)).toEqual([
+      turn.text,
+      "完整回复",
+    ]);
+    assertAppData(final);
+  });
+
   it("keeps execution order when an older result arrives after a newer turn", () => {
     const { data, turn } = setup();
     const first = { ...turn, status: "completed" as const, completedAt: 200 };

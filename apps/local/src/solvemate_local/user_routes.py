@@ -13,6 +13,7 @@ from .discovery_entries import DiscoveryFields
 from .discovery_favorites import FavoriteWrite
 from .models import RequestModel, TurnRequest
 from .user_data import UserDataError
+from .window_access import HEADER, edit_conversation, record_keys
 
 router = APIRouter(prefix="/local-api/v1/user")
 
@@ -191,25 +192,40 @@ def save(body: StateWrite, request: Request):
         raise UserDataError(
             "本机数据目录已变化，请重新读取。", "revision_conflict", 409
         )
-    return request.app.state.user.save(body.value, body.expectedRevision)
+    return request.app.state.user.save(
+        body.value, body.expectedRevision, window=request.headers.get(HEADER)
+    )
 
 
 @router.put("/records")
 async def save_records(body: RecordWrite, request: Request):
     queue = request.app.state.conversation_queue
-    saved = await run_in_threadpool(
-        request.app.state.user.save_records,
-        body.storeId,
-        [change.model_dump() for change in body.changes],
-        draft_write_id=body.draftWriteId,
-        consume_draft=body.consumeDraft.model_dump() if body.consumeDraft else None,
-        stage=(lambda: queue.stage(body.turn)) if body.turn else None,
-    )
+    user = request.app.state.user
+    changes = [change.model_dump() for change in body.changes]
+    consume = body.consumeDraft.model_dump() if body.consumeDraft else None
+    keys = record_keys(changes, consume)
+    if body.turn:
+        keys.add(("conversations", body.turn.conversationId))
+    with user.access.write(request.headers.get(HEADER), keys):
+        saved = await run_in_threadpool(
+            user.save_records,
+            body.storeId,
+            changes,
+            draft_write_id=body.draftWriteId,
+            consume_draft=consume,
+            stage=(lambda: queue.stage(body.turn)) if body.turn else None,
+        )
     if body.turn:
         failed = queue.advance(body.turn.conversationId)
         if failed:
             change, revision = failed
-            saved["changes"].append(change)
+            # 同一条执行在保存后立即被拒绝，回执只交付数据库里的最终状态。
+            for entry in saved["changes"]:
+                if all(entry[k] == change[k] for k in ("kind", "owner", "id")):
+                    entry["after"] = change["after"]
+                    break
+            else:
+                saved["changes"].append(change)
             saved["revision"] = revision
     return saved
 
@@ -232,11 +248,14 @@ async def read_send_queue(ident: str, request: Request):
 
 @router.post("/send-queue/{ident}")
 async def enqueue_question(ident: str, body: QueueSubmission, request: Request):
-    queue = request.app.state.conversation_queue
-    changes = queue.enqueue(
-        ident, body.turn, body.consumeDraft.model_dump() if body.consumeDraft else None
-    )
-    return {**queue.state(ident), "changes": changes}
+    with edit_conversation(request, ident):
+        queue = request.app.state.conversation_queue
+        changes = queue.enqueue(
+            ident,
+            body.turn,
+            body.consumeDraft.model_dump() if body.consumeDraft else None,
+        )
+        return {**queue.state(ident), "changes": changes}
 
 
 @router.post("/send-queue/{ident}/service-plan")
@@ -244,40 +263,46 @@ async def service_selection(ident: str, body: ServiceSelection, request: Request
     queue = request.app.state.conversation_queue
     selection = body.selection.model_dump(exclude_none=True) if body.selection else None
     if body.confirmation is not None:
-        return queue.confirm_service(ident, body.confirmation.model_dump(), selection)
+        with edit_conversation(request, ident):
+            return queue.confirm_service(
+                ident, body.confirmation.model_dump(), selection
+            )
     return queue.service_plan(ident, selection)
 
 
 @router.put("/send-queue/{ident}/order")
 async def reorder_send_queue(ident: str, body: QueueOrder, request: Request):
-    queue = request.app.state.conversation_queue
-    queue.reorder(ident, body.expected, body.ordered)
-    return queue.state(ident)
+    with edit_conversation(request, ident):
+        queue = request.app.state.conversation_queue
+        queue.reorder(ident, body.expected, body.ordered)
+        return queue.state(ident)
 
 
 @router.post("/send-queue/{ident}/resume")
 async def resume_send_queue(ident: str, request: Request):
-    queue = request.app.state.conversation_queue
-    queue.resume(ident)
-    return queue.state(ident)
+    with edit_conversation(request, ident):
+        queue = request.app.state.conversation_queue
+        queue.resume(ident)
+        return queue.state(ident)
 
 
 @router.put("/send-queue/{ident}/{turn_id}")
 async def change_queued_question(
     ident: str, turn_id: str, body: QueueChange, request: Request
 ):
-    queue = request.app.state.conversation_queue
-    if body.action == "send":
-        queue.send_selected(ident, turn_id, body.revision)
-    elif body.action == "steer":
-        changes = await queue.steer(ident, turn_id, body.revision)
-        return {**queue.state(ident), "changes": changes}
-    elif body.action == "take":
-        changes = queue.take(ident, turn_id, body.revision, body.expectedDraft)
-        return {**queue.state(ident), "changes": changes}
-    else:
-        queue.remove(ident, turn_id, body.revision)
-    return queue.state(ident)
+    with edit_conversation(request, ident):
+        queue = request.app.state.conversation_queue
+        if body.action == "send":
+            queue.send_selected(ident, turn_id, body.revision)
+        elif body.action == "steer":
+            changes = await queue.steer(ident, turn_id, body.revision)
+            return {**queue.state(ident), "changes": changes}
+        elif body.action == "take":
+            changes = queue.take(ident, turn_id, body.revision, body.expectedDraft)
+            return {**queue.state(ident), "changes": changes}
+        else:
+            queue.remove(ident, turn_id, body.revision)
+        return queue.state(ident)
 
 
 @router.get("/list-orders")

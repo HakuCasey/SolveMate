@@ -548,7 +548,7 @@ class ConversationQueue:
         self.advance(ident, (turn_id, revision))
 
     def advance(self, ident, selected=None):
-        if any(turn["conversationId"] == ident for turn in self.ai.jobs.values()):
+        if self.ai.conversation_busy(ident):
             if selected:
                 raise UserDataError(
                     "请等当前回复结束后再发送。", "conversation_busy", 409
@@ -679,13 +679,20 @@ class ConversationQueue:
             ).fetchall():
                 self._take_draft(row["conversation"], row)
         with self.user.lock, self.db:
-            self.db.execute(
-                """INSERT OR IGNORE INTO paused_conversation_queues (conversation)
-                   SELECT DISTINCT conversation FROM pending_questions WHERE state='steering'"""
-            )
-            self.db.execute(
-                "UPDATE pending_questions SET state='unconfirmed' WHERE state='steering'"
-            )
+            self.db.execute("BEGIN IMMEDIATE")
+            for (ident,) in self.db.execute(
+                "SELECT DISTINCT conversation FROM pending_questions WHERE state='steering'"
+            ).fetchall():
+                if self.ai.conversation_busy(ident):
+                    continue
+                self.db.execute(
+                    "INSERT OR IGNORE INTO paused_conversation_queues (conversation) VALUES (?)",
+                    (ident,),
+                )
+                self.db.execute(
+                    "UPDATE pending_questions SET state='unconfirmed' WHERE conversation=? AND state='steering'",
+                    (ident,),
+                )
         # 旧客户端可能离开页面，执行库已有结果但正式对话缺少这轮消息。
         blocked = set()
         for turn_id, ident, revision in self.ai.store.turn_revisions():
@@ -705,6 +712,8 @@ class ConversationQueue:
         for (ident,) in self.db.execute(
             "SELECT DISTINCT conversation FROM pending_questions"
         ).fetchall():
+            if self.ai.conversation_busy(ident):
+                continue
             if ident in blocked:
                 self.pause(ident)
                 continue

@@ -90,9 +90,11 @@ export function conversationTasks(
             conversation,
             startedAt: turn.startedAt,
             label:
-              turn === received && received.permissions.length
-                ? "等待确认"
-                : "正在回复…",
+              turn.phase === "recovering"
+                ? "正在查询原会话…"
+                : turn === received && received.permissions.length
+                  ? "等待确认"
+                  : "正在回复…",
             error: connectionErrors[turn.id] || turn.error || "",
             attention:
               !!(turn === received && received.permissions.length) ||
@@ -100,7 +102,7 @@ export function conversationTasks(
           },
         ];
       if (
-        ["failed", "interrupted"].includes(turn.status) &&
+        ["failed", "interrupted", "unconfirmed"].includes(turn.status) &&
         (conversation.id === activeId || !!received)
       )
         return [
@@ -108,7 +110,8 @@ export function conversationTasks(
             id: turn.id,
             conversation,
             startedAt: turn.startedAt,
-            label: "回复失败",
+            label:
+              turn.status === "unconfirmed" ? "回复结果待确认" : "回复失败",
             error: turn.error || "本次回复未能完成，请进入对话查看。",
             attention: true,
           },

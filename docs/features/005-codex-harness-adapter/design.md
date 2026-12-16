@@ -20,7 +20,7 @@ Codex 的连接编号为 `codex-local`，绑定协议为 `codex-app-server`。�
 - 确认 `turn/start` 返回的执行编号后才接受对应事件，防止把同一原生 thread 中其他客户端的回复混入本轮。
 - `item/agentMessage/delta` 提供实际增量，`item/completed` 校正最终正文；按 item 编号合并并避免重复。思考事件只更新状态。
 - 权限决定仅作用于当前操作或当前轮次，不自动选择会话级授权。无法处理的客户端请求明确返回不支持，不静默等待。
-- 原生失败、中断、断线和超时分别保存实际状态；不自动重复提交结果未知的提问。
+- 连接异常中断后，通过 `thread/read` 读取原会话，仅使用对应 `turnId` 的状态和回复。查询不恢复订阅、不启动新一轮。缺少对应轮次时保留原文并提示结果待确认。
 - 原生标题同步通过 `thread/name/set` 执行，共同规则见 [会话改名](../../architecture/conversation-metadata.md#原生会话改名)。
 
 ## 参考

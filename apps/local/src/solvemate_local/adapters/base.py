@@ -23,7 +23,17 @@ def acp_update(callback):
                 return
             event.update(kind="text", text=content.get("text", ""))
             metadata = native.get("_meta") or {}
-            if (metadata.get("solvemate") or {}).get("textMode") == "snapshot":
+            details = metadata.get("solvemate") or {}
+            admission = details.get("admissionId")
+            if isinstance(admission, str) and admission:
+                callback(
+                    {
+                        "sessionId": event["sessionId"],
+                        "kind": "turn",
+                        "externalTurnId": admission,
+                    }
+                )
+            if details.get("textMode") == "snapshot":
                 event["replace"] = True
         elif kind == "agent_thought_chunk":
             event["kind"] = "thinking"
@@ -110,6 +120,10 @@ class HarnessAdapter:
     async def configure_output(self, process, sid, output_directory):
         # ACP/Hermes 沿用原生文件操作审批，不修改全局权限。
         pass
+
+    def turn_reader(self, executable, workspace, sid, native_id, request_id):
+        """返回只读查询上下文。不能核对本轮时不得创建会话或补发问题。"""
+        raise ConnectionError("当前服务不能查询本轮回复。", "execution_unconfirmed")
 
     async def rename_session(self, executable, sid, title, workspace):
         """按原生编号改名，不创建会话、不向模型发送改名指令。"""

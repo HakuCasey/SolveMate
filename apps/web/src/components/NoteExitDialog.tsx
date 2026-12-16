@@ -4,12 +4,14 @@ import styles from "./NoteManagement.module.css";
 
 export function NoteExitDialog({
   draft,
+  readOnlyReason,
   kind,
   onContinue,
   onDiscard,
   onSave,
 }: {
   draft: NoteDraft;
+  readOnlyReason: string;
   kind: NoteExitKind;
   onContinue: () => void;
   onDiscard: () => void;
@@ -36,6 +38,9 @@ export function NoteExitDialog({
           <AlertDialog.Description>
             「{draft.title.trim() || "未命名笔记"}」的修改尚未保存。
           </AlertDialog.Description>
+          {readOnlyReason && kind !== "cancel" && (
+            <p role="status">{readOnlyReason}</p>
+          )}
           {draft.error && (
             <p
               className={styles.error}
@@ -55,7 +60,7 @@ export function NoteExitDialog({
               <button
                 type="button"
                 className={styles.primary}
-                disabled={draft.saving}
+                disabled={draft.saving || !!readOnlyReason}
                 onClick={onSave}
               >
                 {draft.saving ? "保存中…" : `保存并${action}`}

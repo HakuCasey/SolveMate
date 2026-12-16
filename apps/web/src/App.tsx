@@ -143,7 +143,8 @@ import {
   ConversationSwitchDialog,
   type ConversationSwitch,
 } from "./components/ConversationSwitchDialog";
-import { RobotsPage } from "./components/RobotsPage";
+import { useWindowAccess } from "./storage/useWindowAccess";
+import { RobotsPage, selectedRobot } from "./components/RobotsPage";
 import { PwaControls } from "./components/PwaControls";
 import { useMaterials } from "./materials/useMaterials";
 const MaterialReader = lazy(() =>
@@ -273,6 +274,8 @@ function Workspace({ content }: { content: OfficialContent }) {
     loadState,
     loadFailure,
     retryRead,
+    refreshForOpen,
+    waitForWrites,
     saveState,
     conflict,
     retrySave,
@@ -539,7 +542,7 @@ function Workspace({ content }: { content: OfficialContent }) {
   const [robotSection, setRobotSection] =
     useState<RobotWorkspaceSection>("robots");
   const [requestedRobotId, setEditorRobotId] = useState<string | null>(null);
-  const skillEditor = useSkillWorkspace(data, updateData);
+  const skillEditor = useSkillWorkspace(data, updateData, waitForWrites);
   const skillConfirmation = useSkillChangeConfirmation();
   const [robotChatScope, setRobotChatScope] =
     useState<ConversationScope>("robot:workspace");
@@ -811,16 +814,63 @@ function Workspace({ content }: { content: OfficialContent }) {
     activeCandidate?.conversation === currentTab ? activeCandidate : undefined;
   const currentConversation = currentPending ? undefined : currentTab;
   const currentConversationId = currentConversation?.id ?? null;
+  const pickerTabId = currentTab?.id ?? null;
+  const visibleRobotPicker =
+    robotAiPicker?.view === view &&
+    robotAiPicker.scope === chatScope &&
+    robotAiPicker.tabId === pickerTabId
+      ? robotAiPicker
+      : null;
+  const robotAiTarget = visibleRobotPicker?.target ?? null;
+  const editorRobotId =
+    isRobotView && !editingSkills && data
+      ? selectedRobot(data.robots, requestedRobotId, robotDrafts)?.id
+      : undefined;
+  const editorSkillId =
+    editingSkills && skillEditor.canEdit ? skillEditor.id : null;
+  // 新建时就有稳定编号。首次保存即使丢失回执，重读和重试也沿用同一页签的编辑权。
+  const openedNotes = useMemo(
+    () =>
+      noteTabs.items.flatMap((id) => {
+        const saved = data?.noteLibrary?.notes.find((entry) => entry.id === id);
+        if (saved) return [{ id, title: saved.title }];
+        return noteEdit.draft?.id === id
+          ? [{ id, title: noteEdit.draft.title.trim() || "未命名笔记" }]
+          : [];
+      }),
+    [
+      noteTabs.items,
+      data?.noteLibrary?.notes,
+      noteEdit.draft?.id,
+      noteEdit.draft?.title,
+    ],
+  );
+  const access = useWindowAccess(
+    loadState === "ready" ? appStorage.currentStoreId() : "",
+    refreshForOpen,
+    {
+      conversationTabs: chatWorkspaceTabs,
+      openedNotes,
+      conversations: storedConversations,
+      robotId: editorRobotId,
+      pickerRobotId: robotAiTarget?.robotId,
+      robotScope: robotChatScope,
+      skillId: editorSkillId,
+      writingSkills: skillEditor.writing,
+    },
+  );
+  const chatReadOnly = access.reason("conversations", currentConversationId);
+
   useLayoutEffect(() => {
     const target = focusAfterFirstSend.current;
-    if (!target) return;
+    if (!target || (currentConversationId === target && chatReadOnly)) return;
     focusAfterFirstSend.current = null;
     if (
       currentConversationId === target &&
       document.activeElement === document.body
     )
       composerInput.current?.focus({ preventScroll: true });
-  }, [currentConversationId]);
+  }, [currentConversationId, chatReadOnly]);
   const sendQueue = useSendQueue(
     currentConversationId,
     currentConversation?.turns.some((turn) => turn.status === "running") ??
@@ -828,7 +878,7 @@ function Workspace({ content }: { content: OfficialContent }) {
     restoreAiConversation,
     adoptSavedRecords,
     setPendingSwitch,
-    !!pendingSwitch,
+    !!pendingSwitch || !!chatReadOnly,
   );
 
   useEffect(() => {
@@ -887,6 +937,7 @@ function Workspace({ content }: { content: OfficialContent }) {
   }
 
   function editChatDraft(next: ConversationDraft) {
+    if (chatReadOnly) return;
     if (
       currentTab &&
       (closing.current.has(currentTab.id) ||
@@ -905,10 +956,14 @@ function Workspace({ content }: { content: OfficialContent }) {
       await saveScopedChanges(
         (previous) => storeConversationDraft(previous, chatDraftKey, next),
         { draftWriteId },
-      ).catch((error: unknown) => reportFailure("保存对话草稿", error));
+      ).catch((error: unknown) => {
+        reportFailure("保存对话草稿", error);
+        throw error;
+      });
     });
   }
   function addReference(reference: ReadingReference) {
+    if (chatReadOnly) throw new Error(chatReadOnly);
     if (currentConversation?.status === "archived")
       throw new Error("请先将对话移回进行中，再添加引用。");
     const references = appendReference(
@@ -992,14 +1047,6 @@ function Workspace({ content }: { content: OfficialContent }) {
     (currentTab
       ? undefined
       : data.robots.find((item) => item.id === data.defaultRobotId));
-  const pickerTabId = currentTab?.id ?? null;
-  const visibleRobotPicker =
-    robotAiPicker?.view === view &&
-    robotAiPicker.scope === chatScope &&
-    robotAiPicker.tabId === pickerTabId
-      ? robotAiPicker
-      : null;
-  const robotAiTarget = visibleRobotPicker?.target ?? null;
   let canApplyRobotAi = false;
   if (
     robotAiTarget?.action === "use" &&
@@ -1018,13 +1065,6 @@ function Workspace({ content }: { content: OfficialContent }) {
       currentAi.reasoningEffort !== robotAi.reasoningEffort;
   }
   const noteLibrary = data.noteLibrary!;
-  const openedNotes = noteTabs.items.flatMap((id) => {
-    const saved = noteLibrary.notes.find((entry) => entry.id === id);
-    if (saved) return [{ id, title: saved.title }];
-    return noteEdit.draft?.id === id
-      ? [{ id, title: noteEdit.draft.title.trim() || "未命名笔记" }]
-      : [];
-  });
   const activeNoteTab =
     openedNotes.find((item) => item.id === noteTabs.activeKey) ??
     openedNotes[0];
@@ -1178,10 +1218,6 @@ function Workspace({ content }: { content: OfficialContent }) {
 
   async function dismissConversationTab(id: string) {
     const pending = pendingTabs[id];
-    if (!pending) {
-      closeConversationTabInWorkspace(id);
-      return true;
-    }
     if (closing.current.has(id)) return false;
     if (savingConversationAi.current.has(id))
       throw new Error("AI 选择正在保存，请稍后关闭对话。");
@@ -1190,7 +1226,8 @@ function Workspace({ content }: { content: OfficialContent }) {
     try {
       const activeSend = sending.current;
       if (activeSend?.id === id) await activeSend.result;
-      else if (hasConversationDraft(pending.draft)) {
+      if (!pending) await draftWrites.settle(conversationDraftKey(id));
+      else if (activeSend?.id !== id && hasConversationDraft(pending.draft)) {
         const candidate =
           id === currentTab?.id
             ? currentComposerContext(pending.conversation)
@@ -1200,7 +1237,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         );
       }
       closeConversationTabInWorkspace(id);
-      chatTabs.finish(id);
+      if (pending) chatTabs.finish(id);
       return true;
     } catch (error) {
       if (isConversationLimitError(error)) return false;
@@ -1813,7 +1850,8 @@ function Workspace({ content }: { content: OfficialContent }) {
           research: context,
         });
         chatTabs.edit(id, { draft: { ...draft, research: context } });
-      } else if (effectiveSkillContext?.skillId !== context.skillId) {
+      } else if (chatReadOnly) throw new Error(chatReadOnly);
+      else if (effectiveSkillContext?.skillId !== context.skillId) {
         // 按钮只挂载当前技能；不查找旧测试对话、不重复挂载已选技能。
         editChatDraft({ ...draft, research: context });
       }
@@ -1905,6 +1943,7 @@ function Workspace({ content }: { content: OfficialContent }) {
     retryMessageId?: string,
     restartBinding?: SessionBinding,
   ) {
+    if (chatReadOnly) throw new Error(chatReadOnly);
     if (!currentRobot) throw new Error("请先选择机器人。");
     if (submitting.current || preparingQuestion.current)
       throw new Error("消息正在保存，请稍后重试。");
@@ -1963,10 +2002,19 @@ function Workspace({ content }: { content: OfficialContent }) {
         });
         return;
       }
-      if (!retryMessageId)
+      if (!retryMessageId) {
+        if (
+          currentDraftState.current.key !== chatDraftKey ||
+          !dataEqual(currentDraftState.current.draft, draft)
+        )
+          throw new Error("对话或草稿已变化，请核对后再发送。");
         supersededWriteId = await draftWrites.prepareSubmission(chatDraftKey);
+      }
       if (currentDraftState.current.key !== chatDraftKey)
         throw new Error("对话已切换，请返回原对话后再发送。");
+    } catch (error) {
+      draftWrites.submissionFailed(chatDraftKey);
+      throw error;
     } finally {
       preparingQuestion.current = false;
     }
@@ -2051,6 +2099,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         sendQueue.enqueue,
       );
       function clearSentDraft() {
+        draftWrites.submitted(chatDraftKey);
         setChatDraftEdits((previous) => {
           if (previous[chatDraftKey] === undefined) return previous;
           return {
@@ -2094,6 +2143,7 @@ function Workspace({ content }: { content: OfficialContent }) {
       )
         ai.follow(turnId);
     } catch (error) {
+      draftWrites.submissionFailed(chatDraftKey);
       if (isConversationLimitError(error)) setConversationLimitOpen(true);
       throw error;
     } finally {
@@ -2693,6 +2743,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                 <div className={styles.robots}>
                   {editingSkills ? (
                     <SkillEditor
+                      readOnlyReason={access.reason("skills", editorSkillId)}
                       workspace={skillEditor}
                       onTest={startSkillTrial}
                       workspaceSwitch={robotWorkspaceSwitch}
@@ -2700,6 +2751,7 @@ function Workspace({ content }: { content: OfficialContent }) {
                     />
                   ) : (
                     <RobotsPage
+                      readOnlyReason={access.reason("robots", editorRobotId)}
                       selectedId={requestedRobotId}
                       onSelect={setEditorRobotId}
                       workspaceSwitch={robotWorkspaceSwitch}
@@ -2821,6 +2873,7 @@ function Workspace({ content }: { content: OfficialContent }) {
               )}
               {isNotesView && noteTab && (
                 <NoteReader
+                  readOnlyReason={access.reason("notes", noteTab.id)}
                   key={noteTab.id}
                   id={noteTab.id}
                   note={note}
@@ -2890,6 +2943,7 @@ function Workspace({ content }: { content: OfficialContent }) {
               )}
               {showChat && (
                 <ChatPanel
+                  readOnlyReason={chatReadOnly}
                   key={`chat:${chatDraftKey}`}
                   inputRef={composerInput}
                   selectedSkill={
@@ -3002,6 +3056,10 @@ function Workspace({ content }: { content: OfficialContent }) {
                   }
                   robotPicker={(canUse) => (
                     <RobotAiPicker
+                      readOnlyReason={
+                        access.reason("robots", robotAiTarget?.robotId) ||
+                        (robotAiTarget?.action === "use" ? chatReadOnly : "")
+                      }
                       robots={data.robots}
                       activeRobotId={currentRobot?.id ?? null}
                       unavailableName={currentTab?.robotIdentity?.name}
@@ -3171,6 +3229,7 @@ function Workspace({ content }: { content: OfficialContent }) {
         {noteEdit.exit && noteEdit.draft && (
           <NoteExitDialog
             draft={noteEdit.draft}
+            readOnlyReason={access.reason("notes", noteEdit.draft.id)}
             kind={noteEdit.exit.kind}
             onContinue={noteEdit.continueEditing}
             onDiscard={noteEdit.discard}

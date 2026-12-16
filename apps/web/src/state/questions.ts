@@ -142,7 +142,10 @@ export function recordQuestion(
       ))
   )
     throw new Error("此消息已有回复，请查看对话记录。");
-  if (previous?.submissionStatus === "uncertain")
+  if (
+    previous?.status === "unconfirmed" ||
+    previous?.submissionStatus === "uncertain"
+  )
     throw new Error("上次请求的结果尚未确认，请先重新查询。");
   const effective = resolveConversationAi(conversation, robot, settings);
   const text = original?.content ?? input.text;

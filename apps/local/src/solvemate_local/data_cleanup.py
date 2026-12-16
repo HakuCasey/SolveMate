@@ -4,14 +4,16 @@ import json
 import shutil
 import sqlite3
 import stat
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
+
+from filelock import FileLock, Timeout
 
 from .data_location import location_file
 from .user_data import UserDataError, atomic_write
 
 LOCK_NAME = ".solvemate-data.lock"
-MANAGED_DIRS = ("uploads", "community", "backups", "logs", "ai")
+MANAGED_DIRS = ("uploads", "community", "backups", "logs", "ai", ".open-items")
 SIDECARS = ("app.sqlite3-wal", "app.sqlite3-shm", "app.sqlite3-journal")
 
 
@@ -23,22 +25,60 @@ def is_link(path):
 
 
 class DataLease:
-    """读取与使用期间持共享锁，删除期间必须独占。"""
+    """日常读写共享目录，删除或整库替换时才需要其他服务释放连接。"""
 
     def __init__(self, root, *, exclusive=False):
-        lock = root / LOCK_NAME
-        if (lock.exists() or lock.is_symlink()) and is_link(lock):
-            raise OSError("Unexpected data lock link.")
-        self.handle = lock.open("a+b")
+        self.path = root / LOCK_NAME
+        with self._transition():
+            self.handle = self._open(exclusive)
+
+    @contextmanager
+    def _transition(self):
+        # 切换共享锁与独占锁时不能让另一个服务抢先打开、删除或替换数据库。
+        guard = FileLock(self.path.with_suffix(".switch.lock"), timeout=1)
         try:
-            lock_file(self.handle.fileno(), exclusive)
+            guard.acquire()
+        except Timeout as error:
+            raise UserDataError(
+                "正在维护用户数据，请稍后重试。", "data_busy", 409
+            ) from error
+        try:
+            yield
+        finally:
+            guard.release()
+
+    def _open(self, exclusive):
+        if (self.path.exists() or self.path.is_symlink()) and is_link(self.path):
+            raise OSError("Unexpected data lock link.")
+        handle = self.path.open("a+b")
+        try:
+            lock_file(handle.fileno(), exclusive)
         except OSError as error:
-            self.handle.close()
+            handle.close()
             raise UserDataError(
                 "用户数据正在使用。请关闭 SolveMate 和本机网页服务后重试。",
                 "data_busy",
                 409,
             ) from error
+        return handle
+
+    @contextmanager
+    def replacing(self):
+        with self._transition():
+            self.handle.close()
+            try:
+                try:
+                    self.handle = self._open(True)
+                except UserDataError as error:
+                    raise UserDataError(
+                        "另一个客户端正在使用这份数据。请退出另一端的桌面版或停止网页版的本机服务后重试。",
+                        "data_busy",
+                        409,
+                    ) from error
+                yield
+            finally:
+                self.handle.close()
+                self.handle = self._open(False)
 
     def close(self):
         self.handle.close()

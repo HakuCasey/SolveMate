@@ -3,12 +3,13 @@ import platform
 import re
 import shutil
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from ..errors import ConnectionError
 from .base import HarnessAdapter
 from .codex_process import CodexProcess
-from .types import HarnessSession
+from .types import HarnessSession, HarnessTurn
 
 
 def codex_home():
@@ -81,6 +82,44 @@ class CodexAdapter(HarnessAdapter):
     name = short_name = "Codex"
     requires_probe_session = False
     supports_rename = True
+
+    @asynccontextmanager
+    async def turn_reader(self, executable, workspace, sid, native_id, request_id):
+        process = self.process(executable, workspace)
+
+        async def read():
+            result = await process.call(
+                "thread/read", {"threadId": sid, "includeTurns": True}
+            )
+            thread = result["thread"]
+            if thread.get("id") != sid:
+                return None
+            matches = [t for t in thread["turns"] if t.get("id") == native_id]
+            if len(matches) != 1:
+                return None
+            turn = matches[0]
+            status = {
+                "inProgress": "running",
+                "completed": "completed",
+                "failed": "failed",
+                "interrupted": "interrupted",
+            }.get(turn.get("status"))
+            if not status:
+                return None
+            text = "\n\n".join(
+                item["text"]
+                for item in turn["items"]
+                if item.get("type") == "agentMessage" and item.get("text")
+            )
+            return HarnessTurn(native_id, status, text)
+
+        try:
+            if not native_id:
+                raise ConnectionError("缺少原生执行编号。", "execution_unconfirmed")
+            await process.start()
+            yield read
+        finally:
+            await process.close()
 
     async def rename_session(self, executable, sid, title, workspace):
         process = self.process(executable, workspace)

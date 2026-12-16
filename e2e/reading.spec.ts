@@ -1,4 +1,5 @@
 import {
+  mockMemoryWindow,
   test,
   expect,
   origin,
@@ -730,6 +731,7 @@ test.describe("连续阅读主可见页与关联提问", () => {
     page: Page,
     configure?: (value: AppData) => void,
   ) {
+    await mockMemoryWindow(page);
     let value: AppData;
     let revision = 1;
     await page.route("**/local-api/**", (route) =>
